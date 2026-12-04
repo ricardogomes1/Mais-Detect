@@ -1,0 +1,121 @@
+# Mais Detect v0.7: monitor contínuo
+
+Uma ferramenta **Mais Dados**.
+
+Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+## Como usar
+
+| Arquivo | O que faz |
+|---|---|
+| `Executar-MaisDetect.cmd` | Inicia o monitor numa janela e abre o painel. Pede o nome do cliente na primeira vez. Feche a janela para parar. |
+| `Instalar-MaisDetect.cmd` | Instala para rodar **sempre em segundo plano**, inclusive após reiniciar (tarefa agendada como SYSTEM). Cria o atalho "Mais Detect" na Área de Trabalho. |
+| `Desinstalar-MaisDetect.cmd` | Remove a instalação em segundo plano, a proteção automática (tarefas, listas, iscas e IPs bloqueados) e o envio para o Central, se houver. Correções aplicadas e portas fechadas continuam valendo; o histórico fica em `C:\ProgramData\MaisDetect`. |
+| `Consolidar.cmd` | Gera um painel geral juntando várias máquinas e clientes. |
+
+Todos pedem permissão de administrador sozinhos.
+
+## O que ele monitora
+
+**A cada 5 minutos (verificação rápida):** espaço em disco, Defender, firewall, portas abertas, serviços (SMBv1, RDP, Telnet...), softwares sem suporte, contas e política de senha, UAC, BitLocker, Secure Boot, WDigest, LLMNR, AutoRun, versão e suporte do Windows.
+
+**A cada 15 minutos (verificação completa):** também busca atualizações pendentes no Windows Update, softwares desatualizados (winget) e lê o hardware (inventário e saúde dos discos).
+
+**Eventos de segurança do Windows entre as verificações:**
+- várias senhas erradas na mesma conta vindas da mesma origem (evento 4625), contadas em duas janelas: na última hora (5+ alerta, 20+ crítico) e nas últimas 24 h, para pegar ataques lentos (15+ alerta, 50+ crítico). Enquanto o ataque durar, ele também aparece nos achados e pesa na pontuação. Isso só funciona com a auditoria de falhas de logon ligada (correção "Auditar falhas de logon").
+- conta criada, conta bloqueada, alguém adicionado a um grupo (crítico se for o grupo Administradores)
+- novo serviço instalado
+- ameaça detectada pelo Defender ou proteção em tempo real desligada
+- log de segurança apagado
+
+**O que mudou:** cada problema novo, cada problema resolvido e cada porta nova aberta vira um evento no painel.
+
+Os botões "Verificar agora" e "Verificação completa" no painel disparam uma verificação na hora.
+
+## Correções
+
+A aba **Correções** usa o módulo `mais-detect-protect` (precisa estar na pasta ao lado, como vem no zip) e lista o que pode ser corrigido: SMBv1, firewall, NLA no RDP, LLMNR, AutoRun, WDigest, conta Convidado e auditoria de falhas de logon.
+
+- Marque o que quer corrigir, clique em **Aplicar correções selecionadas** e confirme.
+- Cada correção fica registrada em `C:\ProgramData\MaisDetect\journal.json` com o valor anterior, e aparece em "Correções aplicadas", com um botão **Desfazer**.
+
+## Fechar portas
+
+Na aba **Portas**, marque as portas abertas e clique em **Fechar portas selecionadas**. Cada porta ganha uma regra de bloqueio de entrada no Firewall do Windows (grupo "MaisDetect"): o programa continua rodando, mas ninguém de fora se conecta. Na linha da porta fechada aparece **Desfazer**, que remove a regra.
+
+- Nada é fechado sozinho: o fechamento é sempre manual e pede confirmação.
+- Portas de acesso remoto (RDP 3389, WinRM 5985/5986, SSH 22, VNC 5900) mostram um aviso em vermelho e exigem marcar "Entendo que posso perder o acesso remoto". Se você estiver acessando a máquina por elas, a conexão cai.
+- Portas de compartilhamento (135, 139, 445) avisam que pastas e impressoras compartilhadas deixam de funcionar para outras máquinas.
+- Com o firewall desligado, o bloqueio não tem efeito: o painel avisa.
+
+## Proteção automática
+
+A aba **Proteção** junta tudo do módulo `mais-detect-protect` no painel:
+
+- **Instalar:** informe o nome do cliente, o identificador e a **rede liberada** (IPs ou redes que nunca serão bloqueados, já pré-preenchida com a rede da máquina). Confirme. São criadas tarefas agendadas como SYSTEM, que bloqueiam no firewall os IPs com muitas senhas erradas (força bruta) e liberam depois do prazo. A auditoria de falhas de logon também é ligada.
+- **Listas de atacantes conhecidos** (opcional, ligado por padrão): bloqueia no firewall redes de listas públicas de atacantes, atualizadas sozinhas. A aba mostra cada lista com o crédito da fonte e tem o botão **Atualizar listas agora**.
+- **Vigia de ransomware** (opcional, ligado por padrão): cria arquivos-isca e vigia cópias de sombra apagadas. Com sinal de ransomware, suspende o processo suspeito e isola a máquina na rede. A resposta aparece em vermelho na aba, com **Desfazer** para retomar o processo ou devolver a máquina à rede.
+- Os alertas da proteção (força bruta bloqueada, ransomware, listas) aparecem na aba Eventos e entram nos alertas por e-mail, Telegram e WhatsApp.
+- A aba também mostra se os scripts estão assinados digitalmente (veja `mais-detect-protect\assinatura`).
+- **Consultar ao vivo:** situação das tarefas, IPs bloqueados (com motivo, horário e validade, e botão **Desbloquear**), alertas de portas de risco e o registro da proteção. A aba se atualiza a cada 30 segundos.
+- **Alterar** a configuração ou **Remover** a proteção. Ao remover, você escolhe se os IPs bloqueados também são liberados. As correções e as portas fechadas pelo painel não mudam.
+
+## Bloqueio
+
+A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
+
+- **Manter a proteção sempre ativa** (ligado por padrão): ao iniciar, e a cada 30 minutos, o Mais Detect confere se a proteção automática está instalada e instala sozinho se não estiver, com o nome do cliente e a rede local liberada. Se você remover a proteção na aba Proteção, esta opção é desligada junto.
+- **Iniciar / Parar bloqueios:** parar desativa as regras de IPs bloqueados (força bruta e listas) sem apagar nada. Os ataques continuam registrados, mas não são bloqueados. Iniciar volta tudo. Portas fechadas, correções e a resposta a ransomware não mudam.
+- **Força bruta:** quantas senhas erradas, em quantos minutos e por quantas horas o IP fica bloqueado (0 = permanente).
+- **Listas de atacantes:** a lista pública (atualizada 1 vez por dia) e **suas próprias listas**: um nome e um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com # ou ; são ignoradas). Os IPs dessas listas ficam bloqueados de tudo, na entrada e na saída, e são atualizados no intervalo escolhido (1 a 24 h). A rede liberada e as redes locais nunca são bloqueadas. Remover uma lista desfaz os bloqueios dela na hora.
+
+## Inventário
+
+A aba **Inventário** mostra o espaço livre de cada unidade (alerta abaixo de 10%, crítico abaixo de 5% ou 2 GB), o equipamento (fabricante, modelo, número de série, processador, memória, placa-mãe, BIOS, TPM, data de instalação do Windows), os discos físicos com a saúde informada pelo Windows (disco com problema vira achado crítico), os pentes de memória e as placas de rede conectadas. A lista de programas instalados fica na aba Softwares.
+
+**Garantia:** a data exata de fim de garantia só sai pela API de cada fabricante, que exige cadastro. Por isso o painel mostra o número de série e um botão que abre a consulta no site do fabricante. Em máquinas Dell, o link já abre a página da própria máquina.
+
+## Alertas na hora
+
+Na aba **Alertas**, ligue o envio e escolha o que avisa: força bruta, novo administrador, Defender desligado ou ameaça detectada, suspeita de ransomware, qualquer outro problema crítico novo e, se quiser, também os de nível Alerta. Cada verificação junta tudo numa mensagem só, e o mesmo aviso não se repete dentro do intervalo escolhido (padrão 1 hora). Eventos com mais de 1 hora (por exemplo, de quando a máquina estava desligada) não são enviados.
+
+Canais, todos opcionais e ao mesmo tempo:
+- **E-mail:** servidor SMTP com STARTTLS na porta 587 (a porta 465 não funciona). No Gmail e no Microsoft 365, use uma senha de app.
+- **Telegram:** token de um bot criado no @BotFather e o chat ID (pessoa, grupo ou @canal).
+- **WhatsApp:** pelo CallMeBot (gratuito, só para o seu próprio número) ou por uma URL de um serviço seu (Z-API, Twilio via n8n/Make etc.), que recebe um POST com `{"phone": ..., "message": ...}`.
+
+O botão **Enviar mensagem de teste** usa o que está no formulário, mesmo antes de salvar.
+
+A configuração fica em `C:\ProgramData\MaisDetect\alertas.json`, e cada máquina tem a sua, então cada cliente pode ter contatos diferentes. Senhas, tokens e chaves ficam cifrados (DPAPI da máquina) e só administradores leem o arquivo. Para distribuir para todas as máquinas de um cliente, coloque um `alertas.json` ao lado do `MaisDetect.ps1` (ou em `C:\ProgramData\MaisDetect`), com os segredos em texto. Na primeira execução ele é importado e os segredos são cifrados. Depois, apague a cópia em texto.
+
+## Exportar PDF
+
+O botão **Exportar PDF** abre a impressão do navegador com o relatório completo (achados, atualizações, softwares, inventário, portas, eventos e correções). Escolha "Salvar como PDF".
+
+## Configuração
+
+Fica em `C:\ProgramData\MaisDetect\config.json`:
+
+```json
+{ "Cliente": "Padaria Silva", "Intervalo": 5, "IntervaloCompleto": 15, "Porta": 8787, "Central": "", "ProtecaoAutomatica": true }
+```
+
+Também dá para passar na linha de comando: `MaisDetect.ps1 -Cliente "ACME" -Intervalo 5 -Central "\\servidor\maisdetect"`.
+
+Na mesma pasta ficam `alertas.json`, `estado.json`, `historico.json`, `eventos.json`, `maisdetect.log` e `relatorios\`.
+
+## Vários clientes
+
+O jeito recomendado é o **Mais Detect Central** (pasta `mais-detect-central`, zip `MaisDetect-Central.zip`): um painel único pela internet com todos os clientes e o relatório mensal em PDF. Cada máquina envia o estado a cada 5 minutos com `agente\Configurar-Envio.cmd`.
+
+Alternativa sem servidor (pasta compartilhada): defina `Central` com uma pasta compartilhada (ex.: `\\servidor\maisdetect`). A cada verificação, cada máquina grava `Central\<Cliente>\<Cliente>_<Maquina>.json`. Depois, rode `Consolidar.cmd` para gerar o painel geral com todos os clientes, as máquinas, os problemas mais comuns e as máquinas que pararam de reportar há mais de 7 dias.
+
+Para coleta única via RMM/GPO, sem ficar rodando: `MaisDetect.ps1 -UmaVez`.
+
+## Suposições
+
+- Windows 10/11 ou Server 2016+, com o PowerShell 5.1 que já vem no Windows.
+- O painel só é acessível pela própria máquina (localhost).
+- Instalado como serviço, ele roda como SYSTEM, e aí o winget não funciona. Nesse caso, a checagem de softwares desatualizados aparece como indisponível.
+- Datas de fim de suporte do Windows conferidas em 12/2026.
+- O bloqueio automático de IPs por força bruta é feito pelo módulo `mais-detect-protect` e controlado pela aba Proteção. Em emergência, `Desinstalar-Protect-Emergencia.cmd` (na pasta do módulo) remove tudo sem o painel e desliga "Manter a proteção sempre ativa" (senão o Mais Detect reinstalaria em até 30 minutos). Para religar, use a aba Bloqueio.

@@ -1,0 +1,35 @@
+{
+  "ClientId": "cliente-exemplo",
+  "ClientName": "Cliente Exemplo Ltda",
+  "Allowlist": [
+    "192.168.0.0/16",
+    "10.0.0.0/8",
+    "200.200.200.10"
+  ],
+  "BruteForce": {
+    "JanelaMinutos": 60,
+    "LimiteFalhas": 10,
+    "DuracaoBloqueioHoras": 24,
+    "Automatico": true,
+    "MaxBloqueiosPorRodada": 20,
+    "RajadaFalhas": 2,
+    "RajadaSegundos": 3
+  },
+  "PortasParaBloquear": [
+    { "Porta": 23,  "Protocolo": "TCP" },
+    { "Porta": 445, "Protocolo": "TCP" }
+  ],
+  "PortasPermitidas": [
+    { "Porta": 3389, "Protocolo": "TCP" }
+  ],
+  "Reforcos": [
+    "FirewallLigado",
+    "AuditoriaFalhaLogon",
+    "SMBv1Desligado",
+    "RdpNla",
+    "LlmnrDesligado",
+    "AutoRunDesligado",
+    "WDigestDesligado",
+    "ConvidadoDesligado"
+  ]
+}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mais Detect Central · Mais Dados</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1d2330;--mut:#667085;--bd:#e3e6eb;--critico:#c62828;--alerta:#d97706;--info:#2563eb;--ok:#15803d;--erro:#7c3aed;--pri:#1f4fd1;--hover:#f0f3f8}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b1f27;--tx:#e6e8ec;--mut:#98a2b3;--bd:#2b313c;--pri:#5b8cff;--hover:#222834}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Segoe UI,system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}header h1{margin:0;font-size:20px;flex:1}
+h2{font-size:17px;margin:26px 0 10px}a{color:var(--pri);text-decoration:none;cursor:pointer}
+.sub{color:var(--mut);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}.card .n{font-size:28px;font-weight:700}.card .l{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.scroll{overflow-x:auto;border:1px solid var(--bd);border-radius:10px;background:var(--card)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{font-size:12px;color:var(--mut);text-transform:uppercase;white-space:nowrap}tr:last-child td{border-bottom:0}
+tbody tr.clic{cursor:pointer}tbody tr.clic:hover{background:var(--hover)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}
+.Critico{background:var(--critico)}.Alerta{background:var(--alerta)}.Info{background:var(--info)}.OK{background:var(--ok)}.Erro{background:var(--erro)}.Cinza{background:#8a94a6}
+.det{color:var(--mut);font-size:12px}
+button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff}button:disabled{opacity:.5;cursor:default}
+input,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.box{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px}
+.linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.token{font-family:Consolas,monospace;background:var(--bg);padding:10px;border-radius:8px;word-break:break-all;border:1px dashed var(--bd)}
+.msg{padding:10px 12px;border-radius:8px;margin:10px 0}.msg.erro{background:#fde8e8;color:#8a1c1c}.msg.ok{background:#e6f4ea;color:#14532d}
+@media (prefers-color-scheme:dark){.msg.erro{background:#3b1c1c;color:#fecaca}.msg.ok{background:#173323;color:#bbf7d0}}
+#login{max-width:360px;margin:12vh auto}
+.chart{width:100%;height:auto;display:block}
+.problemas{margin:6px 0 0;padding-left:0;list-style:none}.problemas li{margin:4px 0}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:5vh 16px;overflow:auto;z-index:9}
+.modal .box{max-width:820px;width:100%}
+.oculto{display:none!important}
+.pill{font-size:12px;color:var(--mut)}
+</style></head><body>
+<div class="wrap">
+ <div id="login" class="box oculto">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><img src="data:image/jpeg;base64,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" alt="Mais Dados" style="width:52px;height:52px;border-radius:10px"><div><div class="sub" style="font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:11px">Mais Dados</div><h1 style="font-size:20px;margin:0">Mais Detect Central</h1></div></div>
+  <p class="sub">Entre com a senha do painel.</p>
+  <form id="fLogin"><input id="senha" type="password" autocomplete="current-password" placeholder="Senha" style="width:100%"><div style="margin-top:10px"><button class="pri" type="submit" style="width:100%">Entrar</button></div></form>
+  <div id="loginMsg"></div>
+ </div>
+ <div id="app" class="oculto">
+  <header><img src="data:image/jpeg;base64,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" alt="Mais Dados" title="Mais Dados" style="width:40px;height:40px;border-radius:8px"><h1 id="titulo">Mais Detect Central</h1><span class="sub" id="atualizado"></span><button id="btSair">Sair</button></header>
+  <div id="conteudo"></div>
+ </div>
+</div>
+<div id="modal" class="modal oculto"><div class="box" id="modalBox"></div></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const arr=x=>x==null?[]:(Array.isArray(x)?x:[x]);
+const fmt=d=>{if(!d)return '-';const t=new Date(d);return isNaN(t)?esc(d):t.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})};
+const cor=s=>s==null?'var(--mut)':s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
+function ha(d){if(!d)return 'nunca';const m=Math.round((Date.now()-new Date(d))/60000);if(m<1)return 'agora';if(m<60)return `há ${m} min`;const h=Math.round(m/60);if(h<48)return `há ${h} h`;return `há ${Math.round(h/24)} dias`}
+async function api(url,corpo){
+ const op=corpo===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-MaisDetect':'1'},body:JSON.stringify(corpo)};
+ const r=await fetch(url,Object.assign({credentials:'same-origin'},op));
+ if(r.status===401&&url!=='/api/login'){mostrarLogin();throw new Error('Faça login.')}
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.Erro||('Erro '+r.status));
+ return j;
+}
+function mostrarLogin(){$('#app').classList.add('oculto');$('#login').classList.remove('oculto');$('#senha').focus()}
+$('#fLogin').onsubmit=async e=>{e.preventDefault();$('#loginMsg').innerHTML='';
+ try{await api('/api/login',{Senha:$('#senha').value});$('#senha').value='';$('#login').classList.add('oculto');$('#app').classList.remove('oculto');rota()}
+ catch(err){$('#loginMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}};
+$('#btSair').onclick=async()=>{try{await api('/api/logout',{})}catch(e){}mostrarLogin()};
+function modal(html){$('#modalBox').innerHTML=html;$('#modal').classList.remove('oculto')}
+function fecharModal(){$('#modal').classList.add('oculto')}
+$('#modal').onclick=e=>{if(e.target.id==='modal')fecharModal()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')fecharModal()});
+
+// ---------- Gráfico de linha (SVG) ----------
+function grafico(serie,alt){
+ const pts=arr(serie);const W=900,H=alt||220,pl=34,pr=12,pt=12,pb=26;
+ if(!pts.length||!pts.some(p=>p.Media!=null))return '<div class="sub">Ainda não há histórico suficiente.</div>';
+ const x=i=>pl+(pts.length<2?0:i*(W-pl-pr)/(pts.length-1));const y=v=>pt+(100-v)*(H-pt-pb)/100;
+ let g='';[0,50,80,100].forEach(v=>{g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--bd)" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" font-size="11" text-anchor="end" fill="var(--mut)">${v}</text>`});
+ let d='',ant=false;pts.forEach((p,i)=>{if(p.Media==null){ant=false;return}d+=(ant?'L':'M')+x(i).toFixed(1)+' '+y(p.Media).toFixed(1)+' ';ant=true});
+ let dots='';pts.forEach((p,i)=>{if(p.Media!=null)dots+=`<circle cx="${x(i).toFixed(1)}" cy="${y(p.Media).toFixed(1)}" r="3" fill="${cor(p.Media)}"><title>${esc(p.Dia.split('-').reverse().join('/'))}: ${p.Media} (${p.Maquinas} máq., ${p.Critico} críticos)</title></circle>`});
+ const passo=Math.max(1,Math.ceil(pts.length/8));let lx='';pts.forEach((p,i)=>{if(i%passo===0||(i===pts.length-1&&i%passo>=passo/2))lx+=`<text x="${x(i)}" y="${H-6}" font-size="11" text-anchor="middle" fill="var(--mut)">${p.Dia.slice(8,10)}/${p.Dia.slice(5,7)}</text>`});
+ return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução da pontuação">${g}<path d="${d}" fill="none" stroke="var(--pri)" stroke-width="2.5" stroke-linejoin="round"/>${dots}${lx}</svg>`;
+}
+
+// ---------- Visão geral ----------
+async function telaVisao(){
+ const v=await api('/api/visao');const cs=arr(v.Clientes);
+ $('#titulo').textContent='Mais Detect Central';$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
+ const ativos=cs.filter(c=>c.Ativo);
+ const tot=k=>ativos.reduce((a,c)=>a+(c[k]||0),0);
+ const maqs=tot('Maquinas');
+ const somaPond=ativos.reduce((a,c)=>a+(c.Media!=null?c.Media*c.Maquinas:0),0);
+ const media=maqs?Math.round(somaPond/maqs):null;
+ const ord=[...cs].sort((a,b)=>(b.Ativo-a.Ativo)||(b.Critico-a.Critico)||(b.SemColeta-a.SemColeta)||((a.Media??101)-(b.Media??101)));
+ let h=`<div class="cards">
+  <div class="card"><div class="l">Clientes</div><div class="n">${ativos.length}</div></div>
+  <div class="card"><div class="l">Máquinas</div><div class="n">${maqs}</div></div>
+  <div class="card"><div class="l">Pontuação média</div><div class="n" style="color:${cor(media)}">${media??'-'}</div></div>
+  <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${tot('Critico')}</div></div>
+  <div class="card"><div class="l">Alertas</div><div class="n" style="color:var(--alerta)">${tot('Alerta')}</div></div>
+  <div class="card"><div class="l">Sem coletar</div><div class="n" style="color:${tot('SemColeta')?'var(--critico)':'var(--ok)'}">${tot('SemColeta')}</div><div class="det">há mais de ${v.MinutosSemColeta} min</div></div>
+  <div class="card"><div class="l">IPs bloqueados agora</div><div class="n">${tot('BloqueiosAtivos')}</div></div>
+ </div>
+ <h2 class="linha" style="justify-content:space-between">Clientes <button class="pri" id="btNovo">Novo cliente</button></h2>`;
+ if(!cs.length)h+=`<div class="box">Nenhum cliente ainda. Clique em <b>Novo cliente</b> para gerar o token e configurar as máquinas.</div>`;
+ else{h+=`<div class="scroll"><table><thead><tr><th>Cliente</th><th class="num">Máquinas</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th class="num">Sem coletar</th><th class="num">Sem proteção</th><th class="num">IPs bloqueados</th><th>Última coleta</th></tr></thead><tbody>`;
+  for(const c of ord){h+=`<tr class="clic" data-id="${esc(c.Id)}" style="${c.Ativo?'':'opacity:.55'}"><td><b>${esc(c.Nome)}</b>${c.Ativo?'':' <span class="tag Cinza">desativado</span>'}</td>
+   <td class="num">${c.Maquinas}</td><td class="num" style="color:${cor(c.Media)};font-weight:700">${c.Media??'-'}</td>
+   <td class="num">${c.Critico?`<span class="tag Critico">${c.Critico}</span>`:0}</td><td class="num">${c.Alerta?`<span class="tag Alerta">${c.Alerta}</span>`:0}</td>
+   <td class="num">${c.SemColeta?`<span class="tag Critico">${c.SemColeta}</span>`:0}</td><td class="num">${c.SemProtecao||0}</td><td class="num">${c.BloqueiosAtivos||0}</td>
+   <td>${c.UltimaColeta?`${fmt(c.UltimaColeta)} <span class="det">${ha(c.UltimaColeta)}</span>`:'<span class="det">nenhuma</span>'}</td></tr>`}
+  h+='</tbody></table></div>'}
+ $('#conteudo').innerHTML=h;
+ document.querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>{location.hash='#/cliente/'+encodeURIComponent(tr.dataset.id)});
+ $('#btNovo').onclick=novoCliente;
+}
+
+function mostrarToken(r,titulo){
+ const url=location.origin;
+ modal(`<h3 style="margin-top:0">${esc(titulo)}: ${esc(r.Nome)}</h3>
+ <p>Token do cliente. <b>Copie agora</b>: ele não aparece de novo (dá para gerar outro depois).</p>
+ <div class="token" id="tk">${esc(r.Token)}</div>
+ <p style="margin-top:14px">Em cada máquina deste cliente, com o Mais Detect já instalado, rode como administrador:</p>
+ <div class="token" id="cmd">Configurar-Envio.cmd ${esc(url)} ${esc(r.Token)}</div>
+ <p class="det">Se o painel estiver aberto por http://localhost, troque o endereço pelo endereço público (https) do Cloudflare Tunnel.</p>
+ <div class="linha" style="margin-top:12px"><button class="pri" id="cpTk">Copiar token</button><button id="cpCmd">Copiar comando</button><button id="fch">Fechar</button></div>`);
+ const cp=(id,b)=>{navigator.clipboard.writeText($(id).textContent).then(()=>{b.textContent='Copiado'})};
+ $('#cpTk').onclick=e=>cp('#tk',e.target);$('#cpCmd').onclick=e=>cp('#cmd',e.target);$('#fch').onclick=()=>{fecharModal();rota()};
+}
+
+function novoCliente(){
+ modal(`<h3 style="margin-top:0">Novo cliente</h3><form id="fNovo"><label>Nome do cliente<br><input id="nNome" maxlength="80" style="width:100%" placeholder="Ex.: Padaria Silva"></label>
+ <div id="nMsg"></div><div class="linha" style="margin-top:12px"><button class="pri" type="submit">Criar e gerar token</button><button type="button" id="nCanc">Cancelar</button></div></form>`);
+ $('#nNome').focus();$('#nCanc').onclick=fecharModal;
+ $('#fNovo').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/clientes',{Nome:$('#nNome').value});mostrarToken(r,'Cliente criado')}catch(err){$('#nMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}};
+}
+
+// ---------- Cliente ----------
+let clienteAtual=null;
+async function telaCliente(id){
+ const c=await api('/api/cliente?id='+encodeURIComponent(id));clienteAtual=c;
+ const ms=arr(c.Maquinas);const meses=arr(c.Meses);
+ $('#titulo').innerHTML=`<a href="#/">Clientes</a> <span class="sub">/</span> ${esc(c.Nome)}`;$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
+ const media=ms.length?Math.round(ms.reduce((a,m)=>a+m.Pontuacao,0)/ms.length):null;
+ const crit=ms.reduce((a,m)=>a+m.Critico,0),al=ms.reduce((a,m)=>a+m.Alerta,0),sem=ms.filter(m=>m.SemColeta).length;
+ const bloqs=ms.flatMap(m=>arr(m.Bloqueios).map(b=>Object.assign({Maquina:m.Maquina},b)));
+ let h=`<div class="cards">
+  <div class="card"><div class="l">Máquinas</div><div class="n">${ms.length}</div></div>
+  <div class="card"><div class="l">Pontuação média</div><div class="n" style="color:${cor(media)}">${media??'-'}</div></div>
+  <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${crit}</div></div>
+  <div class="card"><div class="l">Alertas</div><div class="n" style="color:var(--alerta)">${al}</div></div>
+  <div class="card"><div class="l">Sem coletar</div><div class="n" style="color:${sem?'var(--critico)':'var(--ok)'}">${sem}</div></div>
+  <div class="card"><div class="l">IPs bloqueados agora</div><div class="n">${bloqs.length}</div></div>
+ </div>
+ <h2>Evolução da pontuação (30 dias)</h2><div class="box">${grafico(c.Serie)}</div>
+ <h2>Máquinas</h2>`;
+ if(!ms.length)h+=`<div class="box">Nenhuma máquina enviou coleta ainda. Rode <b>Configurar-Envio.cmd</b> nas máquinas do cliente com o token dele.</div>`;
+ else{h+=`<div class="scroll"><table><thead><tr><th>Máquina</th><th>Sistema</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th>Proteção</th><th>Última coleta</th></tr></thead><tbody>`;
+  ms.forEach((m,i)=>{h+=`<tr class="clic" data-i="${i}"><td><b>${esc(m.Maquina)}</b><div class="det">agente ${esc(m.Agente||'?')}</div></td><td>${esc(m.SO)} <span class="det">${esc(m.VersaoSO)}</span></td>
+   <td class="num" style="color:${cor(m.Pontuacao)};font-weight:700">${m.Pontuacao}</td><td class="num">${m.Critico?`<span class="tag Critico">${m.Critico}</span>`:0}</td><td class="num">${m.Alerta?`<span class="tag Alerta">${m.Alerta}</span>`:0}</td>
+   <td>${m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
+   <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}</td></tr>`});
+  h+='</tbody></table></div>'}
+ if(bloqs.length){h+=`<h2>IPs bloqueados agora</h2><div class="scroll"><table><thead><tr><th>IP</th><th>Máquina</th><th>Motivo</th><th>Desde</th><th>Até</th></tr></thead><tbody>`;
+  bloqs.forEach(b=>{h+=`<tr><td><b>${esc(b.Ip)}</b></td><td>${esc(b.Maquina)}</td><td>${esc(b.Motivo)}</td><td>${fmt(b.CriadoEm)}</td><td>${b.ExpiraEm?fmt(b.ExpiraEm):'sem prazo'}</td></tr>`});h+='</tbody></table></div>'}
+ // Relatórios
+ const opts=meses.map(x=>`<option value="${esc(x.Mes)}">${esc(x.Mes.slice(5)+'/'+x.Mes.slice(0,4))}${x.Pdf?' (PDF pronto)':''}</option>`).join('');
+ h+=`<h2>Relatório mensal</h2><div class="box">${meses.length?`<div class="linha"><select id="rMes">${opts}</select><button id="rVer">Ver relatório</button><button class="pri" id="rPdf">Baixar PDF</button><span id="rMsg" class="det"></span></div>
+  <p class="det" style="margin-bottom:0">O PDF do mês anterior é gerado sozinho no dia 1 e fica em C:\\ProgramData\\MaisDetectCentral\\relatorios. O do mês atual é parcial, até hoje.</p>`:'<span class="det">Os relatórios aparecem aqui depois das primeiras coletas.</span>'}</div>`;
+ // Administração do cliente
+ h+=`<h2>Cliente</h2><div class="box"><div class="linha"><span class="pill">Token termina em <b>…${esc(c.TokenFinal)}</b> · criado em ${fmt(c.CriadoEm)}</span></div>
+  <div class="linha" style="margin-top:10px"><button id="aTok">Gerar novo token</button><button id="aAtv">${c.Ativo?'Desativar cliente':'Reativar cliente'}</button></div>
+  <p class="det" style="margin-bottom:0">Ao gerar novo token, o antigo para de funcionar e as máquinas precisam ser reconfiguradas. Cliente desativado não recebe coletas.</p></div>`;
+ $('#conteudo').innerHTML=h;
+ document.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>verMaquina(ms[+tr.dataset.i]));
+ if(meses.length){
+  const url=p=>`${p}?id=${encodeURIComponent(c.Id)}&mes=${encodeURIComponent($('#rMes').value)}`;
+  $('#rVer').onclick=()=>window.open(url('/relatorio'),'_blank','noopener');
+  $('#rPdf').onclick=async e=>{const b=e.target;b.disabled=true;$('#rMsg').textContent='Gerando o PDF, pode levar alguns segundos...';
+   try{const r=await fetch(url('/relatorio.pdf'),{credentials:'same-origin'});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.Erro||('Erro '+r.status))}
+    const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=`MaisDetect-${c.Id}-${$('#rMes').value}.pdf`;document.body.appendChild(a);a.click();a.remove();$('#rMsg').textContent=''}
+   catch(err){$('#rMsg').innerHTML=`<span style="color:var(--critico)">${esc(err.message)}</span>`}finally{b.disabled=false}};
+ }
+ $('#aTok').onclick=async()=>{if(!confirm('Gerar um novo token? O token atual para de funcionar e todas as máquinas deste cliente precisarão ser reconfiguradas.'))return;
+  try{const r=await api('/api/clientes/token',{Id:c.Id});mostrarToken(r,'Novo token')}catch(err){alert(err.message)}};
+ $('#aAtv').onclick=async()=>{if(c.Ativo&&!confirm('Desativar este cliente? As máquinas dele deixam de ser aceitas até reativar.'))return;
+  try{await api('/api/clientes/ativo',{Id:c.Id,Ativo:!c.Ativo});rota()}catch(err){alert(err.message)}};
+}
+
+function verMaquina(m){
+ const ps=arr(m.Problemas).slice().sort((a,b)=>({Critico:0,Alerta:1,Erro:2}[a.Status]-{Critico:0,Alerta:1,Erro:2}[b.Status]));
+ let h=`<div class="linha" style="justify-content:space-between"><h3 style="margin:0">${esc(m.Maquina)} <span style="color:${cor(m.Pontuacao)}">${m.Pontuacao}</span></h3><button id="fch">Fechar</button></div>
+ <p class="det">${esc(m.SO)} ${esc(m.VersaoSO)} · agente ${esc(m.Agente)} · coleta ${fmt(m.DataColeta)} · recebida ${fmt(m.RecebidoEm)} de ${esc(m.IpOrigem)}${m.ClienteInformado?` · nome local "${esc(m.ClienteInformado)}"`:''}</p>`;
+ if(!ps.length)h+='<div class="msg ok">Nenhum problema crítico ou alerta nesta máquina.</div>';
+ else{h+='<ul class="problemas">';ps.forEach(p=>{h+=`<li><span class="tag ${esc(p.Status)}">${esc(p.Status)}</span> <b>${esc(p.Item)}</b> <span class="det">${esc(p.Categoria)}</span><div class="det">${esc(p.Detalhe)}</div>${p.Recomendacao?`<div class="det">Como resolver: ${esc(p.Recomendacao)}</div>`:''}</li>`});h+='</ul>'}
+ h+=`<div class="linha" style="margin-top:16px"><button id="rmMaq">Remover máquina do painel</button><span class="det">Use quando a máquina foi formatada ou desligada de vez. O histórico mensal continua.</span></div>`;
+ modal(h);$('#fch').onclick=fecharModal;
+ $('#rmMaq').onclick=async()=>{if(!confirm(`Remover ${m.Maquina} do painel? Se ela voltar a enviar coletas, reaparece.`))return;
+  try{await api('/api/clientes/remover-maquina',{Id:clienteAtual.Id,Maquina:m.Maquina});fecharModal();rota()}catch(err){alert(err.message)}};
+}
+
+// ---------- Rotas ----------
+async function rota(){
+ const h=location.hash||'#/';
+ try{
+  const m=h.match(/^#\/cliente\/(.+)$/);
+  if(m)await telaCliente(decodeURIComponent(m[1]));else await telaVisao();
+  $('#login').classList.add('oculto');$('#app').classList.remove('oculto');
+ }catch(err){if(err.message!=='Faça login.')$('#conteudo').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}
+}
+window.addEventListener('hashchange',rota);
+setInterval(()=>{if(!$('#app').classList.contains('oculto')&&$('#modal').classList.contains('oculto'))rota()},60000);
+rota();
+</script>
+</body></html>

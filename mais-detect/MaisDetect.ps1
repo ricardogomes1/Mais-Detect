@@ -1,0 +1,2693 @@
+﻿<#
+.SYNOPSIS
+    Mais Detect - monitor contínuo de vulnerabilidades para Windows.
+
+.DESCRIPTION
+    Fica rodando na máquina e verifica a segurança de tempos em tempos:
+    atualizações, Defender, firewall, portas, serviços, softwares, contas,
+    configurações e eventos de segurança do Windows (força bruta, novas contas,
+    novos administradores, novos serviços, ameaças do Defender, log apagado).
+
+    Enquanto roda, mostra um painel ao vivo no navegador em http://localhost:8787
+    O painel atualiza sozinho e registra o que mudou entre uma verificação e outra.
+
+    Só muda algo na máquina quando você pede pelo painel (correções, fechar portas,
+    proteção automática), e tudo pode ser desfeito. Também avisa na hora por
+    e-mail, Telegram ou WhatsApp e mostra o inventário de hardware.
+
+    Dados ficam em C:\ProgramData\MaisDetect (configuração, histórico, eventos, log).
+
+.EXAMPLE
+    .\MaisDetect.ps1                       # inicia o monitor e abre o painel
+.EXAMPLE
+    .\MaisDetect.ps1 -Instalar             # instala para rodar sempre, ao ligar a máquina
+.EXAMPLE
+    .\MaisDetect.ps1 -UmaVez -Central "\\servidor\maisdetect"   # uma coleta só (para RMM/GPO)
+#>
+[CmdletBinding()]
+param(
+    [string]$Cliente,
+    [int]$Intervalo = 0,          # minutos entre verificações rápidas (padrão 5)
+    [int]$IntervaloCompleto = 0,  # minutos entre verificações completas: Windows Update e winget (padrão 15)
+    [int]$Porta = 0,              # porta do painel (padrão 8787)
+    [string]$Central,             # pasta central (ex.: \\servidor\maisdetect) para consolidar vários clientes
+    [switch]$UmaVez,              # faz uma verificação completa, grava o JSON e sai
+    [switch]$Instalar,            # instala como tarefa agendada (SYSTEM, ao iniciar o Windows)
+    [switch]$Desinstalar,
+    [switch]$Servico,             # uso interno: modo sem janela, iniciado pela tarefa agendada
+    [switch]$SemNavegador
+)
+
+$VersaoAgente = '0.7.0'
+$ErrorActionPreference = 'Continue'
+
+# $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
+$Script = $PSCommandPath
+if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
+$Pasta = Split-Path -Parent $Script
+
+$DirDados = Join-Path $env:ProgramData 'MaisDetect'
+$ArqConfig = Join-Path $DirDados 'config.json'
+$ArqAlertas = Join-Path $DirDados 'alertas.json'
+$NomeTarefa = 'Mais Detect'
+
+# ---------------------------------------------------------------- Elevação
+$EhAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $EhAdmin -and -not $Servico) {
+    Write-Host 'Pedindo permissão de administrador...' -ForegroundColor Yellow
+    $argsLista = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$Script`"")
+    foreach ($k in $PSBoundParameters.Keys) {
+        $v = $PSBoundParameters[$k]
+        if ($v -is [switch]) { if ($v) { $argsLista += "-$k" } }
+        else { $argsLista += "-$k"; $argsLista += "`"$v`"" }
+    }
+    try {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($argsLista -join ' ') -ErrorAction Stop
+    } catch {
+        Write-Host 'Sem permissão de administrador, o Mais Detect não pode continuar.' -ForegroundColor Red
+        Read-Host 'Tecle Enter para sair'
+    }
+    return
+}
+
+# ---------------------------------------------------------------- Configuração
+if (-not (Test-Path $DirDados)) { New-Item -ItemType Directory -Path $DirDados -Force | Out-Null }
+$cfg = [ordered]@{ Cliente = ''; Intervalo = 5; IntervaloCompleto = 15; Porta = 8787; Central = ''; ProtecaoAutomatica = $true; ConfigVersao = 2 }
+if (Test-Path $ArqConfig) {
+    try {
+        $lido = Get-Content $ArqConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($p in $lido.PSObject.Properties) { $cfg[$p.Name] = $p.Value }
+        # Configuração da v0.2 (15 min / 6 h): passa para o novo padrão (5 min / 15 min)
+        if ([int]$cfg.ConfigVersao -lt 2) {
+            if ([int]$cfg.Intervalo -eq 15) { $cfg.Intervalo = 5 }
+            if ([int]$cfg.IntervaloCompleto -eq 360) { $cfg.IntervaloCompleto = 15 }
+            $cfg.ConfigVersao = 2
+        }
+    } catch { Write-Host "Configuração inválida em $ArqConfig, usando padrões." -ForegroundColor Yellow }
+}
+if ($Cliente) { $cfg.Cliente = $Cliente }
+if ($Intervalo -gt 0) { $cfg.Intervalo = $Intervalo }
+if ($IntervaloCompleto -gt 0) { $cfg.IntervaloCompleto = $IntervaloCompleto }
+if ($Porta -gt 0) { $cfg.Porta = $Porta }
+if ($PSBoundParameters.ContainsKey('Central')) { $cfg.Central = $Central }
+if (-not $cfg.Cliente -and -not $Servico -and -not $Desinstalar) {
+    while (-not $cfg.Cliente) { $cfg.Cliente = (Read-Host 'Nome do cliente').Trim() }
+}
+if (-not $cfg.Cliente) { $cfg.Cliente = 'SemCliente' }
+$cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8
+$Url = "http://localhost:$($cfg.Porta)/"
+
+# Módulo de correções (Mais Detect Protect): junto do script, na pasta irmã do zip, ou instalado
+function Find-ProtectDir {
+    $cands = @((Join-Path $Pasta 'protect'), (Join-Path (Split-Path -Parent $Pasta) 'mais-detect-protect'), (Join-Path $DirDados 'modulo\MaisDetect.Protect'))
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path (Join-Path $c 'MaisDetect.Protect.psd1'))) { return $c }
+    }
+    return $null
+}
+
+# ---------------------------------------------------------------- Instalação
+if ($Desinstalar) {
+    Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $NomeTarefa -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -ErrorAction SilentlyContinue
+    # Proteção automática: sem o Mais Detect não há painel para controlá-la, então sai junto
+    # (tarefas, listas, iscas e IPs bloqueados). Correções e portas fechadas ficam como estão.
+    $protDir = Find-ProtectDir
+    if ($protDir) {
+        try {
+            Import-Module (Join-Path $protDir 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
+            $resProt = Uninstall-MDProtection -RemoverBloqueios -Confirm:$false -ErrorAction Stop
+            Write-Host "Proteção automática removida ($($resProt.AcoesDesfeitas) ações desfeitas)." -ForegroundColor Green
+            foreach ($e in @($resProt.Erros)) { Write-Host "  Erro: $e" -ForegroundColor Red }
+        } catch { Write-Host "Não consegui remover a proteção automática: $($_.Exception.Message). Use Desinstalar-Protect-Emergencia.cmd." -ForegroundColor Yellow }
+    }
+    # Envio para o Mais Detect Central, se configurado nesta máquina
+    if (Get-ScheduledTask -TaskName 'Mais Detect - Envio Central' -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName 'Mais Detect - Envio Central' -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $DirDados 'central-envio.json') -Force -ErrorAction SilentlyContinue
+        Write-Host 'Envio para o Mais Detect Central removido.' -ForegroundColor Green
+    }
+    $instDir = Join-Path $env:ProgramFiles 'MaisDetect'
+    if ((Test-Path -LiteralPath $instDir) -and ($Pasta -ne $instDir)) { Remove-Item -LiteralPath $instDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host 'Mais Detect desinstalado. Os dados e o histórico continuam em' $DirDados -ForegroundColor Green
+    Write-Host 'Correções aplicadas e portas fechadas pelo painel continuam valendo (desfaça pelo painel antes, se quiser).' -ForegroundColor DarkGray
+    Start-Sleep -Seconds 5
+    return
+}
+if ($Instalar) {
+    $destDir = Join-Path $env:ProgramFiles 'MaisDetect'
+    if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
+    $dest = Join-Path $destDir 'MaisDetect.ps1'
+    Copy-Item -LiteralPath $Script -Destination $dest -Force
+    $protOrig = Find-ProtectDir
+    $protDest = Join-Path $destDir 'protect'
+    if ($protOrig -and ($protOrig -ne $protDest)) {
+        if (-not (Test-Path $protDest)) { New-Item -ItemType Directory -Path $protDest -Force | Out-Null }
+        Copy-Item -Path (Join-Path $protOrig '*') -Destination $protDest -Recurse -Force
+    }
+    Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
+    $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest`" -Servico"
+    $gatilho = New-ScheduledTaskTrigger -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $config = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Principal $principal -Settings $config -Description 'Monitor de vulnerabilidades Mais Detect' -Force | Out-Null
+    Start-ScheduledTask -TaskName $NomeTarefa
+    "[InternetShortcut]`r`nURL=$Url`r`n" | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -Encoding ASCII
+    Write-Host "Mais Detect instalado para o cliente '$($cfg.Cliente)'." -ForegroundColor Green
+    Write-Host "Ele roda em segundo plano sempre que o Windows inicia. Painel: $Url (atalho na Área de Trabalho)."
+    Start-Sleep -Seconds 8
+    if (-not $SemNavegador) { Start-Process $Url }
+    return
+}
+
+# ---------------------------------------------------------------- Alertas (e-mail, Telegram, WhatsApp)
+# Usadas pelo motor (envio a cada verificação) e pelo painel (configurar e testar).
+$FuncoesAlerta = {
+Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+$script:CamposSecretos = @('Email.Senha', 'Telegram.Token', 'WhatsApp.ApiKey', 'WhatsApp.Url')
+$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Criticos":true,"Alertas":false},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
+
+# Segredos cifrados com DPAPI da máquina: só esta máquina consegue ler
+function Protect-MDSegredo([string]$Texto) {
+    if (-not $Texto -or $Texto.StartsWith('dpapi:')) { return $Texto }
+    $b = [Text.Encoding]::UTF8.GetBytes($Texto)
+    $c = [Security.Cryptography.ProtectedData]::Protect($b, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    return ('dpapi:' + [Convert]::ToBase64String($c))
+}
+function Unprotect-MDSegredo([string]$Texto) {
+    if (-not $Texto) { return '' }
+    if (-not $Texto.StartsWith('dpapi:')) { return $Texto }
+    try {
+        $c = [Convert]::FromBase64String($Texto.Substring(6))
+        $b = [Security.Cryptography.ProtectedData]::Unprotect($c, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return [Text.Encoding]::UTF8.GetString($b)
+    } catch { return '' }
+}
+function Get-CampoAlerta($cfg, [string]$caminho) { $a = $caminho.Split('.'); return $cfg.($a[0]).($a[1]) }
+function Set-CampoAlerta($cfg, [string]$caminho, $valor) { $a = $caminho.Split('.'); $cfg.($a[0]).($a[1]) = $valor }
+
+# Copia de $novo para $base só as chaves conhecidas (dois níveis)
+function Merge-ConfigAlertas($base, $novo) {
+    if ($null -eq $novo) { return $base }
+    foreach ($p in @($base.PSObject.Properties)) {
+        $n = $novo.PSObject.Properties[$p.Name]
+        if ($null -eq $n) { continue }
+        if ($p.Value -is [System.Management.Automation.PSCustomObject]) {
+            if ($null -eq $n.Value) { continue }
+            foreach ($q in @($p.Value.PSObject.Properties)) {
+                $nq = $n.Value.PSObject.Properties[$q.Name]
+                if ($null -ne $nq) { $p.Value.($q.Name) = $nq.Value }
+            }
+        } else { $base.($p.Name) = $n.Value }
+    }
+    return $base
+}
+function Read-ConfigAlertas([string]$arq) {
+    $c = $script:AlertasPadraoJson | ConvertFrom-Json
+    if ($arq -and (Test-Path -LiteralPath $arq)) {
+        try {
+            $lido = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            $c = Merge-ConfigAlertas $c $lido
+        } catch {}
+    }
+    return $c
+}
+
+function Enable-MDTls {
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+}
+function Get-TrechoMD([string]$t, [int]$n) { if ($t.Length -gt $n) { return $t.Substring(0, $n) } return $t }
+
+function Send-AlertaEmail($c, [string]$assunto, [string]$texto) {
+    $e = $c.Email
+    if (-not "$($e.Servidor)" -or -not "$($e.Para)") { throw 'Preencha o servidor SMTP e o destinatário.' }
+    $de = "$($e.De)"
+    if (-not $de) { $de = "$($e.Usuario)" }
+    if (-not $de) { throw 'Preencha o remetente.' }
+    Enable-MDTls
+    $msg = New-Object System.Net.Mail.MailMessage
+    $msg.From = New-Object System.Net.Mail.MailAddress($de)
+    foreach ($d in ("$($e.Para)" -split '[;,\s]+')) { if ($d) { $msg.To.Add($d) } }
+    $msg.Subject = $assunto
+    $msg.Body = $texto
+    $msg.BodyEncoding = [Text.Encoding]::UTF8
+    $msg.SubjectEncoding = [Text.Encoding]::UTF8
+    $smtp = New-Object System.Net.Mail.SmtpClient("$($e.Servidor)", [int]$e.Porta)
+    $smtp.EnableSsl = ($e.Ssl -eq $true)
+    $smtp.Timeout = 20000
+    if ("$($e.Usuario)") {
+        $senha = Unprotect-MDSegredo "$($e.Senha)"
+        $smtp.Credentials = New-Object System.Net.NetworkCredential("$($e.Usuario)", $senha)
+    }
+    try { $smtp.Send($msg) } finally { $msg.Dispose(); $smtp.Dispose() }
+}
+
+function Send-AlertaTelegram($c, [string]$texto) {
+    $t = $c.Telegram
+    $token = Unprotect-MDSegredo "$($t.Token)"
+    if (-not $token -or -not "$($t.ChatId)") { throw 'Preencha o token do bot e o chat ID.' }
+    Enable-MDTls
+    $o = New-Object PSObject
+    $o | Add-Member NoteProperty chat_id "$($t.ChatId)"
+    $o | Add-Member NoteProperty text (Get-TrechoMD $texto 4000)
+    $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject $o))
+    Invoke-RestMethod -Uri "https://api.telegram.org/bot$token/sendMessage" -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 20 | Out-Null
+}
+
+function Send-AlertaWhatsApp($c, [string]$texto) {
+    $w = $c.WhatsApp
+    Enable-MDTls
+    if ("$($w.Modo)" -eq 'webhook') {
+        # Serviço próprio (Z-API, Evolution, Twilio via Make/n8n...): recebe um POST com JSON
+        $url = Unprotect-MDSegredo "$($w.Url)"
+        if ($url -notmatch '^https://') { throw 'Informe a URL (https://) do seu serviço de WhatsApp.' }
+        $o = New-Object PSObject
+        $o | Add-Member NoteProperty phone "$($w.Telefone)"
+        $o | Add-Member NoteProperty message $texto
+        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject $o))
+        Invoke-RestMethod -Uri $url -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 20 | Out-Null
+    } else {
+        # CallMeBot (gratuito, para o seu próprio número): https://www.callmebot.com
+        $chave = Unprotect-MDSegredo "$($w.ApiKey)"
+        $fone = "$($w.Telefone)" -replace '[^\d+]', ''
+        if (-not $fone -or -not $chave) { throw 'Preencha o telefone com DDI (ex.: +5511999998888) e a apikey do CallMeBot.' }
+        $u = 'https://api.callmebot.com/whatsapp.php?phone=' + [Uri]::EscapeDataString($fone) + '&text=' + [Uri]::EscapeDataString((Get-TrechoMD $texto 1500)) + '&apikey=' + [Uri]::EscapeDataString($chave)
+        $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 30
+        $resp = "$($r.Content)"
+        if ($resp -match 'APIKey is invalid|ERROR|Error') {
+            $limpo = (($resp -replace '<[^>]+>', ' ') -replace '\s+', ' ').Trim()
+            throw ('O CallMeBot recusou: ' + (Get-TrechoMD $limpo 200))
+        }
+    }
+}
+
+# Envia por todos os canais ativos; devolve um resultado por canal
+function Send-Alerta($c, [string]$assunto, [string]$texto) {
+    $res = New-Object System.Collections.Generic.List[object]
+    foreach ($canal in @('Email', 'Telegram', 'WhatsApp')) {
+        if ($c.$canal.Ativo -ne $true) { continue }
+        $ok = $true
+        $m = 'Enviado.'
+        try {
+            if ($canal -eq 'Email') { Send-AlertaEmail $c $assunto $texto }
+            elseif ($canal -eq 'Telegram') { Send-AlertaTelegram $c ($assunto + "`n`n" + $texto) }
+            else { Send-AlertaWhatsApp $c ($assunto + "`n`n" + $texto) }
+        } catch {
+            $ok = $false
+            $m = "$($_.Exception.Message)"
+            if ($_.Exception.InnerException) { $m += ' ' + $_.Exception.InnerException.Message }
+        }
+        $o = New-Object PSObject
+        $o | Add-Member NoteProperty Canal $canal
+        $o | Add-Member NoteProperty Ok $ok
+        $o | Add-Member NoteProperty Mensagem $m
+        $res.Add($o)
+    }
+    return $res.ToArray()
+}
+
+# Em que tipo de alerta um evento se encaixa ('' = nenhum)
+function Get-CategoriaAlerta($e) {
+    $tipo = "$($e.Tipo)"
+    $msg = "$($e.Mensagem)"
+    if ($tipo -eq 'Proteção: ransomware') { return 'Ransomware' }
+    if ($tipo -like 'Proteção: IP bloqueado*') { return 'ForcaBruta' }
+    if ($tipo -like 'Possível força bruta*') { return 'ForcaBruta' }
+    if ($msg -like 'Novo ADMINISTRADOR*') { return 'Administrador' }
+    if ($tipo -eq 'Ameaça detectada' -or $tipo -eq 'Proteção em tempo real desligada') { return 'Defender' }
+    if ($tipo -eq 'Novo problema' -and $msg -match 'tempo real|Defender|Assinaturas|adulteração') { return 'Defender' }
+    if ("$($e.Status)" -eq 'Critico') { return 'Criticos' }
+    if ("$($e.Status)" -eq 'Alerta') { return 'Alertas' }
+    return ''
+}
+}
+
+. $FuncoesAlerta
+# Configuração de alertas por cliente: um alertas.json ao lado do script é importado na primeira vez.
+# Segredos escritos em texto puro (ex.: arquivo distribuído por RMM) são cifrados ao iniciar.
+try {
+    $arqAlertasPasta = Join-Path $Pasta 'alertas.json'
+    if (-not (Test-Path $ArqAlertas) -and (Test-Path $arqAlertasPasta)) { Copy-Item -LiteralPath $arqAlertasPasta -Destination $ArqAlertas -Force }
+    if (Test-Path $ArqAlertas) {
+        $cfgAl = Read-ConfigAlertas $ArqAlertas
+        $precisaCifrar = $false
+        foreach ($campo in $script:CamposSecretos) {
+            $v = "$(Get-CampoAlerta $cfgAl $campo)"
+            if ($v -and -not $v.StartsWith('dpapi:')) { $precisaCifrar = $true }
+        }
+        if ($precisaCifrar) {
+            foreach ($campo in $script:CamposSecretos) { Set-CampoAlerta $cfgAl $campo (Protect-MDSegredo "$(Get-CampoAlerta $cfgAl $campo)") }
+            [IO.File]::WriteAllText($ArqAlertas, (ConvertTo-Json -InputObject $cfgAl -Depth 4), (New-Object Text.UTF8Encoding($false)))
+            try { & icacls.exe $ArqAlertas /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' 2>&1 | Out-Null } catch {}
+        }
+    }
+} catch { Write-Host "Configuração de alertas: $($_.Exception.Message)" -ForegroundColor Yellow }
+
+# =================================================================== MOTOR
+# Roda em uma thread separada para o painel continuar respondendo durante a verificação.
+$Motor = {
+param($sync, $opts)
+
+$ErrorActionPreference = 'Continue'
+$script:Cache = @{}
+$script:AvisosFb = @{}
+$script:ForcaBruta = @()
+$EhAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$ArqLog = Join-Path $opts.DirDados 'maisdetect.log'
+
+function Log([string]$msg) {
+    $linha = '[{0}] {1}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $msg
+    $sync.Log.Enqueue($linha)
+    try {
+        if ((Test-Path $ArqLog) -and (Get-Item $ArqLog).Length -gt 5MB) { Move-Item $ArqLog "$ArqLog.1" -Force }
+        Add-Content -Path $ArqLog -Value $linha -Encoding UTF8
+    } catch {}
+}
+
+# Alertas na hora (e-mail, Telegram, WhatsApp): um envio por verificação, juntando os eventos novos
+. ([scriptblock]::Create($opts.FuncoesAlerta))
+$script:AlertasEnviados = @{}
+function Invoke-AlertasCiclo($novos) {
+    $c = Read-ConfigAlertas $opts.ArqAlertas
+    if ($c.Ativo -ne $true) { return }
+    $agora = Get-Date
+    $silencio = 60
+    try { $silencio = [int]$c.SilencioMinutos } catch {}
+    $linhas = New-Object System.Collections.Generic.List[string]
+    $nCrit = 0
+    foreach ($e in @($novos)) {
+        if ($null -eq $e) { continue }
+        $cat = Get-CategoriaAlerta $e
+        if (-not $cat) { continue }
+        if ($c.Tipos.$cat -ne $true) { continue }
+        $quando = $agora
+        try { if ($e.Data) { $quando = [datetime]$e.Data } } catch {}
+        if (($agora - $quando).TotalMinutes -gt 60) { continue }   # não avisa coisa antiga (ex.: máquina estava desligada)
+        $chave = "$($e.Tipo)|$($e.Mensagem)"
+        if ($script:AlertasEnviados.ContainsKey($chave) -and (($agora - $script:AlertasEnviados[$chave]).TotalMinutes -lt $silencio)) { continue }
+        $script:AlertasEnviados[$chave] = $agora
+        $rot = "$($e.Status)"
+        if ($rot -eq 'Critico') { $rot = 'CRÍTICO'; $nCrit++ }
+        $linhas.Add(('[{0}] {1}: {2} ({3})' -f $rot, $e.Tipo, $e.Mensagem, $quando.ToString('dd/MM HH:mm')))
+    }
+    foreach ($k in @($script:AlertasEnviados.Keys)) { if (($agora - $script:AlertasEnviados[$k]).TotalHours -gt 24) { $script:AlertasEnviados.Remove($k) } }
+    if ($linhas.Count -eq 0) { return }
+
+    $assunto = 'Mais Detect: {0} em {1}, {2} alerta(s)' -f $opts.Cliente, $env:COMPUTERNAME, $linhas.Count
+    if ($nCrit -gt 0) { $assunto = '[CRÍTICO] ' + $assunto }
+    $mostrar = @($linhas | Select-Object -First 15)
+    $texto = $mostrar -join "`n"
+    if ($linhas.Count -gt 15) { $texto += "`n... e mais $($linhas.Count - 15). Veja o painel da máquina." }
+    $texto += "`n`nCliente: $($opts.Cliente) | Máquina: $env:COMPUTERNAME"
+    $res = @(Send-Alerta $c $assunto $texto)
+    $partes = @()
+    foreach ($r in $res) {
+        if ($r.Ok) { $partes += "$($r.Canal): enviado" }
+        else { $partes += "$($r.Canal): FALHOU ($($r.Mensagem))"; Log "[Erro] Alerta por $($r.Canal): $($r.Mensagem)" }
+    }
+    if ($partes.Count -gt 0) {
+        $sync.AlertaUltimo = ('{0}: {1} alerta(s). {2}' -f (Get-Date -Format 'dd/MM HH:mm'), $linhas.Count, ($partes -join '; '))
+        Log "Alertas: $($sync.AlertaUltimo)"
+    }
+}
+
+function Add-Finding {
+    param([string]$Categoria, [string]$Item, [string]$Status, [string]$Detalhe = '', [string]$Recomendacao = '')
+    $script:Findings.Add([pscustomobject]@{ Categoria = $Categoria; Item = $Item; Status = $Status; Detalhe = $Detalhe; Recomendacao = $Recomendacao })
+}
+
+function Get-RegValue([string]$Path, [string]$Name) {
+    try { (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name } catch { $null }
+}
+
+function Invoke-Check([string]$Nome, [scriptblock]$Bloco) {
+    $sync.Etapa = $Nome
+    try { & $Bloco }
+    catch {
+        Add-Finding $Nome 'Falha na verificação' 'Erro' $_.Exception.Message
+        Log "[Erro] ${Nome}: $($_.Exception.Message)"
+    }
+}
+
+# Verificações demoradas: só rodam no ciclo completo; nos outros reaproveitam o último resultado
+function Invoke-Pesado([string]$Nome, [scriptblock]$Bloco) {
+    if (-not $script:Completo) {
+        if ($script:Cache.ContainsKey($Nome)) {
+            foreach ($f in $script:Cache[$Nome].Achados) { $script:Findings.Add($f) }
+            foreach ($k in $script:Cache[$Nome].Inv.Keys) { $script:Inventario[$k] = $script:Cache[$Nome].Inv[$k] }
+        } else {
+            Add-Finding $Nome 'Aguardando verificação completa' 'Info' 'Este item é verificado na verificação completa, que roda logo após a primeira verificação.'
+        }
+        return
+    }
+    $n0 = $script:Findings.Count
+    $invAntes = @($script:Inventario.Keys)
+    Invoke-Check $Nome $Bloco
+    $novos = @()
+    for ($i = $n0; $i -lt $script:Findings.Count; $i++) { $novos += $script:Findings[$i] }
+    $inv = @{}
+    foreach ($k in @($script:Inventario.Keys)) { if ($k -notin $invAntes) { $inv[$k] = $script:Inventario[$k] } }
+    $script:Cache[$Nome] = @{ Achados = $novos; Inv = $inv }
+}
+
+function Invoke-Verificacao {
+    $script:Findings = New-Object System.Collections.Generic.List[object]
+    $script:Inventario = [ordered]@{}
+    $Findings = $script:Findings
+    $Inventario = $script:Inventario
+
+    if (-not $EhAdmin) {
+        Add-Finding 'Agente' 'Execução sem administrador' 'Alerta' 'Várias verificações exigem administrador.' 'Execute como administrador.'
+    }
+
+    # ------------------------------------------------------------ Sistema
+    Invoke-Check 'Sistema' {
+        $os = Get-CimInstance Win32_OperatingSystem
+        $cs = Get-CimInstance Win32_ComputerSystem
+        $build = [int]$os.BuildNumber
+        $ubr = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'UBR'
+        $displayVer = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'DisplayVersion'
+        $uptime = (Get-Date) - $os.LastBootUpTime
+        $Inventario.Sistema = [ordered]@{
+            Maquina = $env:COMPUTERNAME; Dominio = $cs.Domain; ParteDeDominio = [bool]$cs.PartOfDomain
+            SO = $os.Caption; Versao = $displayVer; Build = "$build.$ubr"; Arquitetura = $os.OSArchitecture
+            UltimoBoot = $os.LastBootUpTime.ToString('s'); Fabricante = $cs.Manufacturer; Modelo = $cs.Model
+            MemoriaGB = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+        }
+        # Ciclo de vida do Windows (conferido em 12/2026; revisar periodicamente)
+        $caption = $os.Caption
+        $ehEnterprise = $caption -match 'Enterprise|Education|IoT'
+        if ($os.ProductType -eq 1) {
+            if ($build -lt 22000) {
+                Add-Finding 'Sistema' 'Windows 10 fora de suporte' 'Critico' "$caption (build $build). O suporte do Windows 10 terminou em 14/10/2025 (exceto ESU/LTSC)." 'Migrar para Windows 11 ou contratar ESU.'
+            } elseif ($build -lt 26100) {
+                Add-Finding 'Sistema' "Windows 11 $displayVer fora de suporte" 'Critico' "$caption (build $build)." 'Atualizar para a versão mais recente do Windows 11.'
+            } elseif ($build -lt 26200 -and -not $ehEnterprise) {
+                Add-Finding 'Sistema' "Windows 11 $displayVer fora de suporte" 'Alerta' "$caption (build $build). As edições Home/Pro do 24H2 saíram de suporte em 13/10/2026." 'Atualizar para 25H2 ou mais recente.'
+            } else {
+                Add-Finding 'Sistema' 'Versão do Windows' 'OK' "$caption $displayVer (build $build.$ubr)"
+            }
+        } else {
+            Add-Finding 'Sistema' 'Versão do Windows Server' 'Info' "$caption (build $build.$ubr)" 'Confira o ciclo de vida em learn.microsoft.com/lifecycle.'
+        }
+        if ($uptime.TotalDays -gt 30) {
+            Add-Finding 'Sistema' 'Máquina sem reiniciar' 'Alerta' ("Ligada há {0:N0} dias." -f $uptime.TotalDays) 'Reinicie para aplicar atualizações.'
+        }
+    }
+
+    # ------------------------------------------------------------ Atualizações
+    Invoke-Check 'Atualizações' {
+        $hf = Get-HotFix -ErrorAction SilentlyContinue | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+        if ($hf) {
+            $dias = ((Get-Date) - $hf.InstalledOn).Days
+            $st = if ($dias -gt 60) { 'Critico' } elseif ($dias -gt 35) { 'Alerta' } else { 'OK' }
+            $rec = if ($st -ne 'OK') { 'Rodar o Windows Update.' } else { '' }
+            Add-Finding 'Atualizações' 'Última atualização instalada' $st "$($hf.HotFixID) em $($hf.InstalledOn.ToString('dd/MM/yyyy')) (há $dias dias)" $rec
+        }
+        $rebootPend = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+                      (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+        if ($rebootPend) { Add-Finding 'Atualizações' 'Reinicialização pendente' 'Alerta' 'Há atualizações aguardando reinício.' 'Reiniciar a máquina.' }
+    }
+
+    Invoke-Pesado 'Windows Update' {
+        Log 'Consultando o Windows Update (pode demorar alguns minutos)...'
+        $job = Start-Job -ScriptBlock {
+            $session = New-Object -ComObject Microsoft.Update.Session
+            $result = $session.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+            foreach ($u in $result.Updates) {
+                $kb = (@($u.KBArticleIDs) | ForEach-Object { "KB$_" }) -join ','
+                [pscustomobject]@{ Titulo = "$($u.Title)"; Severidade = "$($u.MsrcSeverity)"; KB = $kb }
+            }
+        }
+        if (-not (Wait-Job $job -Timeout 900)) {
+            Stop-Job $job; Remove-Job $job -Force
+            Add-Finding 'Atualizações' 'Windows Update não respondeu' 'Erro' 'A consulta passou de 15 minutos e foi cancelada.' 'Verifique o serviço Windows Update.'
+            return
+        }
+        $pend = @(Receive-Job $job -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Titulo = "$($_.Titulo)"; Severidade = "$($_.Severidade)"; KB = "$($_.KB)" } })
+        Remove-Job $job -Force
+        $Inventario.AtualizacoesPendentes = @($pend)
+        if ($pend.Count -eq 0) {
+            Add-Finding 'Atualizações' 'Atualizações pendentes' 'OK' 'Nenhuma atualização pendente.'
+        } else {
+            $crit = @($pend | Where-Object { $_.Severidade -in 'Critical', 'Important' })
+            $st = if ($crit.Count -gt 0) { 'Critico' } else { 'Alerta' }
+            $lista = ($pend | Select-Object -First 10 | ForEach-Object { $_.Titulo }) -join '; '
+            Add-Finding 'Atualizações' 'Atualizações pendentes' $st "$($pend.Count) pendente(s), $($crit.Count) crítica(s)/importante(s). $lista" 'Instalar as atualizações pelo Windows Update.'
+        }
+    }
+
+    # ------------------------------------------------------------ Antivírus
+    Invoke-Check 'Antivírus' {
+        $avs = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue)
+        if ($avs.Count -gt 0) {
+            $Inventario.Antivirus = @($avs | ForEach-Object { $_.displayName })
+            $outros = @($avs | Where-Object { $_.displayName -notmatch 'Defender' })
+            if ($outros.Count -gt 0) { Add-Finding 'Antivírus' 'Antivírus de terceiros' 'Info' ((@($outros | ForEach-Object { $_.displayName })) -join ', ') }
+        }
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        $Inventario.Defender = [ordered]@{
+            Antivirus = $mp.AntivirusEnabled; TempoReal = $mp.RealTimeProtectionEnabled; Comportamento = $mp.BehaviorMonitorEnabled
+            ProtecaoAdulteracao = $mp.IsTamperProtected; IdadeAssinaturas = $mp.AntivirusSignatureAge
+            UltimaVarreduraDias = $mp.QuickScanAge; Modo = "$($mp.AMRunningMode)"
+        }
+        if ("$($mp.AMRunningMode)" -match 'Passive|EDR') { Add-Finding 'Antivírus' 'Defender em modo passivo' 'Info' 'Outro antivírus está ativo como principal.'; return }
+        if (-not $mp.AntivirusEnabled -or -not $mp.RealTimeProtectionEnabled) {
+            Add-Finding 'Antivírus' 'Proteção em tempo real desativada' 'Critico' "Antivírus: $($mp.AntivirusEnabled), tempo real: $($mp.RealTimeProtectionEnabled)" 'Ativar a proteção em tempo real do Defender.'
+        } else { Add-Finding 'Antivírus' 'Proteção em tempo real' 'OK' 'Ativa.' }
+        if ($mp.AntivirusSignatureAge -gt 3) { Add-Finding 'Antivírus' 'Assinaturas desatualizadas' 'Alerta' "Assinaturas com $($mp.AntivirusSignatureAge) dias." 'Atualizar as definições do Defender.' }
+        if (-not $mp.IsTamperProtected) { Add-Finding 'Antivírus' 'Proteção contra adulteração desligada' 'Alerta' 'Malware pode desativar o Defender.' 'Ativar Tamper Protection.' }
+        if ($mp.QuickScanAge -gt 14) { Add-Finding 'Antivírus' 'Varredura antiga' 'Info' "Última varredura rápida há $($mp.QuickScanAge) dias." }
+    }
+
+    # ------------------------------------------------------------ Firewall
+    Invoke-Check 'Firewall' {
+        $perfis = Get-NetFirewallProfile -ErrorAction Stop
+        $Inventario.Firewall = @($perfis | ForEach-Object { [ordered]@{ Perfil = $_.Name; Ativo = [bool]$_.Enabled; EntradaPadrao = "$($_.DefaultInboundAction)" } })
+        foreach ($p in $perfis) {
+            if (-not $p.Enabled) {
+                Add-Finding 'Firewall' "Perfil $($p.Name) desativado" 'Critico' 'Firewall desligado neste perfil.' "Ativar: Set-NetFirewallProfile -Name $($p.Name) -Enabled True"
+            } elseif ("$($p.DefaultInboundAction)" -eq 'Allow') {
+                Add-Finding 'Firewall' "Perfil $($p.Name) permite entrada por padrão" 'Alerta' 'Conexões de entrada são aceitas por padrão.' 'Definir ação padrão de entrada como Block.'
+            } else { Add-Finding 'Firewall' "Perfil $($p.Name)" 'OK' 'Ativo, bloqueando entrada por padrão.' }
+        }
+    }
+
+    # ------------------------------------------------------------ Portas
+    Invoke-Check 'Portas abertas' {
+        $risco = @{ 21 = 'FTP'; 23 = 'Telnet'; 69 = 'TFTP'; 135 = 'RPC'; 137 = 'NetBIOS'; 138 = 'NetBIOS'; 139 = 'NetBIOS'
+            445 = 'SMB'; 1433 = 'SQL Server'; 1434 = 'SQL Browser'; 3306 = 'MySQL'; 3389 = 'RDP'; 5432 = 'PostgreSQL'
+            5900 = 'VNC'; 5985 = 'WinRM HTTP'; 5986 = 'WinRM HTTPS'; 161 = 'SNMP'; 1900 = 'SSDP/UPnP'; 5357 = 'WSD' }
+        $procs = @{}
+        Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $procs[$_.Id] = $_.ProcessName }
+        $loop = '^(127\.|::1$)'
+        $tcp = Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch $loop }
+        $udp = Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -notmatch $loop -and $_.LocalPort -lt 49152 }
+        $lista = @()
+        # Portas que o Mais Detect já fechou no firewall (diário do módulo Protect)
+        $bloq = @{}
+        $arqJ = Join-Path $opts.DirDados 'journal.json'
+        if (Test-Path $arqJ) {
+            try {
+                $diario = Get-Content $arqJ -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }
+                foreach ($a in $diario) {
+                    if ("$($a.Status)" -eq 'Ativa' -and "$($a.Tipo)" -eq 'BloqueioPorta') { $bloq["$($a.Desfazer.Protocolo)/$($a.Desfazer.Porta)"] = "$($a.Id)" }
+                }
+            } catch {}
+        }
+        foreach ($c in $tcp) {
+            $k = "TCP/$([int]$c.LocalPort)"
+            $lista += [pscustomobject]@{ Protocolo = 'TCP'; Endereco = "$($c.LocalAddress)"; Porta = [int]$c.LocalPort; Processo = $procs[[int]$c.OwningProcess]; Bloqueada = $bloq.ContainsKey($k); AcaoId = "$($bloq[$k])" }
+        }
+        foreach ($c in $udp) {
+            $k = "UDP/$([int]$c.LocalPort)"
+            $lista += [pscustomobject]@{ Protocolo = 'UDP'; Endereco = "$($c.LocalAddress)"; Porta = [int]$c.LocalPort; Processo = $procs[[int]$c.OwningProcess]; Bloqueada = $bloq.ContainsKey($k); AcaoId = "$($bloq[$k])" }
+        }
+        $lista = @($lista | Sort-Object Protocolo, Porta, Endereco -Unique)
+        $Inventario.Portas = $lista
+        $tcpPortas = @($lista | Where-Object { $_.Protocolo -eq 'TCP' } | ForEach-Object { $_.Porta } | Sort-Object -Unique)
+        Add-Finding 'Portas abertas' 'Portas TCP escutando na rede' 'Info' ($tcpPortas -join ', ')
+        foreach ($g in ($lista | Where-Object { $risco.ContainsKey($_.Porta) } | Group-Object Protocolo, Porta)) {
+            $x = $g.Group[0]
+            if ($x.Bloqueada) {
+                Add-Finding 'Portas abertas' "$($x.Protocolo) $($x.Porta) ($($risco[$x.Porta])) fechada no firewall" 'OK' "O serviço continua rodando, mas a entrada pela rede está bloqueada pelo Mais Detect." ''
+                continue
+            }
+            $st = if ($x.Porta -in 21, 23, 69, 5900) { 'Critico' } else { 'Alerta' }
+            Add-Finding 'Portas abertas' "$($x.Protocolo) $($x.Porta) ($($risco[$x.Porta])) exposta" $st "Processo: $($x.Processo). Endereços: $((@($g.Group | ForEach-Object { $_.Endereco }) | Select-Object -Unique) -join ', ')" 'Desative o serviço se não for necessário ou restrinja no firewall.'
+        }
+    }
+
+    # ------------------------------------------------------------ Serviços
+    Invoke-Check 'Serviços' {
+        $smb = Get-SmbServerConfiguration -ErrorAction SilentlyContinue
+        if ($smb) {
+            if ($smb.EnableSMB1Protocol) { Add-Finding 'Serviços' 'SMBv1 habilitado' 'Critico' 'Protocolo explorado pelo WannaCry/EternalBlue.' 'Set-SmbServerConfiguration -EnableSMB1Protocol $false' }
+            else { Add-Finding 'Serviços' 'SMBv1' 'OK' 'Desabilitado.' }
+            if (-not $smb.RequireSecuritySignature) { Add-Finding 'Serviços' 'Assinatura SMB não exigida' 'Alerta' 'Permite ataques de retransmissão (NTLM relay).' 'Exigir assinatura SMB via GPO.' }
+        }
+        if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections') -eq 0) {
+            if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'UserAuthentication') -eq 1) {
+                Add-Finding 'Serviços' 'Área de Trabalho Remota ativa' 'Alerta' 'RDP habilitado com NLA.' 'Não expor o RDP à internet; usar VPN.'
+            } else { Add-Finding 'Serviços' 'RDP ativo sem NLA' 'Critico' 'RDP aceita conexões sem autenticação de rede.' 'Ativar NLA ou desativar RDP.' }
+        }
+        $arriscados = @{ 'RemoteRegistry' = 'Registro Remoto'; 'TlntSvr' = 'Telnet'; 'SNMP' = 'SNMP'; 'FTPSVC' = 'Servidor FTP (IIS)'; 'SSDPSRV' = 'Descoberta SSDP'; 'upnphost' = 'Host UPnP' }
+        foreach ($n in $arriscados.Keys) {
+            $s = Get-Service -Name $n -ErrorAction SilentlyContinue
+            if ($s -and $s.Status -eq 'Running') { Add-Finding 'Serviços' "$($arriscados[$n]) em execução" 'Alerta' "Serviço $n ativo." 'Desativar se não for usado.' }
+        }
+        $svc = Get-CimInstance Win32_Service -ErrorAction Stop
+        foreach ($s in $svc) {
+            $p = "$($s.PathName)"
+            if ($p -and $p -notmatch '^\s*"' -and $p -match '^\s*(.+?\.exe)' -and $Matches[1] -match ' ' -and $p -notmatch '^\s*[A-Za-z]:\\Windows\\') {
+                Add-Finding 'Serviços' "Caminho sem aspas: $($s.Name)" 'Alerta' $p 'Colocar o caminho do executável entre aspas no registro do serviço.'
+            }
+        }
+    }
+
+    # ------------------------------------------------------------ Softwares
+    Invoke-Check 'Softwares' {
+        $chaves = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                    'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+        $sw = @(Get-ItemProperty $chaves -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName } |
+            ForEach-Object { [pscustomobject]@{ Nome = "$($_.DisplayName)"; Versao = "$($_.DisplayVersion)"; Fabricante = "$($_.Publisher)" } } |
+            Sort-Object Nome -Unique)
+        $Inventario.Softwares = $sw
+        Add-Finding 'Softwares' 'Softwares instalados' 'Info' "$($sw.Count) programas encontrados."
+        $fimDeVida = @(
+            @{ R = 'Adobe Flash'; M = 'Flash Player sem suporte desde 2020' },
+            @{ R = 'Silverlight'; M = 'Silverlight sem suporte desde 2021' },
+            @{ R = 'QuickTime'; M = 'QuickTime para Windows sem suporte' },
+            @{ R = '^Python 2\.'; M = 'Python 2 sem suporte desde 2020' },
+            @{ R = 'Microsoft Office.*(2007|2010|2013|2016)'; M = 'Versão do Office sem suporte' },
+            @{ R = 'Java.*(6|7) Update'; M = 'Java 6/7 sem atualizações públicas' },
+            @{ R = 'Internet Explorer'; M = 'Internet Explorer sem suporte' })
+        foreach ($s in $sw) {
+            foreach ($f in $fimDeVida) {
+                if ($s.Nome -match $f.R) { Add-Finding 'Softwares' "Sem suporte: $($s.Nome)" 'Critico' "$($f.M). Versão $($s.Versao)." 'Desinstalar ou substituir.' }
+            }
+        }
+    }
+
+    Invoke-Pesado 'Softwares desatualizados' {
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if (-not $winget) {
+            Add-Finding 'Softwares' 'Verificação de versões indisponível' 'Info' 'winget não encontrado (normal quando o Mais Detect roda como serviço).'
+            return
+        }
+        Log 'Consultando softwares desatualizados (winget)...'
+        $tmpOut = Join-Path $env:TEMP "maisdetect_winget_$PID.txt"
+        $proc = Start-Process -FilePath $winget.Source -ArgumentList 'upgrade --include-unknown --accept-source-agreements --disable-interactivity' -NoNewWindow -RedirectStandardOutput $tmpOut -RedirectStandardError "$tmpOut.err" -PassThru
+        if (-not $proc.WaitForExit(180000)) {
+            try { $proc.Kill() } catch {}
+            Add-Finding 'Softwares' 'winget não respondeu' 'Erro' 'A consulta passou de 3 minutos e foi cancelada.'
+            return
+        }
+        $saida = @(Get-Content $tmpOut -Encoding UTF8 -ErrorAction SilentlyContinue)
+        Remove-Item $tmpOut, "$tmpOut.err" -Force -ErrorAction SilentlyContinue
+        $linhas = @($saida | ForEach-Object { "$_" } | Where-Object { $_ -notmatch '^\s*[-\\|/]\s*$' })
+        $iSep = -1
+        for ($i = 0; $i -lt $linhas.Count; $i++) { if ($linhas[$i] -match '^-{10,}') { $iSep = $i; break } }
+        if ($iSep -lt 1) { Add-Finding 'Softwares' 'Softwares desatualizados' 'OK' 'O winget não listou atualizações.'; return }
+        $cols = @([regex]::Matches($linhas[$iSep - 1], '\S+') | ForEach-Object { $_.Index })
+        if ($cols.Count -lt 4) { return }
+        $desat = @()
+        for ($i = $iSep + 1; $i -lt $linhas.Count; $i++) {
+            $l = $linhas[$i]
+            if ($l.Length -le $cols[3] -or $l -match '^\d+ (upgrade|atualiza)') { continue }
+            $fim = if ($cols.Count -gt 4 -and $l.Length -gt $cols[4]) { $cols[4] } else { $l.Length }
+            $desat += [pscustomobject]@{
+                Nome = $l.Substring($cols[0], $cols[1] - $cols[0]).Trim()
+                Id = $l.Substring($cols[1], $cols[2] - $cols[1]).Trim()
+                Versao = $l.Substring($cols[2], $cols[3] - $cols[2]).Trim()
+                Disponivel = $l.Substring($cols[3], $fim - $cols[3]).Trim()
+            }
+        }
+        $desat = @($desat | Where-Object { $_.Id })
+        $Inventario.SoftwaresDesatualizados = $desat
+        if ($desat.Count -eq 0) { Add-Finding 'Softwares' 'Softwares desatualizados' 'OK' 'Nenhum encontrado pelo winget.' }
+        else {
+            $txt = ($desat | Select-Object -First 15 | ForEach-Object { "$($_.Nome) $($_.Versao) -> $($_.Disponivel)" }) -join '; '
+            Add-Finding 'Softwares' 'Softwares desatualizados' 'Alerta' "$($desat.Count) programa(s): $txt" 'Atualizar com: winget upgrade --all'
+        }
+    }
+
+    # ------------------------------------------------------------ Contas
+    Invoke-Check 'Contas' {
+        $users = Get-LocalUser -ErrorAction Stop
+        $Inventario.Contas = @($users | ForEach-Object {
+            $ul = ''
+            if ($_.LastLogon) { $ul = $_.LastLogon.ToString('s') }
+            [ordered]@{ Nome = "$($_.Name)"; Ativa = [bool]$_.Enabled; UltimoLogon = $ul }
+        })
+        foreach ($u in $users) {
+            $rid = $u.SID.Value.Split('-')[-1]
+            if ($rid -eq '501' -and $u.Enabled) { Add-Finding 'Contas' 'Conta Convidado ativa' 'Critico' $u.Name 'Desativar: Disable-LocalUser -Name Guest' }
+            if ($rid -eq '500' -and $u.Enabled) { Add-Finding 'Contas' 'Administrador interno ativo' 'Alerta' "Conta $($u.Name) é alvo comum de força bruta." 'Desativar e usar contas nominais.' }
+            if (-not $u.Enabled) { continue }
+            if (-not $u.PasswordRequired) { Add-Finding 'Contas' "Conta sem senha obrigatória: $($u.Name)" 'Critico' 'A conta pode não ter senha.' 'Definir senha forte.' }
+            if ($u.LastLogon -and ((Get-Date) - $u.LastLogon).Days -gt 90) { Add-Finding 'Contas' "Conta ativa sem uso: $($u.Name)" 'Alerta' "Último logon em $($u.LastLogon.ToString('dd/MM/yyyy'))." 'Desativar contas que não são usadas.' }
+        }
+        $admins = @()
+        try { $admins = @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) }
+        catch {
+            # Get-LocalGroupMember falha com SIDs órfãos; usa ADSI
+            $nomeGrupo = (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+            $grp = [ADSI]"WinNT://$env:COMPUTERNAME/$nomeGrupo,group"
+            $admins = @($grp.Invoke('Members') | ForEach-Object { $_.GetType().InvokeMember('Name', 'GetProperty', $null, $_, $null) })
+        }
+        $Inventario.Administradores = $admins
+        $st = if ($admins.Count -gt 3) { 'Alerta' } else { 'Info' }
+        $recAdm = ''
+        if ($st -eq 'Alerta') { $recAdm = 'Reduzir o número de administradores.' }
+        Add-Finding 'Contas' 'Membros do grupo Administradores' $st "$($admins.Count): $($admins -join ', ')" $recAdm
+        if ($EhAdmin) {
+            $tmp = Join-Path $env:TEMP "maisdetect_sec_$PID.inf"
+            & secedit /export /cfg $tmp /areas SECURITYPOLICY /quiet | Out-Null
+            if (Test-Path $tmp) {
+                $pol = @{}
+                Get-Content $tmp | ForEach-Object { if ($_ -match '^\s*(\w+)\s*=\s*(.+?)\s*$') { $pol[$Matches[1]] = $Matches[2] } }
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                $min = [int]$pol['MinimumPasswordLength']
+                if ($min -lt 8) { Add-Finding 'Contas' 'Tamanho mínimo de senha baixo' 'Alerta' "Mínimo atual: $min caracteres." 'Exigir pelo menos 12 caracteres.' }
+                if ($pol['PasswordComplexity'] -eq '0') { Add-Finding 'Contas' 'Complexidade de senha desligada' 'Alerta' '' 'Ativar a exigência de complexidade.' }
+                if ([int]$pol['LockoutBadCount'] -eq 0) { Add-Finding 'Contas' 'Sem bloqueio por tentativas erradas' 'Alerta' 'Contas não são bloqueadas após senhas erradas (força bruta).' 'Configurar bloqueio após 5 a 10 tentativas.' }
+            }
+        }
+    }
+
+    # ------------------------------------------------------------ Configurações
+    Invoke-Check 'Configurações' {
+        $pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        if ((Get-RegValue $pol 'EnableLUA') -eq 0) { Add-Finding 'Configurações' 'UAC desativado' 'Critico' 'Programas rodam com privilégio total sem aviso.' 'Ativar o Controle de Conta de Usuário.' }
+        elseif ((Get-RegValue $pol 'ConsentPromptBehaviorAdmin') -eq 0) { Add-Finding 'Configurações' 'UAC sem confirmação para administradores' 'Alerta' 'Elevação acontece sem aviso.' 'Restaurar o nível padrão do UAC.' }
+        else { Add-Finding 'Configurações' 'UAC' 'OK' 'Ativo.' }
+
+        $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
+        if ($bl) {
+            if ("$($bl.ProtectionStatus)" -ne 'On') { Add-Finding 'Configurações' 'Disco do sistema sem criptografia' 'Alerta' "BitLocker em $($env:SystemDrive): $($bl.ProtectionStatus)" 'Ativar o BitLocker (importante em notebooks).' }
+            else { Add-Finding 'Configurações' 'BitLocker' 'OK' "Ativo em $($env:SystemDrive)." }
+        } elseif ($EhAdmin) { Add-Finding 'Configurações' 'BitLocker' 'Info' 'Não disponível nesta edição do Windows.' }
+
+        try {
+            if (Confirm-SecureBootUEFI -ErrorAction Stop) { Add-Finding 'Configurações' 'Secure Boot' 'OK' 'Ativo.' }
+            else { Add-Finding 'Configurações' 'Secure Boot desativado' 'Alerta' '' 'Ativar o Secure Boot na UEFI.' }
+        } catch { Add-Finding 'Configurações' 'Secure Boot' 'Info' 'Não suportado (BIOS legado) ou sem permissão.' }
+
+        if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'UseLogonCredential') -eq 1) {
+            Add-Finding 'Configurações' 'WDigest guardando senhas em memória' 'Critico' 'Ferramentas como Mimikatz conseguem ler senhas.' 'Definir UseLogonCredential = 0.'
+        }
+        if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'RunAsPPL') -notin 1, 2) {
+            Add-Finding 'Configurações' 'Proteção do LSA desligada' 'Info' 'Credenciais na memória ficam menos protegidas.' 'Considerar ativar RunAsPPL.'
+        }
+        if ((Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' 'EnableMulticast') -ne 0) {
+            Add-Finding 'Configurações' 'LLMNR habilitado' 'Info' 'Permite captura de credenciais na rede local (Responder).' 'Desativar via GPO "Desativar resolução de nomes multicast".'
+        }
+        if ((Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun') -ne 255) {
+            Add-Finding 'Configurações' 'AutoRun não totalmente desativado' 'Info' 'Mídias removíveis podem executar conteúdo automaticamente.' 'Definir NoDriveTypeAutoRun = 255.'
+        }
+    }
+    Invoke-Pesado 'PowerShell 2.0' {
+        if ($EhAdmin) {
+            $ps2 = Get-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root -ErrorAction SilentlyContinue
+            if ($ps2 -and "$($ps2.State)" -eq 'Enabled') { Add-Finding 'Configurações' 'PowerShell 2.0 habilitado' 'Alerta' 'Versão antiga usada para burlar o AMSI e logs.' 'Desabilitar o recurso PowerShell 2.0.' }
+        }
+    }
+
+    # ------------------------------------------------------------ Discos (espaço livre)
+    Invoke-Check 'Discos' {
+        $vols = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop)
+        $lista = New-Object System.Collections.Generic.List[object]
+        $problemas = 0
+        foreach ($v in $vols) {
+            if (-not $v.Size) { continue }
+            $uni = "$($v.DeviceID)"
+            $tam = [math]::Round($v.Size / 1GB, 1)
+            $livre = [math]::Round($v.FreeSpace / 1GB, 1)
+            $pct = [int][math]::Round(100 * $v.FreeSpace / $v.Size, 0)
+            $d = New-Object System.Collections.Specialized.OrderedDictionary
+            $d.Add('Unidade', $uni)
+            $d.Add('Rotulo', "$($v.VolumeName)")
+            $d.Add('Sistema', "$($v.FileSystem)")
+            $d.Add('TamanhoGB', $tam)
+            $d.Add('LivreGB', $livre)
+            $d.Add('PctLivre', $pct)
+            $lista.Add($d)
+            $letra = $uni.TrimEnd(':')
+            if ($pct -lt 5 -or $livre -lt 2) {
+                Add-Finding 'Discos' "Disco quase cheio: $letra" 'Critico' "$livre GB livres de $tam GB ($pct%) em $uni." 'Liberar espaço já: sem espaço o Windows não atualiza e programas podem falhar.'
+                $problemas++
+            } elseif ($pct -lt 10) {
+                Add-Finding 'Discos' "Pouco espaço em disco: $letra" 'Alerta' "$livre GB livres de $tam GB ($pct%) em $uni." 'Liberar espaço (Limpeza de Disco, arquivos temporários, lixeira).'
+                $problemas++
+            }
+        }
+        $Inventario.Discos = $lista.ToArray()
+        if ($problemas -eq 0 -and $lista.Count -gt 0) { Add-Finding 'Discos' 'Espaço em disco' 'OK' 'Todas as unidades com 10% ou mais livres.' }
+    }
+
+    # ------------------------------------------------------------ Hardware e garantia (inventário)
+    Invoke-Pesado 'Hardware' {
+        $hw = New-Object System.Collections.Specialized.OrderedDictionary
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        $bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $fab = "$($cs.Manufacturer)".Trim()
+        $modelo = "$($cs.Model)".Trim()
+        $serie = "$($bios.SerialNumber)".Trim()
+
+        $codigos = @()
+        foreach ($en in @(Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue)) { $codigos += @($en.ChassisTypes) }
+        $tipo = 'Desconhecido'
+        foreach ($cod in $codigos) {
+            $n = [int]$cod
+            if ($n -in @(8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32)) { $tipo = 'Notebook' }
+            elseif ($n -in @(3, 4, 5, 6, 7, 13, 15, 16, 24, 35, 36)) { $tipo = 'Desktop' }
+            elseif ($n -in @(17, 23, 28)) { $tipo = 'Servidor' }
+        }
+        $ehVm = "$modelo $fab" -match 'Virtual|VMware|KVM|QEMU|Hyper-V|VirtualBox|Xen|Parallels'
+        if ($ehVm) { $tipo = 'Máquina virtual' }
+
+        $cpus = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue)
+        $nomesCpu = @()
+        $nucleos = 0
+        $threads = 0
+        foreach ($cpu in $cpus) {
+            $nm = "$($cpu.Name)".Trim()
+            if ($nm -and $nomesCpu -notcontains $nm) { $nomesCpu += $nm }
+            $nucleos += [int]$cpu.NumberOfCores
+            $threads += [int]$cpu.NumberOfLogicalProcessors
+        }
+
+        $mods = New-Object System.Collections.Generic.List[object]
+        foreach ($m in @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)) {
+            $d = New-Object System.Collections.Specialized.OrderedDictionary
+            $d.Add('Slot', "$($m.DeviceLocator)")
+            $d.Add('GB', [math]::Round([double]$m.Capacity / 1GB, 1))
+            $d.Add('MHz', [int]$m.Speed)
+            $d.Add('Fabricante', "$($m.Manufacturer)".Trim())
+            $mods.Add($d)
+        }
+
+        $placa = @(Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue) | Select-Object -First 1
+        $biosData = ''
+        try { if ($bios.ReleaseDate) { $biosData = ([datetime]$bios.ReleaseDate).ToString('yyyy-MM-dd') } } catch {}
+        $instalado = ''
+        try { if ($os.InstallDate) { $instalado = ([datetime]$os.InstallDate).ToString('yyyy-MM-dd') } } catch {}
+
+        # Discos físicos e saúde
+        $fis = New-Object System.Collections.Generic.List[object]
+        $pds = @()
+        try { $pds = @(Get-PhysicalDisk -ErrorAction Stop) } catch { $pds = @() }
+        if ($pds.Count -gt 0) {
+            foreach ($pd in $pds) {
+                $d = New-Object System.Collections.Specialized.OrderedDictionary
+                $nomePd = "$($pd.FriendlyName)".Trim()
+                $saude = "$($pd.HealthStatus)"
+                $d.Add('Nome', $nomePd)
+                $d.Add('Tipo', "$($pd.MediaType)")
+                $d.Add('TamanhoGB', [math]::Round([double]$pd.Size / 1GB, 0))
+                $d.Add('Saude', $saude)
+                $d.Add('Barramento', "$($pd.BusType)")
+                $fis.Add($d)
+                if ($saude -and $saude -ne 'Healthy' -and $saude -ne '0') {
+                    Add-Finding 'Discos' "Disco com problema: $nomePd" 'Critico' "O Windows informa a saúde do disco como '$saude'." 'Faça backup agora e troque o disco.'
+                }
+            }
+        } else {
+            foreach ($dd in @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)) {
+                $d = New-Object System.Collections.Specialized.OrderedDictionary
+                $d.Add('Nome', "$($dd.Model)".Trim())
+                $d.Add('Tipo', '')
+                $d.Add('TamanhoGB', [math]::Round([double]$dd.Size / 1GB, 0))
+                $d.Add('Saude', "$($dd.Status)")
+                $d.Add('Barramento', "$($dd.InterfaceType)")
+                $fis.Add($d)
+            }
+        }
+
+        $video = @()
+        foreach ($vc in @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) { if ($vc.Name) { $video += "$($vc.Name)" } }
+
+        $rede = New-Object System.Collections.Generic.List[object]
+        foreach ($na in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
+            $ips = @()
+            foreach ($ip in @(Get-NetIPAddress -InterfaceIndex $na.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)) { $ips += "$($ip.IPAddress)" }
+            $d = New-Object System.Collections.Specialized.OrderedDictionary
+            $d.Add('Nome', "$($na.Name)")
+            $d.Add('Descricao', "$($na.InterfaceDescription)")
+            $d.Add('MAC', "$($na.MacAddress)")
+            $d.Add('Velocidade', "$($na.LinkSpeed)")
+            $d.Add('IPs', ($ips -join ', '))
+            $rede.Add($d)
+        }
+
+        $tpmTxt = 'Não encontrado'
+        $tpm = Get-CimInstance -Namespace 'root/cimv2/security/microsofttpm' -ClassName Win32_Tpm -ErrorAction SilentlyContinue
+        if ($tpm) { $tpmTxt = 'Sim, versão ' + ("$($tpm.SpecVersion)" -split ',')[0].Trim() }
+
+        # Garantia: a data exata depende da API de cada fabricante (com chave); aqui vai o link de consulta
+        $serieOk = $serie -and ($serie -notmatch '^(To be filled|Default|System Serial|None|0+$)')
+        $serieUrl = ''
+        if ($serieOk) { $serieUrl = [Uri]::EscapeDataString($serie) }
+        $link = ''
+        $obs = 'Consulte a garantia no site do fabricante com o número de série.'
+        if ($ehVm) { $obs = 'Máquina virtual: sem garantia de hardware.' }
+        elseif ($fab -match 'Dell') {
+            $link = 'https://www.dell.com/support/home/pt-br'
+            if ($serieOk) { $link = "https://www.dell.com/support/home/pt-br/product-support/servicetag/$serieUrl/overview" ; $obs = 'O link já abre a página desta máquina (service tag).' }
+        }
+        elseif ($fab -match 'Lenovo') { $link = 'https://pcsupport.lenovo.com/br/pt/warrantylookup' }
+        elseif ($fab -match 'HP|Hewlett') { $link = 'https://support.hp.com/br-pt/check-warranty' }
+        elseif ($fab -match 'ASUS') { $link = 'https://www.asus.com/br/support/warranty-status-inquiry/' }
+        elseif ($fab -match 'Acer') { $link = 'https://www.acer.com/br-pt/support/warranty' }
+        elseif ($fab -match 'Positivo') { $link = 'https://www.meupositivo.com.br/suporte' }
+        $gar = New-Object System.Collections.Specialized.OrderedDictionary
+        $gar.Add('Fabricante', $fab)
+        $gar.Add('NumeroSerie', $serie)
+        $gar.Add('Link', $link)
+        $gar.Add('Observacao', $obs)
+
+        $hw.Add('Fabricante', $fab)
+        $hw.Add('Modelo', $modelo)
+        $hw.Add('NumeroSerie', $serie)
+        $hw.Add('Tipo', $tipo)
+        $hw.Add('Processador', ($nomesCpu -join ' + '))
+        $hw.Add('Nucleos', $nucleos)
+        $hw.Add('Threads', $threads)
+        $hw.Add('MemoriaGB', [math]::Round([double]$cs.TotalPhysicalMemory / 1GB, 1))
+        $hw.Add('Memorias', $mods.ToArray())
+        $hw.Add('PlacaMae', ("$($placa.Manufacturer) $($placa.Product)").Trim())
+        $hw.Add('BIOS', "$($bios.SMBIOSBIOSVersion)".Trim())
+        $hw.Add('BIOSData', $biosData)
+        $hw.Add('DiscosFisicos', $fis.ToArray())
+        $hw.Add('Video', [string[]]$video)
+        $hw.Add('Rede', $rede.ToArray())
+        $hw.Add('TPM', $tpmTxt)
+        $hw.Add('WindowsInstaladoEm', $instalado)
+        $hw.Add('Garantia', $gar)
+        $Inventario.Hardware = $hw
+    }
+
+    # Sem valor de retorno: o resultado fica em $script:Findings e $script:Inventario
+}
+
+# ---------------------------------------------------------------- Alertas da proteção automática (módulo Protect)
+# O Protect grava cada alerta em protect-alertas.jsonl; aqui eles viram eventos do painel e entram nos avisos.
+$script:ProtectDesde = Get-Date
+$script:ProtectVistos = @{}
+function Get-EventosProtect {
+    $arq = Join-Path $opts.DirDados 'protect-alertas.jsonl'
+    if (-not (Test-Path -LiteralPath $arq)) { return @() }
+    $agora = Get-Date
+    $limite = $script:ProtectDesde
+    if ($limite -lt $agora.AddHours(-25)) { $limite = $agora.AddHours(-25) }
+    foreach ($k in @($script:ProtectVistos.Keys)) { if ($script:ProtectVistos[$k] -lt $agora.AddHours(-26)) { $script:ProtectVistos.Remove($k) } }
+    $ev = @()
+    foreach ($linha in @(Get-Content -LiteralPath $arq -Tail 300 -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+        $t = "$linha".Trim([char]0xFEFF, ' ')
+        if (-not $t) { continue }
+        $a = $null
+        try { $a = $t | ConvertFrom-Json } catch { continue }
+        if (-not $a -or -not $a.Quando) { continue }
+        $quando = $null
+        try { $quando = [datetime]$a.Quando } catch { continue }
+        if ($quando -le $limite) { continue }
+        $id = "$($a.Id)"
+        if (-not $id) { $id = "$($a.Quando)|$($a.Mensagem)" }
+        if ($script:ProtectVistos.ContainsKey($id)) { continue }
+        $script:ProtectVistos[$id] = $quando
+        $st = "$($a.Gravidade)"
+        if ($st -ne 'Info' -and $st -ne 'Alerta' -and $st -ne 'Critico') { $st = 'Alerta' }
+        $tp = "$($a.Tipo)"
+        if ($tp -eq 'Bloqueio') { continue }   # iniciar/parar já vira evento pelo painel
+        $tipo = 'Proteção: ' + $tp
+        if ($tp -eq 'ForcaBruta') { $tipo = 'Proteção: IP bloqueado (força bruta)' }
+        elseif ($tp -eq 'Ransomware') { $tipo = 'Proteção: ransomware' }
+        elseif ($tp -eq 'ListaAmeaca') { $tipo = 'Proteção: lista de ameaças' }
+        $ev += Novo-Evento $st $tipo "$($a.Mensagem)" $quando.ToString('s')
+    }
+    return $ev
+}
+
+# ---------------------------------------------------------------- Eventos de segurança do Windows
+function Novo-Evento([string]$Status, [string]$Tipo, [string]$Mensagem, [string]$Data) {
+    if (-not $Data) { $Data = (Get-Date).ToString('s') }
+    [pscustomobject]@{ Data = $Data; Status = $Status; Tipo = $Tipo; Mensagem = $Mensagem }
+}
+
+function Get-EventosSeguranca([datetime]$Desde) {
+    $ev = @()
+    $prop = { param($e, $i) try { "$($e.Properties[$i].Value)" } catch { '' } }
+
+    # Falhas de logon (4625) por conta + origem, em duas janelas, para pegar ataques rápidos e lentos:
+    #   última hora: 5+ alerta, 20+ crítico | últimas 24 h: 15+ alerta (força bruta lenta), 50+ crítico
+    $script:ForcaBruta = @()
+    $agoraFb = Get-Date
+    $limite1h = $agoraFb.AddHours(-1)
+    $falhas = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625; StartTime = $agoraFb.AddHours(-24) } -MaxEvents 5000 -ErrorAction SilentlyContinue)
+    foreach ($g in ($falhas | Group-Object { "$(& $prop $_ 5)|$(& $prop $_ 19)" })) {
+        $partes = $g.Name.Split('|')
+        $conta = $partes[0]
+        $ip = $partes[1]
+        if (-not $ip -or $ip -eq '-') { $ip = 'local' }
+        $total24 = $g.Count
+        $total1h = @($g.Group | Where-Object { $_.TimeCreated -ge $limite1h }).Count
+        $nivel = 0
+        $titulo = ''
+        if ($total1h -ge 20 -or $total24 -ge 50) { $nivel = 2 }
+        elseif ($total1h -ge 5 -or $total24 -ge 15) { $nivel = 1 }
+        if ($nivel -eq 0) { continue }
+        if ($total1h -ge 5) { $titulo = 'Possível força bruta' } else { $titulo = 'Possível força bruta lenta' }
+        $st = 'Alerta'
+        if ($nivel -eq 2) { $st = 'Critico' }
+        $msg = "$total1h senha(s) errada(s) na última hora e $total24 nas últimas 24 h para '$conta' vindas de $ip."
+        $script:ForcaBruta += [pscustomobject]@{ Status = $st; Titulo = $titulo; Mensagem = $msg; Chave = "$conta|$ip" }
+
+        # Evita repetir o mesmo aviso a cada 5 minutos: avisa de novo só se piorar de nível,
+        # ou depois de 1 hora se continuarem chegando tentativas.
+        $chaveFb = "$conta|$ip"
+        $antes = $script:AvisosFb[$chaveFb]
+        $avisar = $false
+        if (-not $antes) { $avisar = $true }
+        elseif ($nivel -gt $antes.Nivel) { $avisar = $true }
+        elseif ((($agoraFb - $antes.Hora).TotalMinutes -ge 60) -and ($total24 -gt $antes.Total)) { $avisar = $true }
+        if ($avisar) {
+            $ev += Novo-Evento $st $titulo $msg
+            $script:AvisosFb[$chaveFb] = [pscustomobject]@{ Nivel = $nivel; Hora = $agoraFb; Total = $total24 }
+        }
+    }
+
+    $regras = @(
+        @{ Log = 'Security'; Id = 4720; Status = 'Alerta';  Tipo = 'Conta criada';         Msg = { "Conta '$(& $prop $_ 0)' criada por '$(& $prop $_ 4)'." } },
+        @{ Log = 'Security'; Id = 4732; Status = 'Alerta';  Tipo = 'Adicionado a grupo';   Msg = { $s = & $prop $_ 1; try { $s = (New-Object Security.Principal.SecurityIdentifier($s)).Translate([Security.Principal.NTAccount]).Value } catch {}; $grp = & $prop $_ 2; "'$s' adicionado ao grupo '$grp' por '$(& $prop $_ 6)'." } },
+        @{ Log = 'Security'; Id = 4740; Status = 'Alerta';  Tipo = 'Conta bloqueada';      Msg = { "Conta '$(& $prop $_ 0)' bloqueada por excesso de tentativas." } },
+        @{ Log = 'Security'; Id = 1102; Status = 'Critico'; Tipo = 'Log de segurança apagado'; Msg = { "O log de segurança foi apagado por '$(& $prop $_ 1)'." } },
+        @{ Log = 'System';   Id = 7045; Status = 'Alerta';  Tipo = 'Novo serviço instalado'; Msg = { "Serviço '$(& $prop $_ 0)': $(& $prop $_ 1)" } },
+        @{ Log = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116; Status = 'Critico'; Tipo = 'Ameaça detectada'; Msg = { "Defender detectou '$(& $prop $_ 7)' em $(& $prop $_ 21)" } },
+        @{ Log = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1117; Status = 'Info';    Tipo = 'Ameaça tratada'; Msg = { "Defender agiu sobre '$(& $prop $_ 7)'." } },
+        @{ Log = 'Microsoft-Windows-Windows Defender/Operational'; Id = 5001; Status = 'Critico'; Tipo = 'Proteção em tempo real desligada'; Msg = { 'A proteção em tempo real do Defender foi desativada.' } }
+    )
+    foreach ($r in $regras) {
+        $lista = @(Get-WinEvent -FilterHashtable @{ LogName = $r.Log; Id = $r.Id; StartTime = $Desde } -MaxEvents 200 -ErrorAction SilentlyContinue)
+        foreach ($e in $lista) {
+            $msg = "$($e.Id)"
+            try { $msg = "$($e | ForEach-Object $r.Msg)" } catch {}
+            $st = $r.Status
+            if ($r.Id -eq 4732 -and (& $prop $e 4) -eq 'S-1-5-32-544') { $st = 'Critico'; $msg = "Novo ADMINISTRADOR: $msg" }
+            # Serviço instalado em pasta de programas ou do Windows é normal (atualizações); fora delas é suspeito
+            if ($r.Id -eq 7045 -and (& $prop $e 1) -match '^\s*"?[A-Za-z]:\\(Program Files|Program Files \(x86\)|Windows)\\') { $st = 'Info' }
+            $ev += Novo-Evento $st $r.Tipo "$msg" $e.TimeCreated.ToString('s')
+        }
+    }
+    return $ev
+}
+
+# ---------------------------------------------------------------- Persistência
+function Ler-Json([string]$arq) {
+    if (Test-Path $arq) { try { return (Get-Content $arq -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Log "Não consegui ler $arq" } }
+    return $null
+}
+function Gravar-Json($obj, [string]$arq, [int]$prof = 8) {
+    try {
+        $json = ConvertTo-Json -InputObject $obj -Depth $prof -ErrorAction Stop
+        [IO.File]::WriteAllText($arq, $json, (New-Object Text.UTF8Encoding($false)))
+    } catch { Log "[Erro] Ao gravar ${arq}: $($_.Exception.Message)" }
+}
+
+$ArqEstado = Join-Path $opts.DirDados 'estado.json'
+$ArqHist = Join-Path $opts.DirDados 'historico.json'
+$ArqEventos = Join-Path $opts.DirDados 'eventos.json'
+
+$anterior = Ler-Json $ArqEstado
+$historico = New-Object System.Collections.ArrayList
+foreach ($h in @(Ler-Json $ArqHist)) { if ($h) { [void]$historico.Add($h) } }
+$eventos = New-Object System.Collections.ArrayList
+foreach ($e in @(Ler-Json $ArqEventos)) { if ($e) { [void]$eventos.Add($e) } }
+
+$ultimoCompleto = [datetime]::MinValue
+$ciclos = 0
+$desdeEventos = if ($anterior -and $anterior.DataColeta) { try { [datetime]$anterior.DataColeta } catch { (Get-Date).AddHours(-24) } } else { (Get-Date).AddHours(-24) }
+if (((Get-Date) - $desdeEventos).TotalDays -gt 7) { $desdeEventos = (Get-Date).AddDays(-7) }
+
+function Publicar-Estado($rel) {
+    # Monta o JSON do painel em partes, para um problema em uma parte não esvaziar o painel inteiro
+    $sync.ErroPainel = ''
+    $histUlt = @($historico | Select-Object -Last 500)
+    $evUlt = @($eventos | Select-Object -Last 300)
+    $partes = [ordered]@{ Relatorio = $rel; Historico = $histUlt; Eventos = $evUlt }
+    $json = @()
+    foreach ($k in $partes.Keys) {
+        try {
+            $v = ConvertTo-Json -Depth 8 -Compress -InputObject $partes[$k] -ErrorAction Stop
+            if (-not $v) { throw 'resultado vazio' }
+            $json += '"' + $k + '":' + $v
+        } catch {
+            Log "[Erro] Painel: falha ao preparar '$k': $($_.Exception.Message)"
+            $sync.ErroPainel = "Falha ao preparar '$k': $($_.Exception.Message)"
+        }
+    }
+    $sync.JsonEstado = '{' + ($json -join ',') + '}'
+    Log ("Painel atualizado ({0:N0} KB)." -f ($sync.JsonEstado.Length / 1KB))
+}
+if ($anterior) { try { Publicar-Estado $anterior } catch { Log "[Erro] Painel: $($_.Exception.Message)" } }
+
+Log "Motor iniciado. Verificação rápida a cada $($opts.Intervalo) min, completa a cada $($opts.IntervaloCompleto) min."
+
+# Corpo de cada verificação. Fica fora do try do laço (e é chamado com ". $Ciclo")
+# porque o PowerShell 5.1 compila errado literais de hashtable dentro de try em laços.
+$Ciclo = {
+
+    Invoke-Verificacao | Out-Null
+    $achadosLista = [object[]]$script:Findings.ToArray()
+    $invAtual = $script:Inventario
+    $sync.Etapa = 'Comparando resultados'
+    if ($script:Completo) { $ultimoCompleto = $inicio }
+
+    # Eventos do log do Windows desde a última verificação
+    $sync.Etapa = 'Eventos de segurança'
+    $novosEventos = @()
+    $ext = $null
+    while ($sync.EventosExternos.TryDequeue([ref]$ext)) { $novosEventos += $ext }
+    $consulta = Get-Date
+    try { $novosEventos += @(Get-EventosSeguranca $desdeEventos) } catch { Log "Falha lendo eventos: $($_.Exception.Message)" }
+    try { $novosEventos += @(Get-EventosProtect) } catch { Log "Falha lendo alertas da proteção: $($_.Exception.Message)" }
+    $desdeEventos = $consulta
+
+    # O que mudou desde a última verificação
+    if ($anterior -and $anterior.Achados) {
+        $chave = { param($f) "$($f.Categoria)|$($f.Item)" }
+        $antes = @{}; foreach ($f in @($anterior.Achados)) { $antes[(& $chave $f)] = $f }
+        $agora = @{}; foreach ($f in $achadosLista) { $agora[(& $chave $f)] = $f }
+        foreach ($k in $agora.Keys) {
+            $f = $agora[$k]
+            if ("$($f.Item)" -like 'Possível força bruta*') { continue }   # já avisada pelos eventos
+            if ($f.Status -in 'Critico', 'Alerta' -and (-not $antes.ContainsKey($k) -or $antes[$k].Status -notin 'Critico', 'Alerta')) {
+                $novosEventos += Novo-Evento $f.Status 'Novo problema' "$($f.Item). $($f.Detalhe)"
+            }
+        }
+        foreach ($k in $antes.Keys) {
+            $f = $antes[$k]
+            if ("$($f.Item)" -like 'Possível força bruta*') { continue }   # já avisada pelos eventos
+            if ($f.Status -in 'Critico', 'Alerta' -and (-not $agora.ContainsKey($k) -or $agora[$k].Status -notin 'Critico', 'Alerta')) {
+                $novosEventos += Novo-Evento 'OK' 'Resolvido' "$($f.Item)"
+            }
+        }
+        $portasAntes = @{}; foreach ($p in @($anterior.Inventario.Portas)) { if ($p) { $portasAntes["$($p.Protocolo)$($p.Porta)"] = 1 } }
+        if ($portasAntes.Count -gt 0) {
+            foreach ($p in @($invAtual['Portas'])) {
+                if ($p -and -not $portasAntes.ContainsKey("$($p.Protocolo)$($p.Porta)")) {
+                    $novosEventos += Novo-Evento 'Alerta' 'Nova porta aberta' "$($p.Protocolo) $($p.Porta) em $($p.Endereco) ($($p.Processo))"
+                }
+            }
+        }
+    }
+    foreach ($e in ($novosEventos | Sort-Object Data)) {
+        [void]$eventos.Add($e)
+        if ($e.Status -in 'Critico', 'Alerta') { Log "[$($e.Status)] $($e.Tipo): $($e.Mensagem)" }
+    }
+    while ($eventos.Count -gt 1000) { $eventos.RemoveAt(0) }
+
+    $sync.Etapa = 'Enviando alertas'
+    try { Invoke-AlertasCiclo $novosEventos } catch { Log "[Erro] Alertas: $($_.Exception.Message)" }
+
+    $sync.Etapa = 'Montando relatório'
+    # Força bruta em andamento também entra nos achados (e na pontuação) enquanto durar
+    $fbAchados = @()
+    foreach ($fb in @($script:ForcaBruta)) {
+        $fbAchados += [pscustomobject]@{ Categoria = 'Contas'; Item = "$($fb.Titulo): $($fb.Chave)"; Status = $fb.Status; Detalhe = $fb.Mensagem; Recomendacao = 'Confira se a origem é conhecida. Bloqueie o IP no firewall (módulo Protect) e use senhas fortes.' }
+    }
+    if ($fbAchados.Count -gt 0) { $achadosLista = [object[]]($achadosLista + $fbAchados) }
+    # Contagens calculadas antes: nada de pipeline ou if dentro dos literais (o PowerShell 5.1 falha com isso)
+    $crit = 0; $alerta = 0; $nInfo = 0; $nOk = 0; $nErro = 0
+    foreach ($f in $achadosLista) {
+        switch ("$($f.Status)") {
+            'Critico' { $crit++ }
+            'Alerta'  { $alerta++ }
+            'Info'    { $nInfo++ }
+            'OK'      { $nOk++ }
+            'Erro'    { $nErro++ }
+        }
+    }
+    # Cada crítico tira 10 (até 50) e cada alerta tira 2 (até 40)
+    $perdaCrit = 10 * $crit; if ($perdaCrit -gt 50) { $perdaCrit = 50 }
+    $perdaAlerta = 2 * $alerta; if ($perdaAlerta -gt 40) { $perdaAlerta = 40 }
+    $score = 100 - $perdaCrit - $perdaAlerta
+    $agoraTxt = (Get-Date).ToString('s')
+    $ultCompTxt = ''
+    if ($ultimoCompleto -ne [datetime]::MinValue) { $ultCompTxt = $ultimoCompleto.ToString('s') }
+    $eventosRecentes = @($eventos | Select-Object -Last 50)
+
+    $resumo = New-Object System.Collections.Specialized.OrderedDictionary
+    $resumo.Add('Critico', $crit)
+    $resumo.Add('Alerta', $alerta)
+    $resumo.Add('Info', $nInfo)
+    $resumo.Add('OK', $nOk)
+    $resumo.Add('Erro', $nErro)
+
+    $rel = New-Object System.Collections.Specialized.OrderedDictionary
+    $rel.Add('Agente', "$($opts.Versao)")
+    $rel.Add('Cliente', "$($opts.Cliente)")
+    $rel.Add('Maquina', "$env:COMPUTERNAME")
+    $rel.Add('DataColeta', $agoraTxt)
+    $rel.Add('Admin', [bool]$EhAdmin)
+    $rel.Add('Pontuacao', [int]$score)
+    $rel.Add('Resumo', $resumo)
+    $rel.Add('UltimaCompleta', $ultCompTxt)
+    $rel.Add('Achados', $achadosLista)
+    $rel.Add('Inventario', $invAtual)
+    $rel.Add('EventosRecentes', $eventosRecentes)
+    $ponto = New-Object PSObject
+    $ponto | Add-Member NoteProperty Data $agoraTxt
+    $ponto | Add-Member NoteProperty Pontuacao ([int]$score)
+    $ponto | Add-Member NoteProperty Critico ([int]$crit)
+    $ponto | Add-Member NoteProperty Alerta ([int]$alerta)
+    [void]$historico.Add($ponto)
+    while ($historico.Count -gt 3000) { $historico.RemoveAt(0) }
+
+    $sync.Etapa = 'Gravando arquivos'
+    Gravar-Json $rel $ArqEstado
+    Gravar-Json @($historico) $ArqHist 3
+    Gravar-Json @($eventos) $ArqEventos 3
+    # Cópia para consolidação (local e pasta central)
+    $nomeArq = ('{0}_{1}.json' -f $opts.Cliente, $env:COMPUTERNAME) -replace '[\\/:*?"<>|\s]', '-'
+    $dirRel = Join-Path $opts.DirDados 'relatorios'
+    if (-not (Test-Path $dirRel)) { New-Item -ItemType Directory -Path $dirRel -Force | Out-Null }
+    Gravar-Json $rel (Join-Path $dirRel $nomeArq)
+    if ($opts.Central) {
+        try {
+            $dirC = Join-Path $opts.Central (($opts.Cliente) -replace '[\\/:*?"<>|]', '-')
+            if (-not (Test-Path $dirC)) { New-Item -ItemType Directory -Path $dirC -Force -ErrorAction Stop | Out-Null }
+            Gravar-Json $rel (Join-Path $dirC $nomeArq)
+        } catch { Log "Não consegui gravar na pasta central $($opts.Central): $($_.Exception.Message)" }
+    }
+
+    $anterior = New-Object PSObject -Property @{ Achados = $achadosLista; Inventario = $invAtual; DataColeta = $agoraTxt }
+    $sync.Etapa = 'Atualizando painel'
+    Publicar-Estado $rel
+    $sync.UltimaVerificacao = $agoraTxt
+    Log ("Verificação concluída em {0:N0}s. Pontuação {1} | críticos {2} | alertas {3}" -f ((Get-Date) - $inicio).TotalSeconds, $score, $crit, $alerta)
+}
+
+while (-not $sync.Parar) {
+    $inicio = Get-Date
+    $script:Completo = $opts.UmaVez -or $sync.ForcarCompleto -or ($ciclos -gt 0 -and (($inicio - $ultimoCompleto).TotalMinutes -ge $opts.IntervaloCompleto))
+    $ciclos++
+    $sync.ForcarCompleto = $false
+    $sync.Status = 'Verificando'
+    $sync.Completa = [bool]$script:Completo
+    $msgInicio = 'Iniciando verificação rápida...'
+    if ($script:Completo) { $msgInicio = 'Iniciando verificação completa...' }
+    Log $msgInicio
+    try { . $Ciclo }
+    catch {
+        $er = $_
+        Log ("[Erro] Falha na verificação durante '{0}': {1}" -f $sync.Etapa, $er.Exception.Message)
+        $tF = 'nulo'; if ($null -ne $script:Findings) { $tF = $script:Findings.GetType().FullName }
+        $tI = 'nulo'; if ($null -ne $script:Inventario) { $tI = $script:Inventario.GetType().FullName }
+        $detalhe = @(
+            '==== ' + (Get-Date).ToString('s') + ' etapa: ' + $sync.Etapa
+            'Tipo: ' + $er.Exception.GetType().FullName
+            'Linha: ' + $er.InvocationInfo.ScriptLineNumber + ': ' + "$($er.InvocationInfo.Line)".Trim()
+            'Pilha do script:'
+            "$($er.ScriptStackTrace)"
+            'Exceção completa:'
+            $er.Exception.ToString()
+            'Tipos: Findings=' + $tF + ' Inventario=' + $tI
+        ) -join "`r`n"
+        try { Add-Content -Path (Join-Path $opts.DirDados 'erro-detalhe.txt') -Value $detalhe -Encoding UTF8 } catch {}
+        foreach ($linhaDet in ($detalhe -split "`r`n" | Select-Object -First 25)) { $sync.Log.Enqueue("    $linhaDet") }
+        $sync.ErroPainel = "Falha na verificação ($($sync.Etapa)): $($er.Exception.Message)"
+    }
+    $sync.Etapa = ''
+
+    if ($opts.UmaVez) { break }
+
+    # Depois da primeira verificação (rápida), a completa começa em seguida
+    $proxima = if ($ultimoCompleto -eq [datetime]::MinValue) { Get-Date } else { $inicio.AddMinutes($opts.Intervalo) }
+    $sync.Proxima = $proxima.ToString('s')
+    $sync.Status = 'Aguardando'
+    while ((Get-Date) -lt $proxima -and -not $sync.Parar -and -not $sync.VerificarAgora -and -not $sync.ForcarCompleto) { Start-Sleep -Seconds 1 }
+    $sync.VerificarAgora = $false
+}
+$sync.Status = 'Parado'
+}
+# =================================================================== FIM DO MOTOR
+
+$sync = [hashtable]::Synchronized(@{
+    Log = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+    Status = 'Iniciando'; Proxima = ''; UltimaVerificacao = ''; Completa = $false
+    JsonEstado = ''; Parar = $false; VerificarAgora = $false; ForcarCompleto = $false; Etapa = ''; ErroPainel = ''; AlertaUltimo = ''
+    EventosExternos = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+    ArqEstado = (Join-Path $DirDados 'estado.json')
+})
+$opts = @{
+    Versao = $VersaoAgente; Cliente = $cfg.Cliente; DirDados = $DirDados; Central = $cfg.Central
+    Intervalo = [int]$cfg.Intervalo; IntervaloCompleto = [int]$cfg.IntervaloCompleto; UmaVez = [bool]$UmaVez
+    ArqAlertas = $ArqAlertas; FuncoesAlerta = $FuncoesAlerta.ToString()
+}
+
+function Show-Log {
+    $linha = $null
+    while ($sync.Log.TryDequeue([ref]$linha)) {
+        $cor = if ($linha -match '\[Critico\]') { 'Red' } elseif ($linha -match '\[Alerta\]') { 'Yellow' } else { 'Gray' }
+        if (-not $Servico) { Write-Host $linha -ForegroundColor $cor }
+    }
+}
+
+if ($UmaVez) {
+    Write-Host "Mais Detect v$VersaoAgente - coleta única para '$($cfg.Cliente)'" -ForegroundColor Cyan
+    $opts.IntervaloCompleto = 0
+    & ([scriptblock]::Create($Motor.ToString())) $sync $opts
+    Show-Log
+    Write-Host "Relatório em $(Join-Path $DirDados 'relatorios')"
+    return
+}
+
+# ---------------------------------------------------------------- Painel (HTML)
+$PainelHtml = @'
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mais Detect · Mais Dados</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mut:#667085;--bd:#e3e6eb;--critico:#c62828;--alerta:#c26a00;--info:#2563eb;--ok:#15803d;--erro:#7c3aed;--acc:#0f766e}
+@media (prefers-color-scheme:dark){:root{--bg:#101318;--card:#191d24;--tx:#e6e8ec;--mut:#98a2b3;--bd:#2a303a;--alerta:#e08a1e}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{margin:0;font-size:21px}.sub{color:var(--mut);font-size:13px}
+.marca{display:flex;align-items:center;gap:12px}.marca img{width:46px;height:46px;border-radius:10px;flex:none}.empresa{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+#impressao .cab{display:flex;align-items:center;gap:14px;border-bottom:2px solid #0b1d6b;padding-bottom:8px;margin-bottom:8px}#impressao .cab img{width:54px;height:54px;border-radius:8px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:var(--card);border:1px solid var(--bd);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok)}.dot.run{background:var(--info);animation:p 1s infinite}.dot.off{background:var(--critico)}
+@keyframes p{50%{opacity:.3}}
+button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer}button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button:disabled{opacity:.5;cursor:default}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}.card .n{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}.card .l{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.box{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:14px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:18px 0 10px}.tabs button{border-radius:99px}.tabs button.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.chips button{padding:3px 10px;font-size:12px;border-radius:99px}.chips button.on{outline:2px solid var(--acc)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--bd);border-radius:10px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--bd);vertical-align:top}th{font-size:12px;color:var(--mut);text-transform:uppercase;font-weight:600}
+.det{color:var(--mut);font-size:13px;word-break:break-word}.nw{white-space:nowrap}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;color:#fff;font-size:11px;font-weight:600;white-space:nowrap}
+.Critico{background:var(--critico)}.Alerta{background:var(--alerta)}.Info{background:var(--info)}.OK{background:var(--ok)}.Erro{background:var(--erro)}
+svg text{fill:var(--mut);font-size:11px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}.kv div:nth-child(odd){color:var(--mut)}
+.vazio{color:var(--mut);padding:20px;text-align:center}
+.aviso{border-radius:10px;padding:14px 16px;margin-bottom:14px;border:1px solid var(--bd);background:var(--card)}
+.aviso.ok{border-left:4px solid var(--ok)}.aviso.al{border-left:4px solid var(--alerta)}.aviso.er{border-left:4px solid var(--critico)}.aviso.in{border-left:4px solid var(--info)}
+.aviso b{display:block;margin-bottom:2px}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
+#impressao{display:none}
+@media print{
+ :root{--bg:#fff;--card:#fff;--tx:#111;--mut:#555;--bd:#ccc}
+ body{background:#fff;color:#111;font-size:10.5pt}
+ .wrap{display:none}#impressao{display:block}
+ #impressao h1{font-size:18pt;margin:0 0 4px}#impressao h2{font-size:13pt;margin:18px 0 6px;break-after:avoid}
+ #impressao table{border:1px solid #ccc;border-radius:0}#impressao th,#impressao td{padding:5px 8px}
+ #impressao tr{break-inside:avoid}
+ .tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .resumo{display:flex;gap:18px;margin:10px 0;flex-wrap:wrap}.resumo div{border:1px solid #ccc;padding:8px 12px;border-radius:6px}.resumo b{font-size:16pt;display:block}
+}
+</style></head><body><div class="wrap">
+<header>
+ <div class="marca"><img src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwMDAgQDAwMEBAQFBgoGBgUFBgwICQcKDgwPDg4MDQ0PERYTDxAVEQ0NExoTFRcYGRkZDxIbHRsYHRYYGRj/2wBDAQQEBAYFBgsGBgsYEA0QGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBj/wAARCACAAIADASIAAhEBAxEB/8QAHAAAAgMBAQEBAAAAAAAAAAAAAQIAAwYFBwQI/8QANxAAAQMDAwIEBQEFCQAAAAAAAQACAwQFEQYSITFBBxNRYRQiMnGBoRUWYpHBCCMkQlNyscLw/8QAGwEAAgMBAQEAAAAAAAAAAAAAAgMAAQQFBgf/xAAsEQACAgEDAwIEBwEAAAAAAAABAgADEQQhMQUSQVFxBhOB8FKRobHB0fHh/9oADAMBAAIRAxEAPwD8U5Kiii+nETi5xK3bhwl57q0jISEbeqqGDFQIRI9Sp3woYWYhGQVURgq8hIW57KpcrTtd2SkEIKSS4HumB45VTXdASnypJLA70ThxwqspgVJJaHHCdryFSCnBRAyRQUUgOUwKYyxbLCgRlFRLIgcSpwIPPRDkq0gEcpCCDjsqBjBF7coEInqooYQMrc3I4VZBCvIwkc3KqXK07XcdUinQqSS7KcH3VLXZTgqSSwH3TtVQPdM0qSQ9UUqbj1H5W5lkIhzwiDlICCeqbpwUhhFssKBGRhFQ8BKIggysjHGEpAwrSARykI2nB5VCGDF7oEI91O+FUIGVuaDk90hGCrSgRnspLlSdrueiQjBwjg5wOqkktB7phyqmu7EpwVJJYvSfAu22m5+LAp7zbaWvphQ1D/JqohIzcA3BweMjleaDhaHR02qoNTNfo8yi5+S/Bi2Z2YG76+MdF0rE7h2zD1ihrtDdUj9hKkdxOANuc+J+hLjX+E7deO0c3StrbcgduBbGCPOzfjfj0WI1z4c2Ooo5a3TlKygrGAu8iMnypvYA/SfTHHsvOJ6jWI8TH1NQ+b95PNySdm4P2Y/2/T+F6Ja7nfRp5o1BI51cJHZLtudufl+nhdHpegXUH5RU+/35nhX6Xf0g1X6fUFtlyCxPcfJA/D6Tyez0D7lfaeh6b3/OT2aOT+i9BuOlbRLaqhtHQRQz7CY3tByHDkd/wvk0rbmOvN1u4aNjp3ww+mN2XEfldO3X2Ov1LX21paBBjyz3djh36rqdN0FFdPbqACXJA9t+PT/J2Opay6y4mgkCsAn9Pz/2eXUzN1bDHI3IMjQ5p9yMhepTac03EC6W20jGZwC84H25Kxeord+z9asLG7Yp5GSsx2JcMj+ef5rUa7AOl3ZAP+IZ1H3WPptC6WvUm1AxT1Hv+8f1C1tQ9AqcqH9Pp+0quGi7NXUTnW4MpZerJInboyfQjJ4+yw1FY66t1AbRs8uZriJC7owDqf8A3XK1mgY61rKtz2vFIcbd3A398fhdSgMB8RrsGbd/w8Qz3J/zf9U19Fp9atN4Ts7jgj15/qCmtv0bXUlu/tGQfy/uSHTGmrVTNFVFTyEjBmq3DJPtk4C+K96Kt9ZROqbMxtPOBuaxhzHL7D0+4XC14yr/AHlEk4cYDG0QHHyj1H3z/RaTQUdYzTTviWvERl/uA7sMc49sp1Z0+o1L6A0AKM7+dvP2YlxqNPp11wuJJxt438fYma0fpmmu0k9XcGudDA8RiEHbvdjJz7D0Wimg0CKqWgmjt0UrDtfkOZtI7blxqLU8Fj1TdIXxOloZqpzt0fVrs4yB3BWj8rS2rI3ujZBPIBl7mtMcrPQk9f8AlK6emnNHyqQhsBOQw59v+Zjdc94uNt3cKyBjtPHvPLro2jZe6lluc51IJCInHnLV87XepXQv9qNmv81CJDIxoD2OPBLT0z7rmLyd6MljKwwQTt6T1FLB61ZTkEDefQth4aXKkteuRU1lTFTx/Cys3yuDW5IGBkrHDqiuojdrBvSXrNMNTS9DHAYEfnPXa+XSL9VP1Cy5wmtJ3ZFWCzO3bnb9lnL9q2B0T4rfN5sjsjzAPlZ757rDDHojnK6g6xZWhSlAufPmcqjoVdbK1jF+0YGfQcCehRaoslq0uyit9S6eojiLWDy3DLz1cSR68rG2e5SWy+U9w+Z5Y75x3cDw5c9HjoubqNdbayE7dnGJqo6dVSHUZPfzmbnUd6sN1paSWmqz8RTzNcA6NwJaSNwPH5Xddq/Thc5prSRknmFx/ovKs9kQcDCeOuXo7WBVy2M7Hx9ZhfodDIqFjhc43Hn6T0W4a5t0NK5lta+eYj5S5mxjffnk/ZYqku9bR3v9psk3Tlxc8u5D89QfYrReFGm7XrHxv0tpa9Cd1vuVwjpqgQSeW8sOSdrux46rf6f0BoDXc+j75Z7NetP22v1jSaXr7fU3H4sVLJvmMtNP5bXBzQ0te0ghu5hB5wuP1Hrt1loNhx27jHA/nO02aTpVNKEIOec+ZmqbWOn6ynHxkgp39THNHuGfYgEFc+964pGUT6azOdLK5u0SuaWtZ7jPJK2Wm9A6CotOaeq9T2uru82pbncKKCV97baaW3R0sgZtMpjeH1L87g12G4LODu45N20NprQ2kqq9amsdwuVTbdZ11gq7e24iAvghpWva3zGMcGvD3ZLmgg4IAwtD/Ft9imsYzxkDc/r/ABEV/DunRw5yQPBO0wmlLjZaCpqTeYQ/zQAx7ovMDeuc/fjlaqLUGi7UJZ6B0TXvHLaeJwc/25GFu6/ws0RqD+0fR+HGkdIX6lordTMu93qWXN1dNPSfBRVT44o/LbskzIImnnLnt4XJvng1bLB4m66tNworxS26j0hPqmxx1jjFUMa4ROiZPkcuYXyRvHGXRlZ9J8SnTItaoM4yMjff6/YmjU9FTUOXZmweQDttPGr5cn3m9T172eXvIDGZztaOgXLPBV2QeWkEHuDlKW57BIssaxi7HJM2oi1qEUYAjA+iOUiZdBWzNEZEFKCimcyRuqiUHHCZAywCIR+qn3QHBR68pDLAIn3Wm73OxXulvNmr6iguFJKJqeqp3bJInjo5p7Fdy6+I+vb7f7Ze7xrG9VtxtcgloKmapcXUjw4ODouzDuAOQM5AWVBTDqsz1KTkjeASQMAzT6d8RdeaSiqYtMavvFpjqpfiJmUlQWNfL/qEdA/+IYPuuRVXy9Vtofa6y7VtTRvq3174JpnPa6oe0NfMc8l5aAC48lfAolfKUHIG8HvbgmdafV+qp57nNUaiuT5LpBFS10hnIdVRRbPLjeRyWt8uPA/gb6L67T4i68sU9HPZ9X3iikoaaWjpXxVBzDDK/fJE0nOGOd8xb0zys6QD1SEEHnoh+UhGCojA59Z09Ram1Bq29G76nvFXda90bYjU1T9zyxv0tz6Dlckj0RxzhQZ7owoUYEmc8ytRAEFFa1aNBjBHKRMtCtCjKDhAIpnMkbqolHBTIGWARCDlTPOEEQkMsAiMD2RS55RBSWWLZYUCMjBRUSiIGcSsjHHZKQFaRkKst2qowGfMCR0Tg5SKA4KMGNlimUAcjKK0K0IGMD6I5SZwmT1aFGUycoAopnMkZRLnCZLIgEQ9fuj90vTkJh0SmWARCD6opAmBSGWLZYVCAeqiiURABn//2Q==" alt="Mais Dados"><div><div class="empresa">Mais Dados</div><h1 id="titulo">Mais Detect</h1><div class="sub" id="subtitulo">Carregando...</div></div></div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <span class="pill"><span class="dot" id="dot"></span><span id="status">...</span></span>
+  <button id="bRapida">Verificar agora</button>
+  <button id="bCompleta" class="pri">Verificação completa</button>
+  <button id="bPdf">Exportar PDF</button>
+ </div>
+</header>
+<div class="cards">
+ <div class="card"><div class="l">Pontuação</div><div class="n" id="cScore">-</div></div>
+ <div class="card"><div class="l">Críticos</div><div class="n" id="cCrit" style="color:var(--critico)">-</div></div>
+ <div class="card"><div class="l">Alertas</div><div class="n" id="cAlerta" style="color:var(--alerta)">-</div></div>
+ <div class="card"><div class="l">Eventos 24h</div><div class="n" id="cEv">-</div></div>
+ <div class="card"><div class="l">Última verificação</div><div class="n" id="cUlt" style="font-size:18px;padding-top:8px">-</div></div>
+</div>
+<div class="box"><div class="sub" style="margin-bottom:6px">Pontuação ao longo do tempo</div><div id="grafico"></div></div>
+<div class="tabs" id="tabs"></div>
+<div id="conteudo"></div>
+<p class="sub" style="margin-top:24px" id="rodape"></p>
+</div>
+<div id="impressao"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const arr=x=>Array.isArray(x)?x:(x==null?[]:[x]);
+const ordem={Critico:0,Erro:1,Alerta:2,Info:3,OK:4};
+const nomeSt={Critico:'Crítico',Alerta:'Alerta',Info:'Info',OK:'OK',Erro:'Erro'};
+const tag=s=>`<span class="tag ${esc(s)}">${esc(nomeSt[s]||s)}</span>`;
+const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
+let E=null,st=null,aba='achados',filtro='*',ultVista=null;
+const abas=[['achados','Achados'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']];
+
+function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
+
+function render(){
+ if(!E||!E.Relatorio)return;
+ const R=E.Relatorio,I=R.Inventario||{},S=I.Sistema||{};
+ $('#titulo').textContent='Mais Detect · '+R.Maquina;
+ $('#subtitulo').innerHTML=`Cliente <b>${esc(R.Cliente)}</b> · ${esc(S.SO||'')} ${esc(S.Versao||'')}${R.Admin?'':' · <b style="color:var(--alerta)">sem administrador</b>'}`;
+ $('#cScore').textContent=R.Pontuacao;$('#cScore').style.color=corScore(R.Pontuacao);
+ $('#cCrit').textContent=R.Resumo.Critico;$('#cAlerta').textContent=R.Resumo.Alerta;
+ const ev=arr(E.Eventos),limite=Date.now()-864e5;
+ const ev24=ev.filter(e=>new Date(e.Data)>limite&&(e.Status==='Critico'||e.Status==='Alerta'));
+ $('#cEv').textContent=ev24.length;$('#cEv').style.color=ev24.some(e=>e.Status==='Critico')?'var(--critico)':ev24.length?'var(--alerta)':'';
+ $('#cUlt').textContent=fmt(R.DataColeta);
+ $('#rodape').textContent=`Agente v${R.Agente} · última verificação completa: ${R.UltimaCompleta?fmt(R.UltimaCompleta):'-'} · Pontuação = 100 − 10 por crítico (até 50) − 2 por alerta (até 40)`;
+ grafico(arr(E.Historico));
+ $('#tabs').innerHTML=abas.map(([k,n])=>{let c='';if(k==='achados')c=` (${R.Resumo.Critico+R.Resumo.Alerta})`;if(k==='eventos')c=` (${ev24.length})`;return`<button data-a="${k}" class="${k===aba?'on':''}">${n}${c}</button>`}).join('');
+ document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{aba=b.dataset.a;render()});
+ const C=$('#conteudo');
+ if(aba==='achados'){
+  const ach=arr(R.Achados).slice().sort((a,b)=>(ordem[a.Status]-ordem[b.Status])||a.Categoria.localeCompare(b.Categoria));
+  const cont={};ach.forEach(a=>cont[a.Status]=(cont[a.Status]||0)+1);
+  const chips=['*','Critico','Alerta','Info','OK','Erro'].filter(s=>s==='*'||cont[s]).map(s=>`<button data-f="${s}" class="${filtro===s?'on':''}">${s==='*'?'Todos':nomeSt[s]} ${s==='*'?ach.length:cont[s]}</button>`).join('');
+  const linhas=ach.filter(a=>filtro==='*'||a.Status===filtro).map(a=>`<tr><td>${tag(a.Status)}</td><td class="nw">${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`);
+  C.innerHTML=`<div class="chips">${chips}</div>`+tabela(['Status','Categoria','Achado','Recomendação'],linhas);
+  C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{filtro=b.dataset.f;render()});
+ }else if(aba==='eventos'){
+  C.innerHTML='<p class="sub">Eventos de segurança do Windows e mudanças entre verificações, do mais novo para o mais antigo.</p>'+tabela(['Quando','Status','Tipo','Detalhe'],ev.slice().reverse().map(e=>`<tr><td class="nw">${fmt(e.Data)}</td><td>${tag(e.Status)}</td><td class="nw">${esc(e.Tipo)}</td><td class="det">${esc(e.Mensagem)}</td></tr>`));
+ }else if(aba==='portas'){
+  viewPortas(C,R);
+ }else if(aba==='softwares'){
+  const d=arr(I.SoftwaresDesatualizados);
+  C.innerHTML=avisoSoftwares(R)+`<h3>Desatualizados (${d.length})</h3>`+tabela(['Programa','Versão','Disponível'],d.map(s=>`<tr><td>${esc(s.Nome)}</td><td>${esc(s.Versao)}</td><td>${esc(s.Disponivel)}</td></tr>`))+
+   `<h3>Instalados (${arr(I.Softwares).length})</h3>`+tabela(['Programa','Versão','Fabricante'],arr(I.Softwares).map(s=>`<tr><td>${esc(s.Nome)}</td><td>${esc(s.Versao)}</td><td class="det">${esc(s.Fabricante)}</td></tr>`));
+ }else if(aba==='updates'){
+  const pend=arr(I.AtualizacoesPendentes);
+  C.innerHTML=avisoUpdates(R)+(pend.length?tabela(['Atualização','Severidade','KB'],pend.map(u=>`<tr><td>${esc(u.Titulo)}</td><td>${esc(u.Severidade)}</td><td>${esc(u.KB)}</td></tr>`)):'');
+ }else if(aba==='correcoes'){
+  viewCorr(C);
+ }else if(aba==='protecao'){
+  viewProt(C);
+ }else if(aba==='bloqueio'){
+  viewBloq(C);
+ }else if(aba==='inventario'){
+  viewInv(C,R);
+ }else if(aba==='alertas'){
+  viewAlertas(C);
+ }else{
+  const kv=o=>`<div class="kv">${Object.entries(o||{}).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(Array.isArray(v)?v.join(', '):v)}</div>`).join('')}</div>`;
+  C.innerHTML=`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
+   `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
+   `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
+   `<div class="box"><h3>Contas locais</h3>${tabela(['Conta','Ativa','Último logon'],arr(I.Contas).map(c=>`<tr><td>${esc(c.Nome)}</td><td>${c.Ativa?'Sim':'Não'}</td><td>${fmt(c.UltimoLogon)}</td></tr>`))}</div>`;
+ }
+}
+
+// ---------- Atualizações: diz claramente se está atualizado, aguardando ou com erro
+function infoUpdates(R){
+ const ach=arr(R.Achados),I=R.Inventario||{};
+ const pend=arr(I.AtualizacoesPendentes);
+ const erro=ach.find(a=>(a.Categoria==='Windows Update'||a.Categoria==='Atualizações')&&a.Status==='Erro');
+ const aguard=ach.find(a=>a.Categoria==='Windows Update'&&a.Item==='Aguardando verificação completa');
+ const res=ach.find(a=>a.Item==='Atualizações pendentes');
+ const ult=ach.find(a=>a.Item==='Última atualização instalada');
+ const quando=R.UltimaCompleta?fmt(R.UltimaCompleta):'-';
+ const extra=ult?` Última atualização instalada: ${esc(ult.Detalhe)}.`:'';
+ if(pend.length)return{c:res&&res.Status==='Critico'?'er':'al',t:`${pend.length} atualização(ões) pendente(s)`,d:`Consultado no Windows Update em ${quando}.${extra}`};
+ if(erro)return{c:'er',t:'Não foi possível consultar o Windows Update',d:esc(erro.Detalhe||erro.Item)+extra};
+ if(aguard)return{c:'in',t:'Aguardando a verificação completa',d:'As atualizações são consultadas na verificação completa, que roda logo após a primeira verificação.'+extra};
+ if(res&&res.Status==='OK')return{c:'ok',t:'Sistema atualizado',d:`Nenhuma atualização pendente no Windows Update (consultado em ${quando}).${extra}`};
+ return{c:'in',t:'Situação das atualizações ainda desconhecida',d:extra};
+}
+function avisoUpdates(R){const i=infoUpdates(R);return`<div class="aviso ${i.c}"><b>${i.t}</b><span class="det">${i.d}</span></div>`}
+function avisoSoftwares(R){
+ const ach=arr(R.Achados),d=arr((R.Inventario||{}).SoftwaresDesatualizados);
+ const res=ach.find(a=>a.Categoria==='Softwares'&&(a.Item==='Softwares desatualizados'||a.Item==='Verificação de versões indisponível'||a.Item==='winget não respondeu'));
+ const aguard=ach.find(a=>a.Categoria==='Softwares desatualizados'&&a.Item==='Aguardando verificação completa');
+ if(d.length)return`<div class="aviso al"><b>${d.length} programa(s) com versão nova disponível</b><span class="det">Atualize com: winget upgrade --all</span></div>`;
+ if(aguard)return`<div class="aviso in"><b>Aguardando a verificação completa</b><span class="det">As versões são consultadas na verificação completa.</span></div>`;
+ if(res&&res.Status==='OK')return`<div class="aviso ok"><b>Programas atualizados</b><span class="det">O winget não encontrou versões novas.</span></div>`;
+ if(res)return`<div class="aviso in"><b>${esc(res.Item)}</b><span class="det">${esc(res.Detalhe)}</span></div>`;
+ return'';
+}
+
+// ---------- Correções (Mais Detect Protect)
+let corr=null,corrCarregando=false,corrMsg='',corrSel=null,corrConfirmar=false,corrAplicando=false,desfazerId='';
+async function carregarCorr(){
+ if(corrCarregando)return;corrCarregando=true;
+ try{corr=await (await fetch('/api/correcoes',{cache:'no-store'})).json()}catch(e){corr={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ corr._t=Date.now();corrCarregando=false;
+ if(!corrSel){corrSel=new Set(arr(corr.Reforcos).filter(r=>r.Conforme===false).map(r=>r.Reforco))}
+ if(aba==='correcoes'||aba==='portas')render();
+}
+function viewCorr(C){
+ if(!corr){C.innerHTML='<div class="vazio">Verificando o que pode ser corrigido...</div>';carregarCorr();return}
+ if(Date.now()-corr._t>60000)carregarCorr();
+ if(!corr.Disponivel){C.innerHTML=`<div class="aviso er"><b>Correções indisponíveis</b><span class="det">${esc(corr.Motivo)}</span></div>`;return}
+ const ref=arr(corr.Reforcos),pend=ref.filter(r=>r.Conforme===false);
+ const nomes=Object.fromEntries(ref.map(r=>[r.Reforco,r.Titulo]));
+ const sel=pend.filter(r=>corrSel.has(r.Reforco));
+ let h=`<p class="sub">Cada correção muda uma configuração do Windows, fica registrada e pode ser desfeita abaixo. Portas abertas não são fechadas aqui, só avisadas, porque podem estar abertas de propósito.</p>`;
+ if(corrMsg)h+=corrMsg;
+ h+=tabela(['','Correção','Situação atual','Status'],ref.map(r=>{
+  const st=r.Conforme===true?'<span class="tag OK">Correto</span>':r.Conforme===false?'<span class="tag Alerta">Pendente</span>':'<span class="tag Erro">Não verificado</span>';
+  const cb=r.Conforme===false?`<input type="checkbox" data-r="${esc(r.Reforco)}" ${corrSel.has(r.Reforco)?'checked':''} ${corrAplicando?'disabled':''}>`:'';
+  return`<tr><td>${cb}</td><td><b>${esc(r.Titulo)}</b><div class="det">${esc(r.Descricao)}</div></td><td class="det">${esc(r.Atual)}</td><td>${st}</td></tr>`}));
+ if(pend.length){
+  if(corrConfirmar){
+   h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar ${sel.length} correção(ões)?</b><span class="det">Vai alterar nesta máquina: ${sel.map(r=>esc(r.Titulo)).join('; ')}. Tudo pode ser desfeito depois.</span>
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="bConf" ${corrAplicando?'disabled':''}>${corrAplicando?'Aplicando...':'Sim, aplicar'}</button><button id="bCanc" ${corrAplicando?'disabled':''}>Cancelar</button></div></div>`;
+  }else{
+   h+=`<div style="margin-top:12px"><button class="pri" id="bAplicar" ${sel.length?'':'disabled'}>Aplicar correções selecionadas (${sel.length})</button></div>`;
+  }
+ }else{
+  h=`<div class="aviso ok"><b>Nada para corrigir</b><span class="det">Todas as configurações que o Mais Detect sabe corrigir já estão corretas.</span></div>`+h;
+ }
+ const ac=arr(corr.Acoes);
+ h+=`<h3 style="margin-top:24px">Correções aplicadas (${ac.length})</h3>`+tabela(['Quando','Ação','Por',''],ac.slice().reverse().map(a=>`<tr><td class="nw">${fmt(a.CriadoEm)}</td><td><b>${esc(nomes[a.Alvo]||(a.Tipo==='BloqueioPorta'?'Porta '+a.Alvo+' fechada':a.Alvo))}</b><div class="det">${esc(a.Tipo)}${a.Motivo?' · '+esc(a.Motivo):''}</div></td><td class="det">${esc(a.Usuario)}</td><td><button data-u="${esc(a.Id)}">${desfazerId===a.Id?'Confirmar desfazer':'Desfazer'}</button></td></tr>`));
+ C.innerHTML=h;
+ C.querySelectorAll('input[data-r]').forEach(c=>c.onchange=()=>{c.checked?corrSel.add(c.dataset.r):corrSel.delete(c.dataset.r);corrConfirmar=false;render()});
+ const b=$('#bAplicar');if(b)b.onclick=()=>{corrConfirmar=true;corrMsg='';render()};
+ const bc=$('#bCanc');if(bc)bc.onclick=()=>{corrConfirmar=false;render()};
+ const bf=$('#bConf');if(bf)bf.onclick=()=>aplicarCorr(sel.map(r=>r.Reforco));
+ C.querySelectorAll('button[data-u]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.u){desfazerId=x.dataset.u;render();return}desfazer(x.dataset.u)});
+}
+async function aplicarCorr(lista){
+ corrAplicando=true;render();
+ let r;try{r=await (await fetch('/api/corrigir',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Reforcos:lista})})).json()}catch(e){r={Resultados:[{Ok:false,Reforco:'',Mensagem:e.message}]}}
+ const res=arr(r.Resultados),ok=res.filter(x=>x.Ok),fal=res.filter(x=>!x.Ok);
+ corrMsg=(ok.length?`<div class="aviso ok"><b>${ok.length} correção(ões) aplicada(s)</b><span class="det">Uma nova verificação foi iniciada para atualizar os achados.</span></div>`:'')+
+  (fal.length?`<div class="aviso er"><b>${fal.length} correção(ões) falharam</b><span class="det">${fal.map(x=>esc(x.Reforco+': '+x.Mensagem)).join('<br>')}</span></div>`:'');
+ corrAplicando=false;corrConfirmar=false;corrSel=null;corr=null;carregarCorr();render();
+}
+async function desfazer(id){
+ const naPortas=aba==='portas';
+ let r;try{r=await (await fetch('/api/desfazer',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Id:id})})).json()}catch(e){r={Ok:false,Mensagem:e.message}}
+ const m=r.Ok?'<div class="aviso ok"><b>Desfeito</b><span class="det">'+(naPortas?'A porta foi reaberta no firewall.':'A configuração voltou ao valor anterior.')+'</span></div>':`<div class="aviso er"><b>Não foi possível desfazer</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ if(naPortas)portMsg=m;else corrMsg=m;
+ desfazerId='';corrSel=null;corr=null;carregarCorr();render();
+}
+
+// ---------- Portas: fechar no firewall (módulo Protect), com desfazer
+const NOMES_PORTA={21:'FTP',22:'SSH',23:'Telnet',53:'DNS',69:'TFTP',80:'HTTP',135:'RPC do Windows',137:'NetBIOS',138:'NetBIOS',139:'NetBIOS/SMB',161:'SNMP',443:'HTTPS',445:'Compartilhamento de arquivos (SMB)',1433:'SQL Server',1434:'SQL Browser',1900:'SSDP/UPnP',3306:'MySQL',3389:'Área de Trabalho Remota (RDP)',5353:'mDNS',5355:'LLMNR',5357:'Descoberta de rede (WSD)',5432:'PostgreSQL',5900:'VNC',5985:'WinRM (gerenciamento remoto)',5986:'WinRM HTTPS',7680:'Otimização de Entrega do Windows'};
+const PORTA_RISCO=new Set([21,23,69,135,137,138,139,161,445,1433,1434,1900,3306,3389,5357,5432,5900,5985,5986]);
+const PORTA_REMOTA={22:'SSH',3389:'Área de Trabalho Remota',5900:'VNC',5985:'WinRM',5986:'WinRM'};
+const PORTA_REDE={135:'serviços do Windows na rede',139:'compartilhamento de arquivos',445:'compartilhamento de arquivos e impressoras'};
+let portSel=new Set(),portConfirmar=false,portCiente=false,portFechando=false,portMsg='';
+function viewPortas(C,R){
+ const I=R.Inventario||{};
+ if(!corr&&!corrCarregando)carregarCorr();
+ const acoes=arr(corr&&corr.Acoes).filter(a=>a.Tipo==='BloqueioPorta');
+ const bloqAcao={};acoes.forEach(a=>bloqAcao[a.Alvo]=a.Id);
+ const grupos={};
+ arr(I.Portas).forEach(p=>{const k=p.Protocolo+'/'+p.Porta;(grupos[k]=grupos[k]||{k,Protocolo:p.Protocolo,Porta:+p.Porta,Proc:new Set(),End:new Set(),Bloq:false,Acao:''});const g=grupos[k];if(p.Processo)g.Proc.add(p.Processo);g.End.add(p.Endereco);if(p.Bloqueada){g.Bloq=true;g.Acao=g.Acao||p.AcaoId}});
+ // bloqueios do diário que já não aparecem escutando (serviço parado) continuam listados para poder desfazer
+ acoes.forEach(a=>{if(!grupos[a.Alvo]){const [pr,po]=a.Alvo.split('/');grupos[a.Alvo]={k:a.Alvo,Protocolo:pr,Porta:+po,Proc:new Set(),End:new Set(),Bloq:true,Acao:a.Id}}});
+ Object.values(grupos).forEach(g=>{if(bloqAcao[g.k]){g.Bloq=true;g.Acao=bloqAcao[g.k]}else if(corr&&corr.Disponivel){g.Bloq=false;g.Acao=''}});
+ const lista=Object.values(grupos).sort((a,b)=>(PORTA_RISCO.has(b.Porta)-PORTA_RISCO.has(a.Porta))||a.Protocolo.localeCompare(b.Protocolo)||a.Porta-b.Porta);
+ const podeFechar=corr&&corr.Disponivel;
+ const fwOff=arr(I.Firewall).filter(f=>!f.Ativo).map(f=>f.Perfil);
+ let h=`<p class="sub">Portas que recebem conexões da rede. Fechar cria uma regra de bloqueio de entrada no Firewall do Windows: o programa continua rodando, mas ninguém de fora consegue se conectar. Dá para desfazer a qualquer momento.</p>`;
+ if(corr&&!corr.Disponivel)h+=`<div class="aviso er"><b>Fechar portas indisponível</b><span class="det">${esc(corr.Motivo)}</span></div>`;
+ if(fwOff.length)h+=`<div class="aviso er"><b>Firewall desligado (${esc(fwOff.join(', '))})</b><span class="det">Com o firewall desligado, a porta fechada não fica bloqueada nesses perfis. Ligue o firewall na aba Correções.</span></div>`;
+ if(portMsg)h+=portMsg;
+ h+=tabela(['','Porta','Serviço','Processo','Endereços','Situação'],lista.map(g=>{
+  const nome=NOMES_PORTA[g.Porta]||'';
+  const risco=PORTA_RISCO.has(g.Porta);
+  const avisoRem=PORTA_REMOTA[g.Porta]?'<div class="det" style="color:var(--critico)">Acesso remoto: fechar pode cortar seu acesso a esta máquina.</div>':(PORTA_REDE[g.Porta]?`<div class="det" style="color:var(--alerta)">Usada para ${PORTA_REDE[g.Porta]}.</div>`:'');
+  const cb=(!g.Bloq&&podeFechar)?`<input type="checkbox" data-p="${esc(g.k)}" ${portSel.has(g.k)?'checked':''} ${portFechando?'disabled':''}>`:'';
+  const sit=g.Bloq?`<span class="tag OK">Fechada no firewall</span> ${g.Acao&&podeFechar?`<button data-u="${esc(g.Acao)}" style="margin-left:6px;padding:3px 10px;font-size:12px">${desfazerId===g.Acao?'Confirmar reabrir':'Desfazer'}</button>`:''}`:(risco?'<span class="tag Alerta">Aberta · risco</span>':'<span class="tag Info">Aberta</span>');
+  return`<tr><td>${cb}</td><td class="nw"><b>${esc(g.Protocolo)} ${esc(g.Porta)}</b></td><td>${esc(nome)}${avisoRem}</td><td class="det">${esc([...g.Proc].join(', '))}</td><td class="det">${esc([...g.End].join(', '))}</td><td class="nw">${sit}</td></tr>`}));
+ const sel=lista.filter(g=>portSel.has(g.k)&&!g.Bloq);
+ if(podeFechar){
+  if(portConfirmar&&sel.length){
+   const rem=sel.filter(g=>PORTA_REMOTA[g.Porta]),rede=sel.filter(g=>PORTA_REDE[g.Porta]);
+   let aviso='';
+   if(rem.length)aviso+=`<div style="color:var(--critico);margin-top:6px"><b style="display:inline">Atenção:</b> ${rem.map(g=>esc(g.k+' ('+PORTA_REMOTA[g.Porta]+')')).join(', ')} é usada para acesso remoto. Se você estiver acessando esta máquina por ela, a conexão cai e só volta desfazendo pela própria máquina.</div>`;
+   if(rede.length)aviso+=`<div style="color:var(--alerta);margin-top:6px">${rede.map(g=>esc(g.k)).join(', ')}: outras máquinas deixam de acessar pastas e impressoras compartilhadas desta máquina.</div>`;
+   const precisaCiente=rem.length>0;
+   h+=`<div class="aviso ${rem.length?'er':'al'}" style="margin-top:12px"><b>Fechar ${sel.length} porta(s)?</b><span class="det">Vai bloquear a entrada em: ${sel.map(g=>esc(g.k+(NOMES_PORTA[g.Porta]?' ('+NOMES_PORTA[g.Porta]+')':''))).join('; ')}. Tudo pode ser desfeito depois.</span>${aviso}
+   ${precisaCiente?`<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="pCiente" ${portCiente?'checked':''}> Entendo que posso perder o acesso remoto a esta máquina.</label>`:''}
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="pConf" ${(portFechando||(precisaCiente&&!portCiente))?'disabled':''}>${portFechando?'Fechando...':'Sim, fechar'}</button><button id="pCanc" ${portFechando?'disabled':''}>Cancelar</button></div></div>`;
+  }else{
+   h+=`<div style="margin-top:12px"><button class="pri" id="pFechar" ${sel.length?'':'disabled'}>Fechar portas selecionadas (${sel.length})</button></div>`;
+  }
+ }
+ C.innerHTML=h;
+ C.querySelectorAll('input[data-p]').forEach(c=>c.onchange=()=>{c.checked?portSel.add(c.dataset.p):portSel.delete(c.dataset.p);portConfirmar=false;portCiente=false;render()});
+ const pf=$('#pFechar');if(pf)pf.onclick=()=>{portConfirmar=true;portCiente=false;portMsg='';render()};
+ const pc=$('#pCanc');if(pc)pc.onclick=()=>{portConfirmar=false;render()};
+ const pci=$('#pCiente');if(pci)pci.onchange=()=>{portCiente=pci.checked;render()};
+ const pk=$('#pConf');if(pk)pk.onclick=()=>fecharPortas(sel.map(g=>({Protocolo:g.Protocolo,Porta:g.Porta})));
+ C.querySelectorAll('button[data-u]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.u){desfazerId=x.dataset.u;render();return}desfazer(x.dataset.u)});
+}
+async function fecharPortas(lista){
+ portFechando=true;render();
+ let r;try{r=await (await fetch('/api/fecharportas',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Portas:lista})})).json()}catch(e){r={Resultados:[{Ok:false,Porta:'',Mensagem:e.message}]}}
+ const res=arr(r.Resultados),ok=res.filter(x=>x.Ok),fal=res.filter(x=>!x.Ok);
+ portMsg=(ok.length?`<div class="aviso ok"><b>${ok.length} porta(s) fechada(s) no firewall</b><span class="det">${ok.map(x=>esc(x.Porta+': '+x.Mensagem)).join('; ')}. Para reabrir, use "Desfazer" na linha da porta.</span></div>`:'')+
+  (fal.length?`<div class="aviso er"><b>${fal.length} porta(s) não foram fechadas</b><span class="det">${fal.map(x=>esc(x.Porta+': '+x.Mensagem)).join('<br>')}</span></div>`:'');
+ portFechando=false;portConfirmar=false;portCiente=false;portSel=new Set();corr=null;carregarCorr();render();
+}
+
+// ---------- Proteção automática (módulo Protect)
+let prot=null,protCarregando=false,protMsg='',protForm=null,protConfirmar='',protOcupado=false,protEditar=false,protRemBloq=false;
+async function carregarProt(){
+ if(protCarregando)return;protCarregando=true;
+ try{prot=await (await fetch('/api/protecao',{cache:'no-store'})).json()}catch(e){prot={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ prot._t=Date.now();protCarregando=false;
+ if(aba==='protecao'||aba==='bloqueio')render();
+}
+function viewProt(C){
+ if(!prot){C.innerHTML='<div class="vazio">Consultando a proteção...</div>';carregarProt();return}
+ const S=prot.Status||null,inst=!!(S&&S.Instalada);
+ let h=`<div class="aviso in"><b>O que a proteção automática faz</b><span class="det">Roda em segundo plano como SYSTEM, mesmo sem o painel aberto. Quando um IP erra a senha muitas vezes (força bruta), ele é bloqueado no firewall na hora e liberado sozinho depois do prazo. Também bloqueia redes de atacantes conhecidos, tiradas de listas públicas atualizadas sozinhas, e vigia sinais de ransomware (arquivos-isca alterados, cópias de sombra apagadas): se aparecer, suspende o processo suspeito e isola a máquina na rede. Avisa sobre portas de risco abertas, mas <b style="display:inline">nunca fecha portas sozinha</b>. IPs da rede liberada nunca são bloqueados. Tudo fica registrado e pode ser desfeito.</span></div>`;
+ if(protMsg)h+=protMsg;
+ if(!prot.Disponivel||!prot.Suportado||prot.Motivo){
+  h+=`<div class="aviso er"><b>Proteção indisponível</b><span class="det">${esc(prot.Motivo||'Módulo Protect não encontrado.')}</span></div>`;
+  if(!S){C.innerHTML=h;return}
+ }
+ if(!inst||protEditar){
+  const sug=prot.Sugestao||{};
+  if(!protForm)protForm={ClientName:(S&&S.ClientName)||sug.ClientName||'',ClientId:(S&&S.ClientId&&S.ClientId!=='padrao'?S.ClientId:'')||sug.ClientId||'',Allowlist:arr((S&&arr(S.Allowlist).length?S.Allowlist:sug.Allowlist)).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join('\n'),Intervalo:(S&&S.IntervaloMinutos)||5,Listas:!(inst&&S.ListasAmeacas&&S.ListasAmeacas.Ativo===false),Ransom:!(inst&&S.Ransomware&&S.Ransomware.Ativo===false)};
+  const f=protForm,idOk=/^[A-Za-z0-9_.-]{1,40}$/.test(f.ClientId);
+  h+=`<div class="box"><h3 style="margin-top:0">${inst?'Alterar a proteção':'Instalar a proteção automática'}</h3>
+  <div style="display:grid;gap:12px;max-width:620px">
+   <label>Nome do cliente<br><input id="fNome" value="${esc(f.ClientName)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"></label>
+   <label>Identificador (sem acento nem espaço)<br><input id="fId" value="${esc(f.ClientId)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid ${idOk?'var(--bd)':'var(--critico)'};background:var(--card);color:var(--tx)">${idOk?'':'<span class="det" style="color:var(--critico)">Use só letras sem acento, números, ponto, hífen ou sublinhado.</span>'}</label>
+   <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="4" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
+   <label>Verificar a cada <select id="fInt" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)">${[1,5,10,15].map(n=>`<option ${+f.Intervalo===n?'selected':''}>${n}</option>`).join('')}</select> minuto(s) <span class="det">(o bloqueio também acontece na hora, a cada senha errada)</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fListas" ${f.Listas?'checked':''}> <span>Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware: cria arquivos-isca e, se forem alterados, suspende o processo e isola a máquina na rede</span></label>
+  </div>`;
+  if(protConfirmar==='instalar'){
+   h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o processo suspeito é suspenso e a máquina fica isolada na rede até você desfazer aqui.':''} Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prConf" ${protOcupado?'disabled':''}>${protOcupado?'Instalando...':'Sim, instalar'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
+  }else{
+   h+=`<div style="margin-top:12px;display:flex;gap:8px"><button class="pri" id="prInst" ${idOk&&prot.Suportado?'':'disabled'}>${inst?'Salvar alterações':'Instalar proteção'}</button>${inst?'<button id="prVoltar">Cancelar</button>':''}</div>`;
+  }
+  h+=`</div>`;
+ }
+ if(inst&&!protEditar){
+  const tar=arr(S.Tarefas);
+  h+=`<div class="cards" style="margin-top:4px">
+   <div class="card"><div class="l">Proteção</div><div class="n" style="font-size:20px;padding-top:6px;color:var(--ok)">Ativa</div></div>
+   <div class="card"><div class="l">Cliente</div><div class="n" style="font-size:16px;padding-top:8px">${esc(S.ClientName||S.ClientId)}</div></div>
+   <div class="card"><div class="l">IPs bloqueados</div><div class="n">${arr(S.Bloqueios).length}</div></div>
+   <div class="card"><div class="l">Portas de risco</div><div class="n" style="color:${arr(S.AlertasPortas).length?'var(--alerta)':''}">${arr(S.AlertasPortas).length}</div></div>
+   ${S.ListasAmeacas?`<div class="card"><div class="l">Redes de atacantes bloqueadas</div><div class="n">${S.ListasAmeacas.Ativo?esc(S.ListasAmeacas.RedesBloqueadas??0):'<span style="font-size:16px">desligado</span>'}</div></div>`:''}
+   ${S.Ransomware?`<div class="card"><div class="l">Ransomware</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Ransomware.RespostasAtivas).length?'var(--critico)':S.Ransomware.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Ransomware.RespostasAtivas).length?'Resposta ativa':S.Ransomware.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
+  </div>
+  <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div><div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
+  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button id="prEditar">Alterar configuração</button><button id="prRem">Remover proteção</button><button id="prAtual">Atualizar agora</button></div>`;
+  if(protConfirmar==='remover'){
+   h+=`<div class="aviso al" style="margin-top:12px"><b>Remover a proteção automática?</b><span class="det">As tarefas agendadas serão removidas e os IPs deixam de ser bloqueados automaticamente. As correções e as portas fechadas pelo painel continuam como estão.</span>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="prRemBloq" ${protRemBloq?'checked':''}> Também desbloquear os ${arr(S.Bloqueios).length} IP(s) bloqueado(s) agora</label>
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prRemConf" ${protOcupado?'disabled':''}>${protOcupado?'Removendo...':'Sim, remover'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
+  }
+  h+=`</div>`;
+  h+=`<h3>Tarefas</h3>`+tabela(['Tarefa','Estado','Última execução','Próxima','Resultado'],tar.map(t=>`<tr><td>${esc(t.Nome)}</td><td>${esc(t.Estado)}</td><td class="nw">${fmt(t.UltimaExecucao)}</td><td class="nw">${fmt(t.ProximaExecucao)}</td><td class="det">${esc(t.UltimoResultado)}</td></tr>`));
+ }
+ if(S){
+  const bl=arr(S.Bloqueios);
+  h+=`<h3>IPs bloqueados (${bl.length})</h3>`+tabela(['IP','Motivo','Bloqueado em','Vale até',''],bl.slice().reverse().map(b=>`<tr><td class="nw"><b>${esc(b.Ip)}</b>${b.Automatico?' <span class="tag Info">automático</span>':''}</td><td class="det">${esc(b.Motivo)}</td><td class="nw">${fmt(b.CriadoEm)}</td><td class="nw">${b.ExpiraEm?fmt(b.ExpiraEm):'permanente'}</td><td><button data-u="${esc(b.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===b.Id?'Confirmar desbloqueio':'Desbloquear'}</button></td></tr>`));
+  const RW=S.Ransomware;
+  if(RW){
+   const ra=arr(RW.RespostasAtivas);
+   if(ra.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Resposta a ransomware ativa</b><span class="det">A proteção reagiu a um sinal de ransomware. Confira a máquina (antivírus, arquivos alterados) antes de desfazer. "Desfazer" retoma o processo ou devolve a máquina à rede.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ra.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='IsolamentoRansomware'?'Máquina isolada na rede':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
+   h+=`<h3>Vigia de ransomware</h3><div class="box"><div class="kv"><div>Situação</div><div>${RW.Ativo?'Ligada':'Desligada'}</div><div>Tarefa de vigia</div><div>${esc(RW.Vigia||'-')}</div><div>Arquivos-isca</div><div>${esc(RW.Iscas??0)}</div><div>Último alerta</div><div>${RW.UltimoAlerta?esc(typeof RW.UltimoAlerta==='object'?(RW.UltimoAlerta.Mensagem||'')+' ('+fmt(RW.UltimoAlerta.Quando)+')':RW.UltimoAlerta):'nenhum'}</div></div></div>`;
+  }
+  const LA=S.ListasAmeacas;
+  if(LA)h+=`<div class="aviso in" style="margin-top:14px"><b>Listas de atacantes: ${LA.Ativo?esc(LA.RedesBloqueadas??0)+' redes bloqueadas':'desligadas'}${S.BloqueioPausado?' (bloqueios parados)':''}</b><span class="det">Listas próprias, regras de força bruta e os botões iniciar e parar ficam na aba Bloqueio.</span></div>`;
+  const al=arr(S.Alertas);
+  h+=`<h3>Alertas da proteção nas últimas 24 h (${al.length})</h3>`+tabela(['Quando','Gravidade','Tipo','Mensagem'],al.map(x=>`<tr><td class="nw">${fmt(x.Quando)}</td><td>${tag(x.Gravidade)}</td><td class="nw">${esc(x.Tipo==='ForcaBruta'?'Força bruta':x.Tipo==='ListaAmeaca'?'Lista de ameaças':x.Tipo)}</td><td class="det">${esc(x.Mensagem)}</td></tr>`));
+  const ap=arr(S.AlertasPortas);
+  h+=`<h3>Alertas de portas de risco (${ap.length})</h3><p class="sub">Só aviso: para fechar, use a aba Portas.${S.AlertasGeradoEm?' Atualizado em '+fmt(S.AlertasGeradoEm)+'.':''}</p>`+tabela(['Porta','Serviço','Risco','Processo','Motivo'],ap.map(a=>`<tr><td class="nw">${esc(a.Protocolo)} ${esc(a.Porta)}</td><td>${esc(a.Servico)}</td><td>${esc(a.Risco)}</td><td class="det">${esc(a.Processo)}</td><td class="det">${esc(a.Motivo)}</td></tr>`));
+  const lg=arr(S.UltimasLinhasLog);
+  const as=arr(prot.Assinaturas);
+  if(as.length){const ok=as.filter(x=>x.Status==='Valid').length;h+=`<details style="margin-top:14px"><summary>Assinatura digital dos scripts: ${ok} de ${as.length} assinados e válidos</summary>`+tabela(['Arquivo','Situação','Assinante','Válido até'],as.map(x=>`<tr><td>${esc(x.Arquivo)}</td><td>${x.Status==='Valid'?tag('OK'):tag('Alerta')} ${esc(x.Status)}</td><td class="det">${esc(x.Assinante||'-')}</td><td class="nw">${fmt(x.ValidoAte)}</td></tr>`))+`<p class="det">Para assinar, rode assinatura\\Assinar-Scripts.ps1 (na pasta do módulo) com o seu certificado.</p></details>`}
+  if(lg.length)h+=`<details style="margin-top:14px"><summary>Registro da proteção (últimas ${lg.length} linhas)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px">${esc(lg.join('\n'))}</pre></details>`;
+ }
+ C.innerHTML=h;
+ const g=id=>document.getElementById(id);
+ const lerForm=()=>{if(g('fNome'))protForm={ClientName:g('fNome').value,ClientId:g('fId').value.trim(),Allowlist:g('fRede').value,Intervalo:+g('fInt').value,Listas:g('fListas').checked,Ransom:g('fRansom').checked}};
+ ['fNome','fRede'].forEach(id=>{const e=g(id);if(e)e.oninput=lerForm});
+ const fid=g('fId');if(fid)fid.onchange=()=>{lerForm();render()};
+ const fin=g('fInt');if(fin)fin.onchange=lerForm;
+ ['fListas','fRansom'].forEach(id=>{const e=g(id);if(e)e.onchange=lerForm});
+ const bl2=g('prListas');if(bl2)bl2.onclick=atualizarListas;
+ C.querySelectorAll('button[data-r]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.r){desfazerId=x.dataset.r;render();return}desfazerResposta(x.dataset.r)});
+ const bi=g('prInst');if(bi)bi.onclick=()=>{lerForm();protConfirmar='instalar';protMsg='';render()};
+ const bv=g('prVoltar');if(bv)bv.onclick=()=>{protEditar=false;protForm=null;render()};
+ const bc=g('prCanc');if(bc)bc.onclick=()=>{protConfirmar='';render()};
+ const bk=g('prConf');if(bk)bk.onclick=instalarProt;
+ const be=g('prEditar');if(be)be.onclick=()=>{protEditar=true;protForm=null;protMsg='';render()};
+ const br=g('prRem');if(br)br.onclick=()=>{protConfirmar='remover';protRemBloq=false;protMsg='';render()};
+ const brb=g('prRemBloq');if(brb)brb.onchange=()=>{protRemBloq=brb.checked};
+ const brc=g('prRemConf');if(brc)brc.onclick=removerProt;
+ const ba=g('prAtual');if(ba)ba.onclick=()=>{prot=null;carregarProt();render()};
+ C.querySelectorAll('button[data-u]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.u){desfazerId=x.dataset.u;render();return}desbloquearIp(x.dataset.u)});
+}
+async function postJson(url,corpo){try{return await (await fetch(url,{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify(corpo)})).json()}catch(e){return{Ok:false,Mensagem:e.message}}}
+async function instalarProt(){
+ protOcupado=true;render();const f=protForm;
+ const r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false});
+ protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ protOcupado=false;protConfirmar='';if(r.Ok){protEditar=false;protForm=null}prot=null;carregarProt();render();
+}
+async function removerProt(){
+ protOcupado=true;render();
+ const r=await postJson('/api/protecao/remover',{RemoverBloqueios:protRemBloq});
+ protMsg=r.Ok?'<div class="aviso ok"><b>Proteção removida</b><span class="det">As tarefas agendadas foram apagadas.</span></div>':`<div class="aviso er"><b>Não foi possível remover</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ protOcupado=false;protConfirmar='';prot=null;carregarProt();render();
+}
+async function atualizarListas(){
+ protMsg='<div class="aviso in"><b>Baixando as listas de ameaças...</b><span class="det">Pode levar até um minuto.</span></div>';render();
+ const r=await postJson('/api/protecao/listas',{});
+ protMsg=r.Ok?'<div class="aviso ok"><b>Listas atualizadas</b></div>':`<div class="aviso er"><b>Não foi possível atualizar as listas</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ prot=null;carregarProt();render();
+}
+async function desfazerResposta(id){
+ const r=await postJson('/api/desfazer',{Id:id});
+ protMsg=r.Ok?'<div class="aviso ok"><b>Resposta desfeita</b><span class="det">O processo foi retomado ou a máquina voltou à rede.</span></div>':`<div class="aviso er"><b>Não foi possível desfazer</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ desfazerId='';prot=null;carregarProt();render();
+}
+async function desbloquearIp(id){
+ const r=await postJson('/api/desfazer',{Id:id});
+ protMsg=r.Ok?'<div class="aviso ok"><b>IP desbloqueado</b><span class="det">A regra de firewall foi removida.</span></div>':`<div class="aviso er"><b>Não foi possível desbloquear</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ desfazerId='';prot=null;carregarProt();render();
+}
+
+// ---------- Exportar PDF (usa a impressão do navegador: "Salvar como PDF")
+// ---------- Bloqueio: proteção sempre ativa, iniciar/parar, força bruta, listas públicas e próprias
+let bloqForm=null,bloqSujo=false,bloqMsg='',bloqOcupado=false,bloqNovo={Nome:'',Url:''};
+function viewBloq(C){
+ if(!prot){C.innerHTML='<div class="vazio">Consultando a proteção...</div>';carregarProt();return}
+ const S=prot.Status||null,inst=!!(S&&S.Instalada),LA=(S&&S.ListasAmeacas)||{},RG=(S&&S.Regras)||{};
+ const pausado=!!(S&&S.BloqueioPausado);
+ let h=`<div class="aviso in"><b>Bloqueio de ataques</b><span class="det">Bloqueia no firewall do Windows, sem perguntar: IPs que erram a senha muitas vezes (força bruta), redes de listas públicas de atacantes e as listas de IPs que você informar aqui. Os IPs das suas listas ficam bloqueados de tudo, na entrada e na saída. A rede liberada (aba Proteção) nunca é bloqueada. As portas fechadas pelo painel não são afetadas aqui.</span></div>`;
+ if(bloqMsg)h+=bloqMsg;
+ if(!prot.Disponivel){C.innerHTML=h+`<div class="aviso er"><b>Proteção indisponível</b><span class="det">${esc(prot.Motivo||'Módulo Protect não encontrado.')}</span></div>`;return}
+ // Sempre ativa
+ h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="bAuto" ${prot.Automatica?'checked':''} ${bloqOcupado?'disabled':''}> Manter a proteção sempre ativa</label>
+  <p class="det" style="margin:6px 0 0">Ao iniciar, e a cada 30 minutos, o Mais Detect confere se a proteção está instalada e instala sozinho se não estiver (com o nome do cliente e a rede local liberada). Ela continua protegendo mesmo com o painel fechado.${prot.AutoUltimo?'<br>Última conferência: '+esc(prot.AutoUltimo):''}</p></div>`;
+ if(!inst){
+  h+=`<div class="aviso al"><b>A proteção ainda não está instalada</b><span class="det">${prot.Automatica?'Ela será instalada sozinha em instantes.':'Ligue a opção acima ou instale na aba Proteção.'}</span></div>`;
+  C.innerHTML=h;ligarBloq(C);return;
+ }
+ // Iniciar / parar
+ const temPausa=prot.PausaSuportada;
+ h+=`<div class="box" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><div class="l" style="color:var(--mut);font-size:12px;text-transform:uppercase">Bloqueios</div><div style="font-size:20px;font-weight:700;color:${pausado?'var(--alerta)':'var(--ok)'}">${pausado?'Parados':'Ativos'}</div>${pausado&&S.PausadoEm?`<div class="det">Parados desde ${fmt(S.PausadoEm)}. Os ataques continuam sendo registrados, mas nada é bloqueado.</div>`:'<div class="det">Força bruta, listas públicas e suas listas.</div>'}</div>
+  ${temPausa?(pausado?`<button class="pri" id="bIniciar" ${bloqOcupado?'disabled':''}>Iniciar bloqueios</button>`:`<button id="bParar" ${bloqOcupado?'disabled':''}>Parar bloqueios</button>`):'<span class="det">Para iniciar e parar, atualize a pasta mais-detect-protect.</span>'}</div>`;
+ if(!bloqForm){
+  const fp=arr(LA.FontesPersonalizadas).map(f=>({Nome:f.Nome,Url:f.Url}));
+  bloqForm={ListasAtivas:LA.Ativo!==false,SpamhausAtivo:LA.SpamhausAtivo!==false,IntervaloPersonalizadasHoras:LA.IntervaloPersonalizadasHoras||6,LimiteFalhas:RG.LimiteFalhas??10,JanelaMinutos:RG.JanelaMinutos??60,DuracaoBloqueioHoras:RG.DuracaoBloqueioHoras??24,Fontes:fp};
+ }
+ const f=bloqForm,ok=prot.ConfigSuportada,dis=ok?'':'disabled';
+ const inp=(id,v,w)=>`<input id="${id}" value="${esc(v)}" ${dis} style="width:${w||'80px'};padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">`;
+ if(!ok)h+=`<div class="aviso al"><b>Configuração pelo painel indisponível</b><span class="det">O módulo Protect desta pasta ainda não permite mudar o bloqueio pelo painel. Atualize a pasta mais-detect-protect.</span></div>`;
+ h+=`<div class="box"><h3 style="margin-top:0">Força bruta</h3><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Bloquear o IP depois de ${inp('bLim',f.LimiteFalhas,'70px')} senhas erradas em ${inp('bJan',f.JanelaMinutos,'70px')} minutos, por ${inp('bDur',f.DuracaoBloqueioHoras,'70px')} horas</div><p class="det" style="margin:6px 0 0">Rajadas muito rápidas (robôs) são bloqueadas na hora, mesmo antes desse limite.</p></div>`;
+ h+=`<div class="box"><h3 style="margin-top:0">Listas de atacantes</h3>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bListas" ${f.ListasAtivas?'checked':''} ${dis}> Bloquear as redes das listas</label>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="bSpam" ${f.SpamhausAtivo?'checked':''} ${dis||(!f.ListasAtivas?'disabled':'')}> Lista pública de redes sequestradas por criminosos (atualizada 1 vez por dia)</label>
+  <h4 style="margin:14px 0 6px">Minhas listas</h4><p class="det" style="margin:0 0 8px">Endereço https com um IP ou faixa por linha (ex.: 203.0.113.0/24). Linhas com # são ignoradas.</p>`+
+  (f.Fontes.length?tabela(['Nome','Endereço',''],f.Fontes.map((x,i)=>`<tr><td class="nw"><b>${esc(x.Nome)}</b></td><td class="det" style="word-break:break-all">${esc(x.Url)}</td><td><button data-rm="${i}" ${dis} style="padding:3px 10px;font-size:12px">Remover</button></td></tr>`)):'<div class="det">Nenhuma lista própria.</div>')+
+  `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">${inp('bNNome',bloqNovo.Nome,'160px').replace('<input','<input placeholder="nome-da-lista"')}${inp('bNUrl',bloqNovo.Url,'min(420px,100%)').replace('<input','<input placeholder="https://.../lista.txt"')}<button id="bAdd" ${dis}>Adicionar</button></div>
+  <label style="display:block;margin-top:10px">Atualizar minhas listas a cada <select id="bInt" ${dis} style="padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${[1,2,6,12,24].map(v=>`<option value="${v}" ${+f.IntervaloPersonalizadasHoras===v?'selected':''}>${v} h</option>`).join('')}</select></label></div>`;
+ h+=`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="bSalvar" ${dis} ${bloqOcupado?'disabled':''}>${bloqOcupado?'Aplicando...':'Salvar e aplicar'}</button>${bloqSujo?'<button id="bDesc">Descartar alterações</button><span class="det" style="align-self:center">Há alterações não salvas.</span>':''}</div>`;
+ // Situação das listas
+ const fo=arr(LA.Fontes);
+ h+=`<h3>Situação das listas</h3><p class="sub">${LA.Ativo?`${esc(LA.RedesBloqueadas??0)} redes bloqueadas.`:'Listas desligadas.'} <button id="prListas" style="padding:3px 10px;font-size:12px;margin-left:6px" ${LA.Ativo&&!pausado?'':'disabled'}>Atualizar listas agora</button></p>`+
+  tabela(['Lista','Entradas','Ativa','Atualizada em','Situação'],fo.map(x=>`<tr><td><b>${esc(x.Nome)}</b>${x.Personalizada?' <span class="tag Info">sua</span>':''}${x.Credito?`<div class="det">${esc(x.Credito)}</div>`:''}</td><td>${esc(x.Entradas??'-')}${x.Ignoradas?`<div class="det">${esc(x.Ignoradas)} ignoradas (rede liberada/local)</div>`:''}</td><td>${x.RegrasAtivas?'Sim':'Não'}</td><td class="nw">${fmt(x.AtualizadoEm)}</td><td class="det">${x.Erro?'<span style="color:var(--critico)">'+esc(x.Erro)+'</span>':(x.AtualizadoEm?'OK':'Aguardando a primeira baixa')}</td></tr>`));
+ C.innerHTML=h;ligarBloq(C);
+}
+function lerBloq(){
+ const g=id=>document.getElementById(id);if(!g('bLim')||!bloqForm)return;
+ Object.assign(bloqForm,{LimiteFalhas:g('bLim').value.trim(),JanelaMinutos:g('bJan').value.trim(),DuracaoBloqueioHoras:g('bDur').value.trim(),ListasAtivas:g('bListas').checked,SpamhausAtivo:g('bSpam').checked,IntervaloPersonalizadasHoras:+g('bInt').value});
+ bloqNovo={Nome:g('bNNome').value,Url:g('bNUrl').value};
+}
+function ligarBloq(C){
+ const g=id=>document.getElementById(id);
+ const a=g('bAuto');if(a)a.onchange=()=>autoBloq(a.checked);
+ const bi=g('bIniciar');if(bi)bi.onclick=()=>pausarBloq(false);
+ const bp=g('bParar');if(bp)bp.onclick=()=>pausarBloq(true);
+ C.querySelectorAll('#bLim,#bJan,#bDur,#bNNome,#bNUrl').forEach(e=>e.oninput=()=>{lerBloq();if(e.id!=='bNNome'&&e.id!=='bNUrl')bloqSujo=true});
+ C.querySelectorAll('#bListas,#bSpam,#bInt').forEach(e=>e.onchange=()=>{lerBloq();bloqSujo=true;render()});
+ const ad=g('bAdd');if(ad)ad.onclick=()=>{lerBloq();const n=bloqNovo.Nome.trim(),u=bloqNovo.Url.trim();
+  if(!/^[A-Za-z0-9_.-]{1,40}$/.test(n)){bloqMsg='<div class="aviso er"><b>Nome inválido</b><span class="det">Use só letras sem acento, números, ponto, hífen ou sublinhado.</span></div>';render();return}
+  if(!/^https:\/\/\S+$/.test(u)){bloqMsg='<div class="aviso er"><b>Endereço inválido</b><span class="det">Precisa começar com https://</span></div>';render();return}
+  if(bloqForm.Fontes.some(x=>x.Nome.toLowerCase()===n.toLowerCase())){bloqMsg='<div class="aviso er"><b>Já existe uma lista com esse nome</b></div>';render();return}
+  bloqForm.Fontes.push({Nome:n,Url:u});bloqNovo={Nome:'',Url:''};bloqSujo=true;bloqMsg='<div class="aviso al"><b>Lista adicionada ao formulário</b><span class="det">Clique em "Salvar e aplicar" para começar a bloquear.</span></div>';render()};
+ C.querySelectorAll('button[data-rm]').forEach(x=>x.onclick=()=>{lerBloq();bloqForm.Fontes.splice(+x.dataset.rm,1);bloqSujo=true;bloqMsg='<div class="aviso al"><b>Lista removida do formulário</b><span class="det">Ao salvar, os bloqueios dela são desfeitos.</span></div>';render()});
+ const sv=g('bSalvar');if(sv)sv.onclick=salvarBloq;
+ const dc=g('bDesc');if(dc)dc.onclick=()=>{bloqForm=null;bloqSujo=false;bloqMsg='';render()};
+ const bl=g('prListas');if(bl)bl.onclick=atualizarListas;
+}
+async function salvarBloq(){
+ lerBloq();const f=bloqForm;bloqOcupado=true;render();
+ const r=await postJson('/api/bloqueio/salvar',{ListasAtivas:f.ListasAtivas,SpamhausAtivo:f.SpamhausAtivo,IntervaloPersonalizadasHoras:f.IntervaloPersonalizadasHoras,LimiteFalhas:f.LimiteFalhas,JanelaMinutos:f.JanelaMinutos,DuracaoBloqueioHoras:f.DuracaoBloqueioHoras,FontesPersonalizadas:f.Fontes});
+ bloqOcupado=false;
+ bloqMsg=r.Ok?'<div class="aviso ok"><b>Configuração salva e aplicada</b><span class="det">Listas novas são baixadas em instantes; veja a situação abaixo.</span></div>':`<div class="aviso er"><b>Não foi possível salvar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ if(r.Ok){bloqForm=null;bloqSujo=false}
+ prot=null;carregarProt();render();
+}
+async function autoBloq(v){
+ bloqOcupado=true;bloqMsg=v?'<div class="aviso in"><b>Conferindo a proteção...</b><span class="det">Se não estiver instalada, a instalação leva alguns segundos.</span></div>':'';render();
+ const r=await postJson('/api/bloqueio/automatica',{Ativa:v});
+ bloqOcupado=false;
+ bloqMsg=r.Ok?(v?`<div class="aviso ok"><b>Proteção sempre ativa ligada</b><span class="det">${esc(r.Mensagem||'')}</span></div>`:'<div class="aviso al"><b>Proteção sempre ativa desligada</b><span class="det">A proteção instalada continua como está. Para tirá-la, use "Remover proteção" na aba Proteção.</span></div>'):`<div class="aviso er"><b>Não foi possível alterar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ prot=null;carregarProt();render();
+}
+async function pausarBloq(parar){
+ bloqOcupado=true;render();
+ const r=await postJson('/api/bloqueio/pausar',{Pausar:parar});
+ bloqOcupado=false;
+ bloqMsg=r.Ok?(parar?'<div class="aviso al"><b>Bloqueios parados</b><span class="det">As regras de bloqueio foram desativadas, sem apagar nada. Clique em "Iniciar bloqueios" para voltar.</span></div>':'<div class="aviso ok"><b>Bloqueios iniciados</b><span class="det">As regras voltaram a valer.</span></div>'):`<div class="aviso er"><b>Não foi possível ${parar?'parar':'iniciar'}</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ prot=null;carregarProt();render();
+}
+
+// ---------- Inventário: hardware, discos, rede, garantia
+function barra(p){const c=p<5?'var(--critico)':p<10?'var(--alerta)':'var(--ok)';const usado=Math.max(0,Math.min(100,100-p));return`<div style="background:var(--bd);border-radius:99px;height:8px;min-width:120px"><div style="width:${usado}%;height:8px;border-radius:99px;background:${c}"></div></div>`}
+function viewInv(C,R){
+ const I=R.Inventario||{},H=I.Hardware,S=I.Sistema||{},dk=arr(I.Discos);
+ let h='<p class="sub">Hardware, discos e rede desta máquina. O hardware é lido na verificação completa; o espaço em disco, em toda verificação.</p>';
+ h+=`<h3>Espaço em disco</h3>`+tabela(['Unidade','Uso','Livre','Tamanho'],dk.map(d=>`<tr><td class="nw"><b>${esc(d.Unidade)}</b> <span class="det">${esc(d.Rotulo)}</span></td><td>${barra(+d.PctLivre)}<div class="det">${100-(+d.PctLivre)}% usado</div></td><td class="nw" style="color:${+d.PctLivre<5?'var(--critico)':+d.PctLivre<10?'var(--alerta)':'inherit'}"><b>${esc(d.LivreGB)} GB</b> (${esc(d.PctLivre)}%)</td><td class="nw">${esc(d.TamanhoGB)} GB</td></tr>`));
+ if(!H){C.innerHTML=h+'<div class="aviso in"><b>Hardware ainda não lido</b><span class="det">Aparece depois da primeira verificação completa, que começa logo após a primeira verificação.</span></div>';return}
+ const G=H.Garantia||{};
+ h+=`<div class="cards" style="margin-top:14px"><div class="card"><div class="l">Tipo</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.Tipo)}</div></div><div class="card"><div class="l">Memória</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.MemoriaGB)} GB</div></div><div class="card"><div class="l">Núcleos / threads</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.Nucleos)} / ${esc(H.Threads)}</div></div><div class="card"><div class="l">Programas instalados</div><div class="n" style="font-size:18px;padding-top:6px">${arr(I.Softwares).length}</div></div></div>`;
+ h+=`<div class="box"><h3 style="margin-top:0">Equipamento</h3><div class="kv"><div>Fabricante</div><div>${esc(H.Fabricante)}</div><div>Modelo</div><div>${esc(H.Modelo)}</div><div>Número de série</div><div><b>${esc(H.NumeroSerie||'-')}</b></div><div>Processador</div><div>${esc(H.Processador)}</div><div>Placa-mãe</div><div>${esc(H.PlacaMae||'-')}</div><div>BIOS</div><div>${esc(H.BIOS)}${H.BIOSData?' de '+esc(H.BIOSData.split('-').reverse().join('/')):''}</div><div>Vídeo</div><div>${esc(arr(H.Video).join(', ')||'-')}</div><div>TPM</div><div>${esc(H.TPM)}</div><div>Windows instalado em</div><div>${esc(H.WindowsInstaladoEm?H.WindowsInstaladoEm.split('-').reverse().join('/'):'-')}</div><div>Sistema</div><div>${esc(S.SO||'')} ${esc(S.Versao||'')}</div></div></div>`;
+ h+=`<div class="aviso in"><b>Garantia</b><span class="det">${esc(G.Observacao||'')} Número de série: <strong>${esc(G.NumeroSerie||'-')}</strong>.</span>${G.Link?`<div style="margin-top:8px"><a href="${esc(G.Link)}" target="_blank" rel="noopener noreferrer"><button>Consultar garantia no site ${esc(G.Fabricante||'do fabricante')}</button></a></div>`:''}</div>`;
+ h+=`<h3>Discos físicos</h3>`+tabela(['Disco','Tipo','Tamanho','Saúde'],arr(H.DiscosFisicos).map(d=>{const ok=!d.Saude||d.Saude==='Healthy'||d.Saude==='OK';return`<tr><td>${esc(d.Nome)}</td><td class="nw">${esc(d.Tipo==='Unspecified'?'-':d.Tipo)} <span class="det">${esc(d.Barramento)}</span></td><td class="nw">${esc(d.TamanhoGB)} GB</td><td>${ok?tag('OK'):tag('Critico')+' '+esc(d.Saude)}</td></tr>`}));
+ h+=`<h3>Memória</h3>`+tabela(['Slot','Tamanho','Velocidade','Fabricante'],arr(H.Memorias).map(m=>`<tr><td>${esc(m.Slot)}</td><td>${esc(m.GB)} GB</td><td>${m.MHz?esc(m.MHz)+' MHz':'-'}</td><td class="det">${esc(m.Fabricante)}</td></tr>`));
+ h+=`<h3>Rede (conectadas)</h3>`+tabela(['Placa','IP','MAC','Velocidade'],arr(H.Rede).map(n=>`<tr><td><b>${esc(n.Nome)}</b><div class="det">${esc(n.Descricao)}</div></td><td>${esc(n.IPs)}</td><td class="nw">${esc(n.MAC)}</td><td class="nw">${esc(n.Velocidade)}</td></tr>`));
+ h+='<p class="sub">A lista completa de programas instalados está na aba Softwares.</p>';
+ C.innerHTML=h;
+}
+
+// ---------- Alertas na hora: e-mail, Telegram e WhatsApp
+let alr=null,alrMsg='',alrTeste=null,alrOcupado=false,alrSujo=false,alrDig={};
+async function carregarAlr(){
+ try{alr=await (await fetch('/api/alertas',{cache:'no-store'})).json()}catch(e){alr={Erro:'Sem resposta do Mais Detect: '+e.message}}
+ alrSujo=false;if(aba==='alertas')render();
+}
+const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
+function campo(id,rot,val,extra,larg){return`<label style="display:block;margin:6px 0">${rot}<br><input id="${id}" value="${esc(val??'')}" ${extra||''} style="width:100%;max-width:${larg||'420px'};padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"></label>`}
+function segredo(id,rot,salvo){return campo(id,rot+(salvo?' <span class="det">(salvo; deixe em branco para manter)</span>':''),'',`type="password" autocomplete="new-password" placeholder="${salvo?'••••••••':''}"`)}
+function viewAlertas(C){
+ if(alrSujo&&document.getElementById('aSalvar'))return; // não apaga o que está sendo digitado
+ if(!alr){C.innerHTML='<div class="vazio">Carregando...</div>';carregarAlr();return}
+ if(alr.Erro){C.innerHTML=`<div class="aviso er"><b>Não consegui ler a configuração</b><span class="det">${esc(alr.Erro)}</span></div>`;return}
+ const c=alr.Config,s=alr.Salvos||{};
+ let h=`<p class="sub">Avisa você na hora quando algo grave acontece nesta máquina. Junta tudo o que aconteceu em cada verificação numa mensagem só e não repete o mesmo aviso dentro do intervalo escolhido. Cada máquina guarda a própria configuração, então dá para usar contatos diferentes para cada cliente.</p>`;
+ if(alr.Ultimo)h+=`<div class="aviso in"><b>Último envio</b><span class="det">${esc(alr.Ultimo)}</span></div>`;
+ h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="aAtivo" ${c.Ativo?'checked':''}> Enviar alertas desta máquina (${esc(alr.Cliente)} · ${esc(alr.Maquina)})</label>
+  <div style="margin-top:10px">${TIPOS_AL.map(([k,n])=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-tipo="${k}" ${c.Tipos[k]?'checked':''}> ${n}</label>`).join('')}</div>
+  <label style="display:block;margin-top:8px">Não repetir o mesmo aviso por <select id="aSil" style="padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${[15,30,60,180,720,1440].map(v=>`<option value="${v}" ${+c.SilencioMinutos===v?'selected':''}>${v<60?v+' min':v/60+' h'}</option>`).join('')}</select></label></div>`;
+ h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="eAtivo" ${c.Email.Ativo?'checked':''}> E-mail</label>
+  ${campo('eServ','Servidor SMTP (ex.: smtp.gmail.com, smtp.office365.com)',c.Email.Servidor)}${campo('ePorta','Porta (587 com STARTTLS; a porta 465 não é suportada)',c.Email.Porta,'type="number" min="1" max="65535"','120px')}
+  <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="eSsl" ${c.Email.Ssl?'checked':''}> Usar criptografia (STARTTLS)</label>
+  ${campo('eUser','Usuário',c.Email.Usuario,'autocomplete="off"')}${segredo('eSenha','Senha (no Gmail e no Microsoft 365, use uma senha de app)',s['Email.Senha'])}${campo('eDe','Remetente (vazio = o usuário)',c.Email.De)}${campo('ePara','Destinatários, separados por vírgula',c.Email.Para)}</div>`;
+ h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="tAtivo" ${c.Telegram.Ativo?'checked':''}> Telegram</label>
+  <p class="det">Crie um bot com o @BotFather e copie o token. Mande uma mensagem para o bot (ou adicione-o ao grupo) e pegue o chat ID, por exemplo com o @userinfobot.</p>
+  ${segredo('tToken','Token do bot',s['Telegram.Token'])}${campo('tChat','Chat ID (número, ou @canal)',c.Telegram.ChatId)}</div>`;
+ const wh=c.WhatsApp.Modo==='webhook';
+ h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="wAtivo" ${c.WhatsApp.Ativo?'checked':''}> WhatsApp</label>
+  <label style="display:block;margin:6px 0">Como enviar<br><select id="wModo" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"><option value="callmebot" ${wh?'':'selected'}>CallMeBot (gratuito, só para o seu próprio número)</option><option value="webhook" ${wh?'selected':''}>Meu serviço de WhatsApp (URL que recebe um POST)</option></select></label>
+  <div id="wCmb" style="display:${wh?'none':'block'}"><p class="det">No callmebot.com, siga o passo a passo para liberar o seu número e receber a apikey. O WhatsApp não tem API oficial gratuita; para mandar a vários números, use um serviço pago (Z-API, Twilio, etc.) na outra opção.</p>${campo('wFone','Telefone com DDI e DDD (ex.: +5511999998888)',c.WhatsApp.Telefone)}${segredo('wKey','apikey do CallMeBot',s['WhatsApp.ApiKey'])}</div>
+  <div id="wHook" style="display:${wh?'block':'none'}"><p class="det">O Mais Detect faz um POST com JSON {"phone": telefone, "message": texto} nessa URL.</p>${segredo('wUrl','URL (https://)',s['WhatsApp.Url'])}${campo('wFone2','Telefone de destino (opcional, vai no campo phone)',c.WhatsApp.Telefone)}</div></div>`;
+ h+=`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="aSalvar" ${alrOcupado?'disabled':''}>Salvar</button><button id="aTestar" ${alrOcupado?'disabled':''}>Enviar mensagem de teste</button></div>`;
+ if(alrMsg)h+=`<div class="aviso ${alrMsg.ok?'ok':'er'}" style="margin-top:12px"><b>${esc(alrMsg.t)}</b></div>`;
+ if(alrTeste)h+=`<div style="margin-top:12px">`+tabela(['Canal','Resultado'],arr(alrTeste).map(r=>`<tr><td>${esc(r.Canal==='Email'?'E-mail':r.Canal)}</td><td>${r.Ok?tag('OK')+' Enviado':tag('Erro')+' <span class="det">'+esc(r.Mensagem)+'</span>'}</td></tr>`))+`</div>`;
+ h+='<p class="sub" style="margin-top:14px">Senhas, tokens e chaves ficam cifrados nesta máquina e só administradores leem o arquivo. Para o teste, os dados do formulário são usados mesmo antes de salvar.</p>';
+ C.innerHTML=h;
+ const g=id=>document.getElementById(id);
+ g('wModo').onchange=()=>{const w=g('wModo').value==='webhook';g('wCmb').style.display=w?'none':'block';g('wHook').style.display=w?'block':'none'};
+ for(const k in alrDig){if(g(k)&&alrDig[k])g(k).value=alrDig[k]}
+ C.querySelectorAll('input,select').forEach(el=>{el.addEventListener('change',()=>{alrSujo=true});el.addEventListener('input',()=>{alrSujo=true})});
+ g('aSalvar').onclick=()=>enviarAlr('/api/alertas/salvar');
+ g('aTestar').onclick=()=>enviarAlr('/api/alertas/testar');
+}
+function lerAlr(){
+ const g=id=>document.getElementById(id),tipos={};
+ document.querySelectorAll('[data-tipo]').forEach(x=>tipos[x.dataset.tipo]=x.checked);
+ const wh=g('wModo').value==='webhook';
+ return{Ativo:g('aAtivo').checked,SilencioMinutos:+g('aSil').value,Tipos:tipos,
+  Email:{Ativo:g('eAtivo').checked,Servidor:g('eServ').value.trim(),Porta:+g('ePorta').value||587,Ssl:g('eSsl').checked,Usuario:g('eUser').value.trim(),Senha:g('eSenha').value,De:g('eDe').value.trim(),Para:g('ePara').value.trim()},
+  Telegram:{Ativo:g('tAtivo').checked,Token:g('tToken').value.trim(),ChatId:g('tChat').value.trim()},
+  WhatsApp:{Ativo:g('wAtivo').checked,Modo:wh?'webhook':'callmebot',Telefone:(wh?g('wFone2'):g('wFone')).value.trim(),ApiKey:g('wKey').value.trim(),Url:g('wUrl').value.trim()}};
+}
+async function enviarAlr(url){
+ const corpo=lerAlr(),testar=url.endsWith('testar');
+ alrDig={eSenha:corpo.Email.Senha,tToken:corpo.Telegram.Token,wKey:corpo.WhatsApp.ApiKey,wUrl:corpo.WhatsApp.Url};alrSujo=false;
+ alrOcupado=true;alrMsg={ok:true,t:testar?'Enviando mensagem de teste...':'Salvando...'};alrTeste=null;
+ // mantém o que foi digitado enquanto espera
+ alr.Config=Object.assign({},alr.Config,{Ativo:corpo.Ativo,SilencioMinutos:corpo.SilencioMinutos,Tipos:corpo.Tipos,Email:Object.assign({},corpo.Email,{Senha:''}),Telegram:Object.assign({},corpo.Telegram,{Token:''}),WhatsApp:Object.assign({},corpo.WhatsApp,{ApiKey:'',Url:''})});
+ render();
+ const r=await postJson(url,corpo);
+ alrOcupado=false;
+ if(testar){
+  if(r.Ok){alrTeste=arr(r.Resultados);const falhas=alrTeste.filter(x=>!x.Ok).length;alrMsg={ok:!falhas,t:falhas?`${falhas} canal(is) falharam. Veja abaixo.`:'Mensagem de teste enviada. Confira se chegou.'}}
+  else alrMsg={ok:false,t:r.Mensagem||'Falha no teste.'};
+  render();
+ }else{
+  alrMsg={ok:!!r.Ok,t:r.Mensagem||(r.Ok?'Salvo.':'Falha ao salvar.')};
+  if(r.Ok){alrDig={};const m=alrMsg;await carregarAlr();alrMsg=m;render()}else render();
+ }
+}
+
+function exportarPdf(){
+ if(!E||!E.Relatorio)return;
+ const R=E.Relatorio,I=R.Inventario||{},S=I.Sistema||{};
+ const ach=arr(R.Achados).slice().sort((a,b)=>(ordem[a.Status]-ordem[b.Status])||a.Categoria.localeCompare(b.Categoria));
+ const up=infoUpdates(R),d=arr(I.SoftwaresDesatualizados),ev=arr(E.Eventos).slice(-30).reverse();
+ const t=(cab,l)=>l.length?`<table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${l.join('')}</tbody></table>`:'<p class="det">Nada a relatar.</p>';
+ let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div><div class="empresa">Mais Dados</div><h1>Relatório Mais Detect</h1></div></div><div class="det">Cliente <b>${esc(R.Cliente)}</b> · Máquina <b>${esc(R.Maquina)}</b> · ${esc(S.SO||'')} ${esc(S.Versao||'')} · Verificação de ${fmt(R.DataColeta)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div>
+ <div class="resumo"><div>Pontuação<b>${R.Pontuacao}</b></div><div>Críticos<b>${R.Resumo.Critico}</b></div><div>Alertas<b>${R.Resumo.Alerta}</b></div><div>Informativos<b>${R.Resumo.Info}</b></div><div>OK<b>${R.Resumo.OK}</b></div></div>
+ <h2>Achados</h2>`+t(['Status','Categoria','Achado','Recomendação'],ach.map(a=>`<tr><td>${tag(a.Status)}</td><td>${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`))+
+ `<h2>Atualizações do Windows</h2><p><b>${up.t}.</b> <span class="det">${up.d}</span></p>`+
+ (arr(I.AtualizacoesPendentes).length?t(['Atualização','Severidade','KB'],arr(I.AtualizacoesPendentes).map(u=>`<tr><td>${esc(u.Titulo)}</td><td>${esc(u.Severidade)}</td><td>${esc(u.KB)}</td></tr>`)):'')+
+ `<h2>Softwares desatualizados (${d.length})</h2>`+t(['Programa','Versão','Disponível'],d.map(s=>`<tr><td>${esc(s.Nome)}</td><td>${esc(s.Versao)}</td><td>${esc(s.Disponivel)}</td></tr>`))+
+ `<h2>Portas escutando na rede</h2>`+t(['Protocolo','Porta','Endereço','Processo'],arr(I.Portas).map(p=>`<tr><td>${esc(p.Protocolo)}</td><td>${esc(p.Porta)}</td><td>${esc(p.Endereco)}</td><td>${esc(p.Processo)}</td></tr>`))+
+ (()=>{const H=I.Hardware,dk=arr(I.Discos);let x=`<h2>Inventário</h2>`;if(H)x+=`<p>${esc(H.Fabricante)} ${esc(H.Modelo)} · série <b>${esc(H.NumeroSerie||'-')}</b> · ${esc(H.Tipo)} · ${esc(H.Processador)} · ${esc(H.MemoriaGB)} GB de memória · TPM: ${esc(H.TPM)}</p>`;return x+t(['Unidade','Livre','Tamanho'],dk.map(d=>`<tr><td>${esc(d.Unidade)}</td><td>${esc(d.LivreGB)} GB (${esc(d.PctLivre)}%)</td><td>${esc(d.TamanhoGB)} GB</td></tr>`))})()+
+ `<h2>Eventos recentes</h2>`+t(['Quando','Status','Tipo','Detalhe'],ev.map(e=>`<tr><td>${fmt(e.Data)}</td><td>${tag(e.Status)}</td><td>${esc(e.Tipo)}</td><td class="det">${esc(e.Mensagem)}</td></tr>`));
+ if(corr&&corr.Disponivel)h+=`<h2>Correções aplicadas</h2>`+t(['Quando','Ação','Por'],arr(corr.Acoes).map(a=>`<tr><td>${fmt(a.CriadoEm)}</td><td>${esc(a.Alvo)}</td><td>${esc(a.Usuario)}</td></tr>`));
+ h+=`<p class="det" style="margin-top:20px">Mais Detect v${esc(R.Agente)} · Mais Dados · Pontuação = 100 − 10 por crítico (até 50) − 2 por alerta (até 40)</p>`;
+ $('#impressao').innerHTML=h;
+ const tit=document.title,dt=new Date();
+ document.title=`MaisDetect_${R.Cliente}_${R.Maquina}_${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`.replace(/[^\w.-]+/g,'-');
+ window.print();
+ setTimeout(()=>{document.title=tit},1000);
+}
+
+function grafico(h){
+ const g=$('#grafico');if(h.length<2){g.innerHTML='<div class="sub">O gráfico aparece a partir da segunda verificação.</div>';return}
+ h=h.slice(-300);const W=1000,H=140,p=26;
+ const x=i=>p+(W-2*p)*i/(h.length-1),y=v=>10+(H-30)*(1-v/100);
+ const pts=h.map((d,i)=>`${x(i).toFixed(1)},${y(d.Pontuacao).toFixed(1)}`).join(' ');
+ const ult=h[h.length-1];
+ g.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" height="140" preserveAspectRatio="none" role="img" aria-label="Histórico da pontuação">
+  ${[0,50,80,100].map(v=>`<line x1="${p}" x2="${W-p}" y1="${y(v)}" y2="${y(v)}" stroke="var(--bd)" vector-effect="non-scaling-stroke"/>`).join('')}
+  <polyline points="${pts}" fill="none" stroke="${corScore(ult.Pontuacao)}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+ </svg><div class="sub" style="display:flex;justify-content:space-between"><span>${fmt(h[0].Data)}</span><span>agora: ${ult.Pontuacao}</span></div>`;
+}
+
+let erroJs='';
+async function carregar(){
+ let t='';
+ try{const r=await fetch('/api/estado',{cache:'no-store'});t=await r.text()}catch(e){erroJs='Sem resposta do Mais Detect: '+e.message;mostrarErro();return}
+ if(!t){erroJs='';mostrarErro();return}
+ try{E=JSON.parse(t);erroJs=''}catch(e){erroJs='Dados do painel inválidos: '+e.message+' (tamanho '+t.length+')';mostrarErro();return}
+ try{render()}catch(e){erroJs='Erro ao desenhar o painel: '+e.message;mostrarErro()}
+}
+function mostrarErro(){
+ if(E&&E.Relatorio&&!erroJs)return;
+ const run=st&&st.Status==='Verificando';
+ $('#subtitulo').innerHTML=erroJs?`<b style="color:var(--critico)">${esc(erroJs)}</b>`:(st&&st.Erro?`<b style="color:var(--critico)">${esc(st.Erro)}</b>`:(run?'Primeira verificação em andamento, os resultados aparecem em instantes...':'Aguardando a primeira verificação...'));
+}
+async function status(){
+ try{
+  st=await (await fetch('/api/status',{cache:'no-store'})).json();
+  const run=st.Status==='Verificando';
+  $('#dot').className='dot'+(run?' run':'');
+  let txt=run?((st.Completa?'Verificação completa':'Verificando')+(st.Etapa?': '+st.Etapa:'')+'...'):'Monitorando';
+  if(!run&&st.Proxima){const s=Math.max(0,Math.round((new Date(st.Proxima)-Date.now())/1000));txt+=` · próxima em ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}
+  $('#status').textContent=txt;$('#bRapida').disabled=$('#bCompleta').disabled=run;
+  if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
+  mostrarErro();
+  if(prot&&Date.now()-prot._t>30000&&((aba==='protecao'&&!protEditar&&!protConfirmar)||(aba==='bloqueio'&&!bloqSujo&&!bloqOcupado)))carregarProt();
+ }catch(e){$('#dot').className='dot off';$('#status').textContent='Mais Detect parado ou inacessível'}
+}
+async function pedir(completo){await fetch('/api/verificar'+(completo?'?completo=1':''),{method:'POST',headers:{'X-MaisDetect':'1'}});status()}
+$('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$('#bPdf').onclick=exportarPdf;
+carregar();status();setInterval(status,2000);
+</script></body></html>
+'@
+
+# ---------------------------------------------------------------- Servidor do painel
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add($Url)
+try { $listener.Start() }
+catch {
+    Write-Host "A porta $($cfg.Porta) já está em uso. O Mais Detect provavelmente já está rodando (por exemplo, instalado como serviço)." -ForegroundColor Yellow
+    Write-Host "Abrindo o painel: $Url"
+    if (-not $SemNavegador -and -not $Servico) { Start-Process $Url }
+    return
+}
+
+# ---------------------------------------------------------------- Correções (via Mais Detect Protect)
+$ProtectOk = $false
+$ProtectErro = ''
+$ProtectDir = Find-ProtectDir
+if ($ProtectDir) {
+    try {
+        Import-Module (Join-Path $ProtectDir 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
+        $ProtectOk = $true
+    } catch { $ProtectErro = "Não consegui carregar o módulo de correções: $($_.Exception.Message)" }
+} else {
+    $ProtectErro = 'Módulo de correções (pasta mais-detect-protect) não encontrado ao lado do Mais Detect.'
+}
+
+function Add-EventoExterno([string]$Status, [string]$Tipo, [string]$Mensagem) {
+    $ev = New-Object PSObject
+    $ev | Add-Member NoteProperty Data ((Get-Date).ToString('s'))
+    $ev | Add-Member NoteProperty Status $Status
+    $ev | Add-Member NoteProperty Tipo $Tipo
+    $ev | Add-Member NoteProperty Mensagem $Mensagem
+    $sync.EventosExternos.Enqueue($ev)
+    $sync.Log.Enqueue(('[{0}] [{1}] {2}: {3}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $Status, $Tipo, $Mensagem))
+}
+
+function Get-PoliticaProtect {
+    $pol = Import-MDPolicy
+    if ("$($pol.ClientId)" -eq 'padrao') {
+        # Sem política instalada: usa o nome do cliente do Mais Detect como identificador
+        $id = ConvertTo-IdCliente $cfg.Cliente
+        if ($id) { $pol.ClientId = $id; $pol.ClientName = "$($cfg.Cliente)" }
+    }
+    return $pol
+}
+
+function Read-Corpo($req) {
+    $sr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)
+    $t = $sr.ReadToEnd()
+    $sr.Close()
+    if (-not $t) { return $null }
+    return ($t | ConvertFrom-Json)
+}
+
+function Get-CorrecoesJson {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $lista = New-Object System.Collections.ArrayList
+    $acoes = New-Object System.Collections.ArrayList
+    $motivo = "$ProtectErro"
+    if ($ProtectOk) {
+        try {
+            foreach ($h in @(Get-MDHardeningStatus)) {
+                $i = New-Object System.Collections.Specialized.OrderedDictionary
+                $i.Add('Reforco', "$($h.Reforco)")
+                $i.Add('Titulo', "$($h.Titulo)")
+                $i.Add('Conforme', $h.Conforme)
+                $i.Add('Atual', "$($h.Atual)")
+                $i.Add('Descricao', "$($h.Descricao)")
+                [void]$lista.Add($i)
+            }
+            foreach ($a in @(Get-MDAction -Status Ativa)) {
+                $i = New-Object System.Collections.Specialized.OrderedDictionary
+                $i.Add('Id', "$($a.Id)")
+                $i.Add('Tipo', "$($a.Tipo)")
+                $i.Add('Alvo', "$($a.Alvo)")
+                $i.Add('Motivo', "$($a.Motivo)")
+                $i.Add('CriadoEm', "$($a.CriadoEm)")
+                $i.Add('Usuario', "$($a.Usuario)")
+                [void]$acoes.Add($i)
+            }
+        } catch { $motivo = "Erro ao verificar as correções: $($_.Exception.Message)" }
+    }
+    $o.Add('Disponivel', [bool]($ProtectOk -and -not $motivo))
+    $o.Add('Motivo', $motivo)
+    $o.Add('Reforcos', $lista.ToArray())
+    $o.Add('Acoes', $acoes.ToArray())
+    return (ConvertTo-Json -Depth 5 -Compress -InputObject $o)
+}
+
+function Invoke-CorrecoesPainel($req) {
+    $res = New-Object System.Collections.ArrayList
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $corpo = Read-Corpo $req
+        $validos = @(Get-MDHardeningStatus | ForEach-Object { "$($_.Reforco)" })
+        $pol = Get-PoliticaProtect
+        foreach ($k in @($corpo.Reforcos)) {
+            $k = "$k"
+            $i = New-Object System.Collections.Specialized.OrderedDictionary
+            $i.Add('Reforco', $k)
+            if ($validos -notcontains $k) {
+                $i.Add('Ok', $false); $i.Add('Mensagem', 'Correção desconhecida.')
+                [void]$res.Add($i)
+                continue
+            }
+            try {
+                Set-MDHardening -Reforco $k -Policy $pol -Confirm:$false -ErrorAction Stop | Out-Null
+                $i.Add('Ok', $true); $i.Add('Mensagem', 'Aplicada.')
+                Add-EventoExterno 'OK' 'Correção aplicada' "$k aplicada pelo painel."
+            } catch {
+                $i.Add('Ok', $false); $i.Add('Mensagem', "$($_.Exception.Message)")
+                Add-EventoExterno 'Erro' 'Falha ao corrigir' "${k}: $($_.Exception.Message)"
+            }
+            [void]$res.Add($i)
+        }
+    } catch {
+        $i = New-Object System.Collections.Specialized.OrderedDictionary
+        $i.Add('Reforco', ''); $i.Add('Ok', $false); $i.Add('Mensagem', "$($_.Exception.Message)")
+        [void]$res.Add($i)
+    }
+    $sync.VerificarAgora = $true
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Resultados', $res.ToArray())
+    return (ConvertTo-Json -Depth 4 -Compress -InputObject $o)
+}
+
+function Invoke-FecharPortasPainel($req) {
+    $res = New-Object System.Collections.ArrayList
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $corpo = Read-Corpo $req
+        $pol = Get-PoliticaProtect
+        foreach ($x in @($corpo.Portas)) {
+            $porta = 0
+            $proto = "$($x.Protocolo)".ToUpper()
+            $i = New-Object System.Collections.Specialized.OrderedDictionary
+            $i.Add('Porta', "$proto/$($x.Porta)")
+            if (-not [int]::TryParse("$($x.Porta)", [ref]$porta) -or $porta -lt 1 -or $porta -gt 65535 -or ($proto -ne 'TCP' -and $proto -ne 'UDP')) {
+                $i.Add('Ok', $false); $i.Add('Mensagem', 'Porta inválida.')
+                [void]$res.Add($i)
+                continue
+            }
+            $avisos = $null
+            try {
+                Block-MDPort -Porta $porta -Protocolo $proto -Policy $pol -Motivo 'Fechada pelo painel do Mais Detect' -Confirm:$false -ErrorAction Stop -WarningVariable avisos -WarningAction SilentlyContinue | Out-Null
+                if ($avisos) { $i.Add('Ok', $true); $i.Add('Mensagem', 'Já estava fechada.') }
+                else {
+                    $i.Add('Ok', $true); $i.Add('Mensagem', 'Fechada.')
+                    Add-EventoExterno 'OK' 'Porta fechada' "$proto $porta bloqueada no firewall pelo painel."
+                }
+            } catch {
+                $i.Add('Ok', $false); $i.Add('Mensagem', "$($_.Exception.Message)")
+                Add-EventoExterno 'Erro' 'Falha ao fechar porta' "$proto ${porta}: $($_.Exception.Message)"
+            }
+            [void]$res.Add($i)
+        }
+    } catch {
+        $i = New-Object System.Collections.Specialized.OrderedDictionary
+        $i.Add('Porta', ''); $i.Add('Ok', $false); $i.Add('Mensagem', "$($_.Exception.Message)")
+        [void]$res.Add($i)
+    }
+    $sync.VerificarAgora = $true
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Resultados', $res.ToArray())
+    return (ConvertTo-Json -Depth 4 -Compress -InputObject $o)
+}
+
+# ---------------- Proteção automática (módulo Protect): consultar, instalar, remover
+function Get-RedeLocalSugerida {
+    $redes = New-Object System.Collections.ArrayList
+    try {
+        foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop)) {
+            $ip = "$($a.IPAddress)"
+            if ($ip -like '127.*' -or $ip -like '169.254.*') { continue }
+            $pref = [int]$a.PrefixLength
+            if ($pref -lt 8 -or $pref -gt 32) { continue }
+            $b = ([Net.IPAddress]::Parse($ip)).GetAddressBytes()
+            [Array]::Reverse($b)
+            $n = [BitConverter]::ToUInt32($b, 0)
+            $mask = [uint32]0
+            if ($pref -gt 0) { $mask = [uint32]([math]::Pow(2, 32) - [math]::Pow(2, 32 - $pref)) }
+            $rede = [BitConverter]::GetBytes([uint32]($n -band $mask))
+            [Array]::Reverse($rede)
+            $cidr = "$(([Net.IPAddress]$rede).ToString())/$pref"
+            if (-not $redes.Contains($cidr)) { [void]$redes.Add($cidr) }
+        }
+    } catch {}
+    return $redes.ToArray()
+}
+
+function Get-ProtecaoJson {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $pol = $null
+    $motivo = "$ProtectErro"
+    $suportado = $false
+    if ($ProtectOk) { $suportado = [bool](Get-Command Get-MDProtectionStatus -ErrorAction SilentlyContinue) }
+    $o.Add('Disponivel', [bool]$ProtectOk)
+    $o.Add('Suportado', $suportado)
+    if ($ProtectOk -and -not $suportado) { $motivo = 'O módulo Protect desta pasta ainda não tem a consulta da proteção (Get-MDProtectionStatus). Atualize a pasta mais-detect-protect.' }
+    $status = $null
+    if ($suportado) {
+        try { $status = Get-MDProtectionStatus -ErrorAction Stop }
+        catch { $motivo = "Erro ao consultar a proteção: $($_.Exception.Message)" }
+    }
+    $o.Add('Motivo', $motivo)
+    $o.Add('Status', $status)
+    try { $pol = Get-PoliticaProtect } catch {}
+    $sug = New-Object System.Collections.Specialized.OrderedDictionary
+    $sug.Add('ClientId', "$(if ($pol) { $pol.ClientId })")
+    $sug.Add('ClientName', "$($cfg.Cliente)")
+    $redesSug = @()
+    if ($ProtectOk -and (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue)) { try { $redesSug = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }
+    if ($redesSug.Count -eq 0) { $redesSug = @(Get-RedeLocalSugerida) }
+    $sug.Add('Allowlist', $redesSug)
+    $o.Add('Sugestao', $sug)
+    $o.Add('Automatica', ($cfg.ProtecaoAutomatica -eq $true))
+    $o.Add('AutoUltimo', "$script:ProtAutoUltimo")
+    $o.Add('PausaSuportada', [bool]($ProtectOk -and (Get-Command Stop-MDBlocking -ErrorAction SilentlyContinue) -and (Get-Command Start-MDBlocking -ErrorAction SilentlyContinue)))
+    $o.Add('ConfigSuportada', [bool]($ProtectOk -and (Get-Command Set-MDBlockingConfig -ErrorAction SilentlyContinue)))
+    # Assinatura digital dos scripts (consulta a cada 10 min, é mais lenta)
+    if ($ProtectOk -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) {
+        if (-not $script:AssinCache -or ((Get-Date) - $script:AssinCache.Quando).TotalMinutes -ge 10) {
+            $lista = @()
+            try { $lista = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {}
+            $agoraAssin = Get-Date
+            $script:AssinCache = @{ Quando = $agoraAssin; Lista = $lista }
+        }
+        $o.Add('Assinaturas', @($script:AssinCache.Lista))
+    }
+    return (ConvertTo-Json -Depth 6 -Compress -InputObject $o)
+}
+
+function Invoke-InstalarProtecaoPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem a instalação pelo painel (Install-MDProtection).' }
+        $corpo = Read-Corpo $req
+        $id = "$($corpo.ClientId)".Trim()
+        if ($id -notmatch '^[A-Za-z0-9_.-]{1,40}$') { throw 'Identificador do cliente inválido: use só letras sem acento, números, ponto, hífen ou sublinhado (até 40).' }
+        $nome = "$($corpo.ClientName)".Trim()
+        if (-not $nome) { $nome = $id }
+        $redes = @()
+        foreach ($r in @($corpo.Allowlist)) { $t = "$r".Trim(); if ($t) { $redes += $t } }
+        $intervalo = 5
+        [void][int]::TryParse("$($corpo.IntervaloMinutos)", [ref]$intervalo)
+        if ($intervalo -lt 1 -or $intervalo -gt 60) { $intervalo = 5 }
+        $params = @{ ClientId = $id; ClientName = $nome; Allowlist = $redes; IntervaloMinutos = $intervalo; Confirm = $false; ErrorAction = 'Stop' }
+        $cmdInst = Get-Command Install-MDProtection
+        $extras = @()
+        if ($corpo.SemRansomware -eq $true -and $cmdInst.Parameters.ContainsKey('SemRansomware')) { $params['SemRansomware'] = $true; $extras += 'sem vigia de ransomware' }
+        if ($corpo.SemListas -eq $true -and $cmdInst.Parameters.ContainsKey('SemListas')) { $params['SemListas'] = $true; $extras += 'sem listas de ameaças' }
+        Install-MDProtection @params | Out-Null
+        $txtExtras = ''
+        if ($extras.Count -gt 0) { $txtExtras = ' (' + ($extras -join ', ') + ')' }
+        Add-EventoExterno 'OK' 'Proteção instalada' "Proteção automática instalada para '$nome' ($id), a cada $intervalo min$txtExtras. Rede liberada: $($redes -join ', ')."
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Proteção instalada.')
+    } catch {
+        $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
+    }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-AtualizarListasPainel {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if (-not (Get-Command Update-MDThreatList -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta não tem as listas de ameaças. Atualize a pasta mais-detect-protect.' }
+        Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null
+        Add-EventoExterno 'Info' 'Listas de ameaças atualizadas' 'Listas públicas de atacantes baixadas de novo pelo painel.'
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Listas atualizadas.')
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-RemoverProtecaoPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if (-not (Get-Command Uninstall-MDProtection -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem a remoção pelo painel (Uninstall-MDProtection).' }
+        $corpo = Read-Corpo $req
+        if ([bool]$corpo.RemoverBloqueios) { Uninstall-MDProtection -RemoverBloqueios -Confirm:$false -ErrorAction Stop | Out-Null }
+        else { Uninstall-MDProtection -Confirm:$false -ErrorAction Stop | Out-Null }
+        $extra = ''
+        if ([bool]$corpo.RemoverBloqueios) { $extra = ' Os IPs bloqueados foram liberados.' }
+        if ($cfg.ProtecaoAutomatica -eq $true) {
+            $cfg.ProtecaoAutomatica = $false
+            Save-ConfigMaisDetect
+            $extra += ' A opção "manter a proteção sempre ativa" foi desligada.'
+        }
+        Add-EventoExterno 'Info' 'Proteção removida' "Proteção automática removida pelo painel.$extra"
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Proteção removida.')
+    } catch {
+        $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
+    }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-DesfazerPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $corpo = Read-Corpo $req
+        $id = "$($corpo.Id)"
+        if ($id -notmatch '^[0-9a-f]{12}$') { throw 'Identificador de ação inválido.' }
+        $acao = @(Get-MDAction -Id $id -Status Ativa)
+        if ($acao.Count -eq 0) { throw 'Ação não encontrada ou já desfeita.' }
+        Undo-MDAction -Id $id -Confirm:$false -ErrorAction Stop
+        Add-EventoExterno 'Info' 'Correção desfeita' "$($acao[0].Alvo) voltou ao estado anterior (ação $id)."
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Desfeita.')
+    } catch {
+        $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
+    }
+    $sync.VerificarAgora = $true
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+# ---------------------------------------------------------------- Alertas: configurar e testar pelo painel
+function Save-ConfigAlertas($c) {
+    foreach ($campo in $script:CamposSecretos) { Set-CampoAlerta $c $campo (Protect-MDSegredo "$(Get-CampoAlerta $c $campo)") }
+    $json = ConvertTo-Json -InputObject $c -Depth 4
+    [IO.File]::WriteAllText($ArqAlertas, $json, (New-Object Text.UTF8Encoding($false)))
+    # Só administradores e SYSTEM leem o arquivo (os segredos cifrados só valem nesta máquina)
+    try { & icacls.exe $ArqAlertas /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' 2>&1 | Out-Null } catch {}
+}
+
+function Get-AlertasJson {
+    $c = Read-ConfigAlertas $ArqAlertas
+    $salvos = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($campo in $script:CamposSecretos) {
+        $tem = [bool]("$(Get-CampoAlerta $c $campo)")
+        $salvos.Add($campo, $tem)
+        Set-CampoAlerta $c $campo ''
+    }
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Config', $c)
+    $o.Add('Salvos', $salvos)
+    $o.Add('Ultimo', "$($sync.AlertaUltimo)")
+    $o.Add('Cliente', "$($cfg.Cliente)")
+    $o.Add('Maquina', "$env:COMPUTERNAME")
+    return (ConvertTo-Json -Compress -Depth 5 -InputObject $o)
+}
+
+# Monta a configuração a partir do formulário. Segredo em branco = mantém o que já estava salvo.
+function Get-ConfigAlertasDoCorpo($corpo) {
+    if ($null -eq $corpo) { throw 'Pedido vazio.' }
+    $atual = Read-ConfigAlertas $ArqAlertas
+    $novo = Merge-ConfigAlertas (Read-ConfigAlertas '') $corpo
+    foreach ($campo in $script:CamposSecretos) {
+        if (-not "$(Get-CampoAlerta $novo $campo)") { Set-CampoAlerta $novo $campo (Get-CampoAlerta $atual $campo) }
+    }
+    foreach ($campo in @($corpo.Limpar)) { if ($script:CamposSecretos -contains "$campo") { Set-CampoAlerta $novo "$campo" '' } }
+
+    $novo.Ativo = ($novo.Ativo -eq $true)
+    $sil = 60
+    try { $sil = [int]$novo.SilencioMinutos } catch {}
+    if ($sil -lt 0 -or $sil -gt 1440) { throw 'O intervalo para repetir o mesmo alerta deve ficar entre 0 e 1440 minutos.' }
+    $novo.SilencioMinutos = $sil
+    foreach ($t in @($novo.Tipos.PSObject.Properties)) { $novo.Tipos.($t.Name) = ($t.Value -eq $true) }
+    foreach ($canal in @('Email', 'Telegram', 'WhatsApp')) { $novo.$canal.Ativo = ($novo.$canal.Ativo -eq $true) }
+    $novo.Email.Ssl = ($novo.Email.Ssl -eq $true)
+    $porta = 587
+    try { $porta = [int]$novo.Email.Porta } catch {}
+    if ($porta -lt 1 -or $porta -gt 65535) { throw 'Porta SMTP inválida.' }
+    $novo.Email.Porta = $porta
+    foreach ($k in @('Servidor', 'Usuario', 'De', 'Para')) { $novo.Email.$k = "$($novo.Email.$k)".Trim() }
+    $novo.Telegram.ChatId = "$($novo.Telegram.ChatId)".Trim()
+    $novo.WhatsApp.Telefone = "$($novo.WhatsApp.Telefone)".Trim()
+    if ("$($novo.WhatsApp.Modo)" -ne 'webhook') { $novo.WhatsApp.Modo = 'callmebot' }
+
+    if ($novo.Email.Ativo) {
+        if (-not $novo.Email.Servidor) { throw 'E-mail: informe o servidor SMTP.' }
+        foreach ($d in ("$($novo.Email.Para)" -split '[;,\s]+')) { if ($d -and $d -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "E-mail: destinatário inválido '$d'." } }
+        if (-not $novo.Email.Para) { throw 'E-mail: informe pelo menos um destinatário.' }
+    }
+    if ($novo.Telegram.Ativo -and $novo.Telegram.ChatId -notmatch '^(-?\d+|@\w{4,})$') { throw 'Telegram: o chat ID deve ser um número (ex.: 123456789 ou -100123...) ou @canal.' }
+    if ($novo.WhatsApp.Ativo -and $novo.WhatsApp.Modo -eq 'callmebot' -and ($novo.WhatsApp.Telefone -replace '[^\d]', '').Length -lt 10) { throw 'WhatsApp: informe o telefone com DDI e DDD (ex.: +5511999998888).' }
+    return $novo
+}
+
+function Invoke-SalvarAlertasPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $novo = Get-ConfigAlertasDoCorpo (Read-Corpo $req)
+        Save-ConfigAlertas $novo
+        $canais = @()
+        foreach ($canal in @('Email', 'Telegram', 'WhatsApp')) { if ($novo.$canal.Ativo) { $canais += $canal } }
+        $estado = 'desligados'
+        if ($novo.Ativo) { $estado = 'ligados (' + ($canais -join ', ') + ')' }
+        Add-EventoExterno 'Info' 'Alertas configurados' "Alertas na hora $estado pelo painel."
+        $o.Add('Ok', $true); $o.Add('Mensagem', "Configuração salva. Alertas $estado.")
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-TestarAlertasPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $c = Get-ConfigAlertasDoCorpo (Read-Corpo $req)
+        $algum = $c.Email.Ativo -or $c.Telegram.Ativo -or $c.WhatsApp.Ativo
+        if (-not $algum) { throw 'Ative pelo menos um canal para testar.' }
+        $assunto = "Mais Detect: teste de alerta ($($cfg.Cliente) em $env:COMPUTERNAME)"
+        $texto = "Se você recebeu esta mensagem, os alertas do Mais Detect estão funcionando.`n`nCliente: $($cfg.Cliente) | Máquina: $env:COMPUTERNAME | $((Get-Date).ToString('dd/MM/yyyy HH:mm'))"
+        $res = @(Send-Alerta $c $assunto $texto)
+        $o.Add('Ok', $true); $o.Add('Resultados', $res)
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)"); $o.Add('Resultados', @()) }
+    return (ConvertTo-Json -Compress -Depth 4 -InputObject $o)
+}
+
+# ---------------------------------------------------------------- Bloqueio: proteção sempre ativa e configuração
+function ConvertTo-IdCliente([string]$nome) {
+    $t = "$nome".Normalize([Text.NormalizationForm]::FormD)
+    $sb = New-Object Text.StringBuilder
+    foreach ($ch in $t.ToCharArray()) {
+        if ([Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch) -ne [Globalization.UnicodeCategory]::NonSpacingMark) { [void]$sb.Append($ch) }
+    }
+    $id = ($sb.ToString() -replace '[^A-Za-z0-9_.-]+', '-').Trim('-')
+    if ($id.Length -gt 40) { $id = $id.Substring(0, 40) }
+    if (-not $id) { $id = 'cliente' }
+    return $id
+}
+
+function Save-ConfigMaisDetect {
+    try { $cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8 } catch {}
+}
+
+# Instala a proteção automática se ela estiver ligada no painel e ainda não estiver instalada (ou se as tarefas sumiram)
+$script:ProtAutoUltimo = ''
+function Invoke-GarantirProtecao {
+    # Relê a opção do disco: a desinstalação de emergência do Protect desliga ProtecaoAutomatica no config.json
+    try {
+        $cfgDisco = Get-Content $ArqConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($cfgDisco.PSObject.Properties.Name -contains 'ProtecaoAutomatica') { $cfg.ProtecaoAutomatica = ($cfgDisco.ProtecaoAutomatica -eq $true) }
+    } catch {}
+    if ($cfg.ProtecaoAutomatica -ne $true) { return }
+    if (-not $ProtectOk) { $script:ProtAutoUltimo = "Módulo de proteção indisponível: $ProtectErro"; return }
+    if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { $script:ProtAutoUltimo = 'O módulo Protect desta pasta não tem a instalação automática. Atualize a pasta mais-detect-protect.'; return }
+    try {
+        $st = Get-MDProtectionStatus -ErrorAction Stop
+        if ($st.Instalada -eq $true) { $script:ProtAutoUltimo = ('{0}: proteção conferida, ativa.' -f (Get-Date -Format 'dd/MM HH:mm')); return }
+        $pol = $null
+        try { $pol = Import-MDPolicy } catch {}
+        $id = ''
+        $nome = "$($cfg.Cliente)"
+        $redes = @()
+        # Reaproveita a configuração anterior, se houver (ex.: tarefas apagadas por engano)
+        if ($pol -and "$($pol.ClientId)" -and "$($pol.ClientId)" -ne 'padrao') {
+            $id = "$($pol.ClientId)"
+            if ("$($pol.ClientName)") { $nome = "$($pol.ClientName)" }
+            foreach ($r in @($pol.Allowlist)) { $t = "$r".Trim(); if ($t -and $t -ne '127.0.0.1/32' -and $t -ne '::1/128') { $redes += $t } }
+        }
+        if (-not $id) { $id = ConvertTo-IdCliente $cfg.Cliente }
+        if ($redes.Count -eq 0) {
+            if (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue) { try { $redes = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }
+            if ($redes.Count -eq 0) { $redes = @(Get-RedeLocalSugerida) }
+        }
+        if ($redes.Count -eq 0) { $redes = @('127.0.0.1/32') }
+        Install-MDProtection -ClientId $id -ClientName $nome -Allowlist $redes -IntervaloMinutos 5 -Confirm:$false -ErrorAction Stop | Out-Null
+        $script:ProtAutoUltimo = ('{0}: proteção instalada automaticamente ao iniciar (cliente {1}, rede liberada {2}).' -f (Get-Date -Format 'dd/MM HH:mm'), $id, ($redes -join ', '))
+        Add-EventoExterno 'OK' 'Proteção ativada' "Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente '$id', rede liberada: $($redes -join ', '))."
+    } catch {
+        $script:ProtAutoUltimo = ('{0}: falha ao ativar a proteção: {1}' -f (Get-Date -Format 'dd/MM HH:mm'), $_.Exception.Message)
+        Add-EventoExterno 'Erro' 'Falha ao ativar a proteção' "$($_.Exception.Message)"
+    }
+}
+
+function Invoke-AutomaticaPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $corpo = Read-Corpo $req
+        $ativa = ($corpo.Ativa -eq $true)
+        $cfg.ProtecaoAutomatica = $ativa
+        Save-ConfigMaisDetect
+        if ($ativa) {
+            Add-EventoExterno 'Info' 'Proteção sempre ativa' 'Ligada pelo painel: o Mais Detect instala e confere a proteção sozinho.'
+            Invoke-GarantirProtecao
+        } else {
+            Add-EventoExterno 'Info' 'Proteção sempre ativa' 'Desligada pelo painel. A proteção instalada continua como está.'
+        }
+        $o.Add('Ok', $true); $o.Add('Mensagem', "$script:ProtAutoUltimo")
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-PausarBloqueioPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if (-not (Get-Command Stop-MDBlocking -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem iniciar e parar bloqueios. Atualize a pasta mais-detect-protect.' }
+        $corpo = Read-Corpo $req
+        if ($corpo.Pausar -eq $true) {
+            Stop-MDBlocking -Confirm:$false -ErrorAction Stop | Out-Null
+            Add-EventoExterno 'Alerta' 'Bloqueios parados' 'Os bloqueios de força bruta e de listas foram parados pelo painel.'
+            $o.Add('Ok', $true); $o.Add('Mensagem', 'Bloqueios parados.')
+        } else {
+            Start-MDBlocking -Confirm:$false -ErrorAction Stop | Out-Null
+            Add-EventoExterno 'OK' 'Bloqueios iniciados' 'Os bloqueios de força bruta e de listas foram iniciados pelo painel.'
+            $o.Add('Ok', $true); $o.Add('Mensagem', 'Bloqueios iniciados.')
+        }
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-SalvarBloqueioPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $cmd = Get-Command Set-MDBlockingConfig -ErrorAction SilentlyContinue
+        if (-not $cmd) { throw 'O módulo Protect desta pasta ainda não permite configurar o bloqueio pelo painel (Set-MDBlockingConfig). Atualize a pasta mais-detect-protect.' }
+        $corpo = Read-Corpo $req
+        if ($null -eq $corpo) { throw 'Pedido vazio.' }
+        $params = @{}
+        foreach ($k in @('ListasAtivas', 'SpamhausAtivo')) {
+            if ($null -ne $corpo.$k -and $cmd.Parameters.ContainsKey($k)) { $params[$k] = ($corpo.$k -eq $true) }
+        }
+        foreach ($k in @('IntervaloPersonalizadasHoras', 'LimiteFalhas', 'JanelaMinutos', 'DuracaoBloqueioHoras')) {
+            if ($null -ne $corpo.$k -and "$($corpo.$k)" -ne '' -and $cmd.Parameters.ContainsKey($k)) {
+                $n = 0
+                if (-not [int]::TryParse("$($corpo.$k)", [ref]$n)) { throw "Valor inválido em ${k}: '$($corpo.$k)'." }
+                $params[$k] = $n
+            }
+        }
+        if ($null -ne $corpo.FontesPersonalizadas -and $cmd.Parameters.ContainsKey('FontesPersonalizadas')) {
+            $fontes = @()
+            foreach ($f in @($corpo.FontesPersonalizadas)) {
+                if ($null -eq $f) { continue }
+                $nm = "$($f.Nome)".Trim()
+                $url = "$($f.Url)".Trim()
+                if (-not $nm -and -not $url) { continue }
+                if ($nm -notmatch '^[A-Za-z0-9_.-]{1,40}$') { throw "Nome de lista inválido: '$nm'. Use só letras sem acento, números, ponto, hífen ou sublinhado." }
+                if ($url -notmatch '^https://\S+$') { throw "A lista '$nm' precisa de um endereço https://." }
+                $fo = New-Object PSObject
+                $fo | Add-Member NoteProperty Nome $nm
+                $fo | Add-Member NoteProperty Url $url
+                $fontes += $fo
+            }
+            $params['FontesPersonalizadas'] = [object[]]$fontes
+        }
+        $params['Confirm'] = $false
+        $params['ErrorAction'] = 'Stop'
+        Set-MDBlockingConfig @params | Out-Null
+        $nomes = @()
+        foreach ($f in @($params['FontesPersonalizadas'])) { if ($f) { $nomes += $f.Nome } }
+        $txt = 'Configuração de bloqueio alterada pelo painel.'
+        if ($nomes.Count -gt 0) { $txt += ' Listas próprias: ' + ($nomes -join ', ') + '.' }
+        Add-EventoExterno 'Info' 'Bloqueio configurado' $txt
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Configuração salva e aplicada.')
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Start-Motor {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Motor.ToString()).AddArgument($sync).AddArgument($opts)
+    return @{ PS = $ps; Handle = $ps.BeginInvoke() }
+}
+$motorAtual = Start-Motor
+
+if (-not $Servico) {
+    Clear-Host
+    Write-Host "Mais Detect v$VersaoAgente - monitorando '$($cfg.Cliente)' em $env:COMPUTERNAME" -ForegroundColor Cyan
+    Write-Host "Painel: $Url" -ForegroundColor Cyan
+    Write-Host "Deixe esta janela aberta. Para parar, feche a janela ou tecle Ctrl+C." -ForegroundColor DarkGray
+    Write-Host "Para rodar sempre em segundo plano, use Instalar-MaisDetect.cmd." -ForegroundColor DarkGray
+    Write-Host ''
+    if (-not $SemNavegador) { Start-Process $Url }
+}
+
+function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($corpo)
+    $ctx.Response.StatusCode = $codigo
+    $ctx.Response.ContentType = $tipo
+    $ctx.Response.Headers.Add('Cache-Control', 'no-store')
+    $ctx.Response.ContentLength64 = $bytes.Length
+    $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+    $ctx.Response.Close()
+}
+
+$proxGarantia = (Get-Date).AddSeconds(5)
+try {
+    while ($listener.IsListening) {
+        $tarefa = $listener.GetContextAsync()
+        while (-not $tarefa.AsyncWaitHandle.WaitOne(300)) {
+            Show-Log
+            # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos
+            if ((Get-Date) -ge $proxGarantia) {
+                $proxGarantia = (Get-Date).AddMinutes(30)
+                try { Invoke-GarantirProtecao } catch {}
+            }
+            if ($motorAtual.Handle.IsCompleted) {
+                foreach ($err in $motorAtual.PS.Streams.Error) { $sync.Log.Enqueue("[Erro] Motor: $err") }
+                $sync.Log.Enqueue('[Erro] O motor parou; reiniciando em 30 segundos.')
+                Show-Log
+                $motorAtual.PS.Dispose()
+                Start-Sleep -Seconds 30
+                $sync.Parar = $false
+                $motorAtual = Start-Motor
+            }
+        }
+        $ctx = $tarefa.GetAwaiter().GetResult()
+        try {
+            $req = $ctx.Request
+            $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
+            if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
+            switch ($req.Url.AbsolutePath) {
+                '/' { Send-Resposta $ctx 200 'text/html; charset=utf-8' $PainelHtml }
+                '/api/estado' {
+                    $corpo = $sync.JsonEstado
+                    if (-not $corpo -and (Test-Path $sync.ArqEstado)) {
+                        # Antes do motor publicar, usa o último estado gravado em disco
+                        $corpo = '{"Relatorio":' + [IO.File]::ReadAllText($sync.ArqEstado) + '}'
+                    }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' $corpo
+                }
+                '/api/status' {
+                    $tam = 0
+                    if ($sync.JsonEstado) { $tam = $sync.JsonEstado.Length }
+                    $obj = New-Object System.Collections.Specialized.OrderedDictionary
+                    $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
+                    $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
+                    $s = ConvertTo-Json -Compress -InputObject $obj
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' $s
+                }
+                '/api/verificar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    if ($req.QueryString['completo'] -eq '1') { $sync.ForcarCompleto = $true } else { $sync.VerificarAgora = $true }
+                    $sync.Log.Enqueue(('[{0}] Verificação pedida pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
+                    Send-Resposta $ctx 202 'application/json' '{"ok":true}'
+                }
+                '/api/correcoes' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-CorrecoesJson) }
+                '/api/corrigir' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-CorrecoesPainel $req)
+                }
+                '/api/fecharportas' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-FecharPortasPainel $req)
+                }
+                '/api/protecao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ProtecaoJson) }
+                '/api/protecao/instalar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-InstalarProtecaoPainel $req)
+                }
+                '/api/protecao/listas' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-AtualizarListasPainel)
+                }
+                '/api/bloqueio/automatica' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-AutomaticaPainel $req)
+                }
+                '/api/bloqueio/pausar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-PausarBloqueioPainel $req)
+                }
+                '/api/bloqueio/salvar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SalvarBloqueioPainel $req)
+                }
+                '/api/protecao/remover' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-RemoverProtecaoPainel $req)
+                }
+                '/api/alertas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-AlertasJson) }
+                '/api/alertas/salvar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SalvarAlertasPainel $req)
+                }
+                '/api/alertas/testar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-TestarAlertasPainel $req)
+                }
+                '/api/desfazer' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-DesfazerPainel $req)
+                }
+                default { Send-Resposta $ctx 404 'text/plain' 'Não encontrado' }
+            }
+        } catch {
+            try { $ctx.Response.Abort() } catch {}
+        }
+    }
+} finally {
+    $sync.Parar = $true
+    try { $listener.Stop(); $listener.Close() } catch {}
+    try { [void]$motorAtual.PS.BeginStop($null, $null) } catch {}
+    if (-not $Servico) { Write-Host 'Mais Detect parado.' -ForegroundColor Yellow }
+}

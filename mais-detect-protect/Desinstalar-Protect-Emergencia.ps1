@@ -1,0 +1,71 @@
+﻿<#
+.SYNOPSIS
+    Mais Detect Protect - desinstalação de emergência.
+    Use se o painel não abrir ou se algum bloqueio estiver atrapalhando: remove as tarefas automáticas
+    e desbloqueia todos os IPs bloqueados pelo Protect. Não mexe nas correções aplicadas pelo painel.
+#>
+$ErrorActionPreference = 'Stop'
+
+# $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
+$Script = $PSCommandPath
+if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
+$Pasta = Split-Path -Parent $Script
+
+# Elevação pelo próprio PowerShell (elevar dentro do .cmd fechava a janela)
+$id = [Security.Principal.WindowsIdentity]::GetCurrent()
+$ehAdmin = ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $ehAdmin) {
+    Write-Host 'Pedindo permissão de administrador...' -ForegroundColor Yellow
+    try {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$Script`"" -ErrorAction Stop
+    } catch {
+        Write-Host 'Sem permissão de administrador não é possível desinstalar.' -ForegroundColor Red
+        Read-Host 'Tecle Enter para sair' | Out-Null
+    }
+    return
+}
+
+$Host.UI.RawUI.WindowTitle = 'Mais Detect Protect - Desinstalação de emergência'
+Write-Host ''
+Write-Host '=== Mais Detect Protect - Desinstalação de emergência ===' -ForegroundColor Cyan
+Write-Host ''
+
+try {
+    $modulo = Join-Path $Pasta 'MaisDetect.Protect.psd1'
+    if (-not (Test-Path -LiteralPath $modulo)) {
+        $modulo = Join-Path $env:ProgramData 'MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'
+    }
+    Import-Module $modulo -Force -DisableNameChecking
+
+    $status = Get-MDProtectionStatus
+    $nBloq = @($status.Bloqueios).Count
+    $nTar = @($status.Tarefas).Count
+    Write-Host "  Cliente ............. $($status.ClientName) ($($status.ClientId))"
+    Write-Host "  Tarefas automáticas . $nTar"
+    Write-Host "  IPs bloqueados ...... $nBloq"
+    foreach ($b in @($status.Bloqueios)) { Write-Host ("      {0,-40} {1}" -f $b.Ip, $b.Motivo) -ForegroundColor DarkGray }
+    Write-Host ''
+    Write-Host 'Isto vai remover as tarefas e desbloquear TODOS esses IPs.'
+    Write-Host 'As correções aplicadas pelo painel e as portas fechadas continuam como estão.'
+    $r = (Read-Host 'Confirmar? [s/N]').Trim().ToLower()
+    if ($r -notin 's', 'sim') { Write-Host 'Nada foi alterado.' -ForegroundColor Yellow; return }
+
+    $res = Uninstall-MDProtection -RemoverBloqueios -Confirm:$false
+    # Desliga "Manter a proteção sempre ativa" do Mais Detect, senão ele reinstala a proteção em até 30 min
+    $arqCfg = Join-Path $env:ProgramData 'MaisDetect\config.json'
+    if (Test-Path -LiteralPath $arqCfg) {
+        try {
+            $cfgMD = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json
+            $cfgMD | Add-Member NoteProperty ProtecaoAutomatica $false -Force
+            $cfgMD | ConvertTo-Json | Set-Content -LiteralPath $arqCfg -Encoding UTF8
+            Write-Host 'Opção "Manter a proteção sempre ativa" desligada no Mais Detect (religue na aba Bloqueio).' -ForegroundColor Yellow
+        } catch { Write-Host "Aviso: não consegui desligar a proteção sempre ativa em ${arqCfg}: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+    Write-Host ''
+    Write-Host "Pronto: $($res.AcoesDesfeitas) ações desfeitas." -ForegroundColor Green
+    foreach ($e in @($res.Erros)) { Write-Host "  Erro: $e" -ForegroundColor Red }
+} catch {
+    Write-Host ''
+    Write-Host "ERRO: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Em: $($_.InvocationInfo.PositionMessage)" -ForegroundColor DarkGray
+}
