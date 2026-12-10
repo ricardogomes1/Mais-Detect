@@ -59,6 +59,7 @@ Para testar tudo num PC só, sem túnel: rode `Iniciar-Central.cmd`, crie um cli
 - **Visão geral:** totais do parque e uma linha por cliente, ordenada pelos que mais precisam de atenção: críticos, máquinas sem coletar, pontuação.
 - **Cliente:** gráfico de 30 dias, máquinas (clique para ver os problemas e como resolver), IPs bloqueados agora, relatório mensal, troca de token e desativação do cliente.
 - **Sem coletar:** máquina cuja última verificação tem mais de 60 minutos (ajuste `MinutosSemColeta` no `config.json`). Isso pega tanto máquina desligada quanto o Mais Detect parado.
+- **Monitor em segundo plano e alertas da proteção (agente 0.2):** na coluna Proteção aparece "monitor 24h" (ou "monitor parado" em vermelho), e o cliente e a máquina mostram os alertas da proteção das últimas 24 h (força bruta, ransomware). Alerta novo da proteção é enviado na hora, sem esperar a próxima coleta. Atualize o agente nas máquinas copiando o `agente\Enviar-Central.ps1` novo e rodando `Configurar-Envio.cmd` de novo.
 - **Remover máquina do painel:** para máquina formatada ou aposentada. O histórico mensal continua.
 
 ## Relatório mensal em PDF

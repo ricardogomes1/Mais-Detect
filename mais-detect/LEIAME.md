@@ -1,4 +1,4 @@
-# Mais Detect v0.7: monitor contínuo
+# Mais Detect v0.8: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
@@ -59,6 +59,12 @@ A aba **Proteção** junta tudo do módulo `mais-detect-protect` no painel:
 - A aba também mostra se os scripts estão assinados digitalmente (veja `mais-detect-protect\assinatura`).
 - **Consultar ao vivo:** situação das tarefas, IPs bloqueados (com motivo, horário e validade, e botão **Desbloquear**), alertas de portas de risco e o registro da proteção. A aba se atualiza a cada 30 segundos.
 - **Alterar** a configuração ou **Remover** a proteção. Ao remover, você escolhe se os IPs bloqueados também são liberados. As correções e as portas fechadas pelo painel não mudam.
+
+## Monitor em segundo plano (Sentinela)
+
+Novo na v0.8 (precisa do módulo de proteção v0.7). Junto com a proteção automática fica sempre rodando um monitor (tarefa "Protecao sentinela", SYSTEM) que lê os registros do Windows (logon 4625, Kerberos, RDP, SMB, SSH, SQL Server) e bloqueia força bruta em segundos, e vigia as pastas de dados para pegar criptografia em massa (arquivos com conteúdo cifrado, extensões trocadas, bilhetes de resgate, iscas, cópias de sombra apagadas). Com sinal confirmado ele suspende o processo, isola a máquina na rede e, se o ataque vier de outro computador pela pasta compartilhada, bloqueia esse computador. Tudo aparece na aba Proteção (quadro "Monitor em segundo plano"), nos alertas e na Central, e pode ser desfeito.
+
+Quem já tem a proteção instalada não precisa fazer nada: ao abrir a versão nova, o Mais Detect atualiza a proteção sozinho (mantendo cliente, rede liberada e opções) e remove as tarefas antigas. O Mais Detect confere a Sentinela a cada 2 minutos e religa se parar. Para testar: `mais-detect-protect\Testar-Sentinela.cmd`. Detalhes no README do módulo.
 
 ## Bloqueio
 

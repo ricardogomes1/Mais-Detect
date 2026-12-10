@@ -161,9 +161,12 @@ async function telaCliente(id){
  else{h+=`<div class="scroll"><table><thead><tr><th>Máquina</th><th>Sistema</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th>Proteção</th><th>Última coleta</th></tr></thead><tbody>`;
   ms.forEach((m,i)=>{h+=`<tr class="clic" data-i="${i}"><td><b>${esc(m.Maquina)}</b><div class="det">agente ${esc(m.Agente||'?')}</div></td><td>${esc(m.SO)} <span class="det">${esc(m.VersaoSO)}</span></td>
    <td class="num" style="color:${cor(m.Pontuacao)};font-weight:700">${m.Pontuacao}</td><td class="num">${m.Critico?`<span class="tag Critico">${m.Critico}</span>`:0}</td><td class="num">${m.Alerta?`<span class="tag Alerta">${m.Alerta}</span>`:0}</td>
-   <td>${m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
+   <td>${m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${m.Sentinela?(m.Sentinela.Rodando?' <span class="tag OK">monitor 24h</span>':' <span class="tag Critico">monitor parado</span>'):''}${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
    <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}</td></tr>`});
   h+='</tbody></table></div>'}
+ const alp=ms.flatMap(m=>arr(m.AlertasProtecao).map(a=>Object.assign({Maquina:m.Maquina},a))).sort((a,b)=>String(b.Quando).localeCompare(String(a.Quando)));
+ if(alp.length){h+=`<h2>Alertas da proteção (24 h)</h2><div class="scroll"><table><thead><tr><th>Quando</th><th>Máquina</th><th>Tipo</th><th>Mensagem</th></tr></thead><tbody>`;
+  alp.slice(0,50).forEach(a=>{h+=`<tr><td>${fmt(a.Quando)}</td><td>${esc(a.Maquina)}</td><td><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</span></td><td>${esc(a.Mensagem)}</td></tr>`});h+='</tbody></table></div>'}
  if(bloqs.length){h+=`<h2>IPs bloqueados agora</h2><div class="scroll"><table><thead><tr><th>IP</th><th>Máquina</th><th>Motivo</th><th>Desde</th><th>Até</th></tr></thead><tbody>`;
   bloqs.forEach(b=>{h+=`<tr><td><b>${esc(b.Ip)}</b></td><td>${esc(b.Maquina)}</td><td>${esc(b.Motivo)}</td><td>${fmt(b.CriadoEm)}</td><td>${b.ExpiraEm?fmt(b.ExpiraEm):'sem prazo'}</td></tr>`});h+='</tbody></table></div>'}
  // Relatórios
@@ -196,6 +199,9 @@ function verMaquina(m){
  <p class="det">${esc(m.SO)} ${esc(m.VersaoSO)} · agente ${esc(m.Agente)} · coleta ${fmt(m.DataColeta)} · recebida ${fmt(m.RecebidoEm)} de ${esc(m.IpOrigem)}${m.ClienteInformado?` · nome local "${esc(m.ClienteInformado)}"`:''}</p>`;
  if(!ps.length)h+='<div class="msg ok">Nenhum problema crítico ou alerta nesta máquina.</div>';
  else{h+='<ul class="problemas">';ps.forEach(p=>{h+=`<li><span class="tag ${esc(p.Status)}">${esc(p.Status)}</span> <b>${esc(p.Item)}</b> <span class="det">${esc(p.Categoria)}</span><div class="det">${esc(p.Detalhe)}</div>${p.Recomendacao?`<div class="det">Como resolver: ${esc(p.Recomendacao)}</div>`:''}</li>`});h+='</ul>'}
+ if(m.Sentinela)h+=`<p class="det">Monitor em segundo plano: ${m.Sentinela.Rodando?'<span class="tag OK">rodando</span>':'<span class="tag Critico">parado</span>'} · último sinal ${fmt(m.Sentinela.Pulso)}${m.Sentinela.UltimaDeteccao?' · última detecção: '+esc(m.Sentinela.UltimaDeteccao):''}</p>`;
+ const alm=arr(m.AlertasProtecao);
+ if(alm.length){h+='<h3>Alertas da proteção (24 h)</h3><ul class="problemas">';alm.slice().reverse().forEach(a=>{h+=`<li><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Gravidade)}</span> <b>${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</b> <span class="det">${fmt(a.Quando)}</span><div class="det">${esc(a.Mensagem)}</div></li>`});h+='</ul>'}
  h+=`<div class="linha" style="margin-top:16px"><button id="rmMaq">Remover máquina do painel</button><span class="det">Use quando a máquina foi formatada ou desligada de vez. O histórico mensal continua.</span></div>`;
  modal(h);$('#fch').onclick=fecharModal;
  $('#rmMaq').onclick=async()=>{if(!confirm(`Remover ${m.Maquina} do painel? Se ela voltar a enviar coletas, reaparece.`))return;

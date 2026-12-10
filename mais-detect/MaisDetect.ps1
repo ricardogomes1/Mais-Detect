@@ -38,7 +38,7 @@ param(
     [switch]$SemNavegador
 )
 
-$VersaoAgente = '0.7.0'
+$VersaoAgente = '0.8.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -1643,7 +1643,7 @@ async function carregarProt(){
 function viewProt(C){
  if(!prot){C.innerHTML='<div class="vazio">Consultando a proteção...</div>';carregarProt();return}
  const S=prot.Status||null,inst=!!(S&&S.Instalada);
- let h=`<div class="aviso in"><b>O que a proteção automática faz</b><span class="det">Roda em segundo plano como SYSTEM, mesmo sem o painel aberto. Quando um IP erra a senha muitas vezes (força bruta), ele é bloqueado no firewall na hora e liberado sozinho depois do prazo. Também bloqueia redes de atacantes conhecidos, tiradas de listas públicas atualizadas sozinhas, e vigia sinais de ransomware (arquivos-isca alterados, cópias de sombra apagadas): se aparecer, suspende o processo suspeito e isola a máquina na rede. Avisa sobre portas de risco abertas, mas <b style="display:inline">nunca fecha portas sozinha</b>. IPs da rede liberada nunca são bloqueados. Tudo fica registrado e pode ser desfeito.</span></div>`;
+ let h=`<div class="aviso in"><b>O que a proteção automática faz</b><span class="det">Roda em segundo plano como SYSTEM, mesmo sem o painel aberto. Quando um IP erra a senha muitas vezes (força bruta), ele é bloqueado no firewall na hora e liberado sozinho depois do prazo. Um monitor em segundo plano (Sentinela) fica sempre ligado: lê os registros do Windows (logon, RDP, SMB, SSH, SQL Server) e bloqueia força bruta em segundos, e vigia as pastas de dados para pegar criptografia em massa (arquivos com conteúdo cifrado, extensões trocadas, bilhetes de resgate, arquivos-isca, cópias de sombra apagadas): se aparecer, suspende o processo suspeito, isola a máquina na rede e, se o ataque vier de outro computador pela pasta compartilhada, bloqueia esse computador. Também bloqueia redes de atacantes conhecidos, tiradas de listas públicas atualizadas sozinhas. Avisa sobre portas de risco abertas, mas <b style="display:inline">nunca fecha portas sozinha</b>. IPs da rede liberada nunca são bloqueados. Tudo fica registrado e pode ser desfeito.</span></div>`;
  if(protMsg)h+=protMsg;
  if(!prot.Disponivel||!prot.Suportado||prot.Motivo){
   h+=`<div class="aviso er"><b>Proteção indisponível</b><span class="det">${esc(prot.Motivo||'Módulo Protect não encontrado.')}</span></div>`;
@@ -1660,7 +1660,7 @@ function viewProt(C){
    <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="4" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
    <label>Verificar a cada <select id="fInt" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)">${[1,5,10,15].map(n=>`<option ${+f.Intervalo===n?'selected':''}>${n}</option>`).join('')}</select> minuto(s) <span class="det">(o bloqueio também acontece na hora, a cada senha errada)</span></label>
    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fListas" ${f.Listas?'checked':''}> <span>Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)</span></label>
-   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware: cria arquivos-isca e, se forem alterados, suspende o processo e isola a máquina na rede</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware e criptografia em massa: confere os arquivos alterados, cria arquivos-isca e, com sinal de ataque, suspende o processo e isola a máquina na rede</span></label>
   </div>`;
   if(protConfirmar==='instalar'){
    h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o processo suspeito é suspenso e a máquina fica isolada na rede até você desfazer aqui.':''} Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
@@ -1678,6 +1678,7 @@ function viewProt(C){
    <div class="card"><div class="l">IPs bloqueados</div><div class="n">${arr(S.Bloqueios).length}</div></div>
    <div class="card"><div class="l">Portas de risco</div><div class="n" style="color:${arr(S.AlertasPortas).length?'var(--alerta)':''}">${arr(S.AlertasPortas).length}</div></div>
    ${S.ListasAmeacas?`<div class="card"><div class="l">Redes de atacantes bloqueadas</div><div class="n">${S.ListasAmeacas.Ativo?esc(S.ListasAmeacas.RedesBloqueadas??0):'<span style="font-size:16px">desligado</span>'}</div></div>`:''}
+   ${S.Sentinela?`<div class="card"><div class="l">Monitor em segundo plano</div><div class="n" style="font-size:18px;padding-top:6px;color:${S.Sentinela.Rodando?'var(--ok)':'var(--critico)'}">${S.Sentinela.Rodando?'Rodando':S.Sentinela.Instalada?'Parado':'Não instalado'}</div></div>`:''}
    ${S.Ransomware?`<div class="card"><div class="l">Ransomware</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Ransomware.RespostasAtivas).length?'var(--critico)':S.Ransomware.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Ransomware.RespostasAtivas).length?'Resposta ativa':S.Ransomware.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
   </div>
   <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div><div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
@@ -1698,6 +1699,15 @@ function viewProt(C){
    const ra=arr(RW.RespostasAtivas);
    if(ra.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Resposta a ransomware ativa</b><span class="det">A proteção reagiu a um sinal de ransomware. Confira a máquina (antivírus, arquivos alterados) antes de desfazer. "Desfazer" retoma o processo ou devolve a máquina à rede.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ra.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='IsolamentoRansomware'?'Máquina isolada na rede':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
    h+=`<h3>Vigia de ransomware</h3><div class="box"><div class="kv"><div>Situação</div><div>${RW.Ativo?'Ligada':'Desligada'}</div><div>Tarefa de vigia</div><div>${esc(RW.Vigia||'-')}</div><div>Arquivos-isca</div><div>${esc(RW.Iscas??0)}</div><div>Último alerta</div><div>${RW.UltimoAlerta?esc(typeof RW.UltimoAlerta==='object'?(RW.UltimoAlerta.Mensagem||'')+' ('+fmt(RW.UltimoAlerta.Quando)+')':RW.UltimoAlerta):'nenhum'}</div></div></div>`;
+  }
+  const SN=S.Sentinela;
+  if(SN){
+   const ct=SN.Contadores||{},fo=arr(SN.Fontes);
+   if(S.PrecisaAtualizar)h+=`<div class="aviso al" style="margin-top:14px"><b>Proteção desatualizada</b><span class="det">A proteção instalada é de uma versão anterior. O Mais Detect atualiza sozinho em até 30 minutos (mantendo a configuração), ou clique em Alterar configuração e Salvar.</span></div>`;
+   if(SN.Instalada&&!SN.Rodando)h+=`<div class="aviso er" style="margin-top:14px"><b>Monitor em segundo plano parado</b><span class="det">${esc(SN.Erro||'Sem sinal de vida há '+(SN.SegundosDesdePulso>=0?SN.SegundosDesdePulso+' s':'muito tempo')+'.')} O Mais Detect tenta religar a cada 2 minutos.</span></div>`;
+   h+=`<h3>Monitor em segundo plano (Sentinela)</h3><div class="box"><div class="kv"><div>Situação</div><div>${SN.Rodando?tag('OK')+' rodando':SN.Instalada?tag('Critico')+' '+esc(SN.Tarefa):'não instalado'}${SN.Versao?' · v'+esc(SN.Versao):''}</div><div>Último sinal</div><div>${SN.Pulso?fmt(SN.Pulso)+(SN.SegundosDesdePulso>=0?' (há '+esc(SN.SegundosDesdePulso)+' s)':''):'-'}</div><div>Senhas erradas vistas</div><div>${esc(ct.FalhasLogin??0)}</div><div>IPs bloqueados em tempo real</div><div>${esc(ct.IpsBloqueados??0)}</div><div>Arquivos conferidos</div><div>${esc(ct.ArquivosVerificados??0)} (cifrados: ${esc(ct.ArquivosCifrados??0)})</div><div>Respostas a ransomware</div><div>${esc(ct.RespostasRansomware??0)}</div><div>Pastas vigiadas</div><div>${esc(arr(SN.Pastas).join(', ')||'-')}</div><div>Última detecção</div><div>${SN.UltimaDeteccao?esc(SN.UltimaDeteccao)+' ('+fmt(SN.UltimaDeteccaoEm)+')':'nenhuma'}</div></div>`;
+   if(fo.length)h+=`<details style="margin-top:10px"><summary>Registros do Windows vigiados (${fo.filter(x=>x.Ok).length} de ${fo.length} ativos)</summary>`+tabela(['Fonte','Registro / pasta','Situação','Eventos'],fo.map(x=>`<tr><td>${esc(x.Nome)}</td><td class="det">${esc(x.Alvo)}</td><td>${x.Ok?tag('OK'):'<span class="tag Info">não disponível</span>'} <span class="det">${esc(x.Ok?'':(x.Erro||''))}</span></td><td class="num">${esc(x.Recebidos)}</td></tr>`))+`<p class="det">"Não disponível" é normal quando o serviço não existe nesta máquina (ex.: SSH ou SQL Server não instalados).</p></details>`;
+   h+=`</div>`;
   }
   const LA=S.ListasAmeacas;
   if(LA)h+=`<div class="aviso in" style="margin-top:14px"><b>Listas de atacantes: ${LA.Ativo?esc(LA.RedesBloqueadas??0)+' redes bloqueadas':'desligadas'}${S.BloqueioPausado?' (bloqueios parados)':''}</b><span class="det">Listas próprias, regras de força bruta e os botões iniciar e parar ficam na aba Bloqueio.</span></div>`;
@@ -2442,7 +2452,8 @@ function Invoke-GarantirProtecao {
     if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { $script:ProtAutoUltimo = 'O módulo Protect desta pasta não tem a instalação automática. Atualize a pasta mais-detect-protect.'; return }
     try {
         $st = Get-MDProtectionStatus -ErrorAction Stop
-        if ($st.Instalada -eq $true) { $script:ProtAutoUltimo = ('{0}: proteção conferida, ativa.' -f (Get-Date -Format 'dd/MM HH:mm')); return }
+        $atualizar = ($st.Instalada -eq $true) -and ($st.PrecisaAtualizar -eq $true)
+        if ($st.Instalada -eq $true -and -not $atualizar) { $script:ProtAutoUltimo = ('{0}: proteção conferida, ativa.' -f (Get-Date -Format 'dd/MM HH:mm')); return }
         $pol = $null
         try { $pol = Import-MDPolicy } catch {}
         $id = ''
@@ -2460,7 +2471,23 @@ function Invoke-GarantirProtecao {
             if ($redes.Count -eq 0) { $redes = @(Get-RedeLocalSugerida) }
         }
         if ($redes.Count -eq 0) { $redes = @('127.0.0.1/32') }
-        Install-MDProtection -ClientId $id -ClientName $nome -Allowlist $redes -IntervaloMinutos 5 -Confirm:$false -ErrorAction Stop | Out-Null
+        $paramsInst = @{ ClientId = $id; ClientName = $nome; Allowlist = $redes; IntervaloMinutos = 5; Confirm = $false; ErrorAction = 'Stop' }
+        if ($atualizar -and $pol) {
+            # Atualização (ex.: chegou a Sentinela): mantém o que estava escolhido no painel
+            $intPol = 0
+            if ([int]::TryParse("$($pol.IntervaloMinutos)", [ref]$intPol) -and $intPol -ge 1) { $paramsInst['IntervaloMinutos'] = $intPol }
+            if ($pol.ListasAmeacas -and $pol.ListasAmeacas.Ativo -eq $false) { $paramsInst['SemListas'] = $true }
+            if ($pol.Ransomware -and $pol.Ransomware.Ativo -eq $false) { $paramsInst['SemRansomware'] = $true }
+            $portasPol = @()
+            foreach ($pp in @($pol.PortasPermitidas)) { $np = 0; if ($pp -and [int]::TryParse("$($pp.Porta)", [ref]$np)) { $portasPol += $np } }
+            if ($portasPol.Count -gt 0) { $paramsInst['PortasPermitidas'] = [int[]]$portasPol }
+        }
+        Install-MDProtection @paramsInst | Out-Null
+        if ($atualizar) {
+            $script:ProtAutoUltimo = ('{0}: proteção atualizada para a versão {1} (monitor em segundo plano ligado).' -f (Get-Date -Format 'dd/MM HH:mm'), $st.Versao)
+            Add-EventoExterno 'OK' 'Proteção atualizada' "Proteção atualizada para a versão $($st.Versao): monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração."
+            return
+        }
         $script:ProtAutoUltimo = ('{0}: proteção instalada automaticamente ao iniciar (cliente {1}, rede liberada {2}).' -f (Get-Date -Format 'dd/MM HH:mm'), $id, ($redes -join ', '))
         Add-EventoExterno 'OK' 'Proteção ativada' "Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente '$id', rede liberada: $($redes -join ', '))."
     } catch {
@@ -2582,6 +2609,7 @@ function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
 }
 
 $proxGarantia = (Get-Date).AddSeconds(5)
+$proxSentinela = (Get-Date).AddMinutes(2)
 try {
     while ($listener.IsListening) {
         $tarefa = $listener.GetContextAsync()
@@ -2591,6 +2619,11 @@ try {
             if ((Get-Date) -ge $proxGarantia) {
                 $proxGarantia = (Get-Date).AddMinutes(30)
                 try { Invoke-GarantirProtecao } catch {}
+            }
+            # Monitor em segundo plano (Sentinela): religa se parou ou travou
+            if ((Get-Date) -ge $proxSentinela) {
+                $proxSentinela = (Get-Date).AddMinutes(2)
+                if ($ProtectOk -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) { try { Invoke-MDSentinelWatchdog | Out-Null } catch {} }
             }
             if ($motorAtual.Handle.IsCompleted) {
                 foreach ($err in $motorAtual.PS.Streams.Error) { $sync.Log.Enqueue("[Erro] Motor: $err") }

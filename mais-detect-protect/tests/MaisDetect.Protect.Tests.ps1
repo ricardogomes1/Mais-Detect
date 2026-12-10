@@ -197,9 +197,12 @@ Describe 'API do painel' {
     It 'Install-MDProtection grava a política e chama a instalação automática' {
         Mock -ModuleName MaisDetect.Protect Install-MDAutoProtection { }
         Mock -ModuleName MaisDetect.Protect Install-MDRansomwareProtection { }
+        Mock -ModuleName MaisDetect.Protect Install-MDSentinel { }
         Mock -ModuleName MaisDetect.Protect Start-ScheduledTask { }
         $st = Install-MDProtection -ClientId 'acme' -ClientName 'Acme' -Allowlist '192.168.0.0/24' -IntervaloMinutos 10 -Confirm:$false
         Should -Invoke -ModuleName MaisDetect.Protect Install-MDAutoProtection -Times 1 -ParameterFilter { $IntervaloMinutos -eq 10 }
+        Should -Invoke -ModuleName MaisDetect.Protect Install-MDSentinel -Times 1
+        Should -Invoke -ModuleName MaisDetect.Protect Install-MDRansomwareProtection -Times 1 -ParameterFilter { $SemVigia }
         $st.ClientId | Should -Be 'acme'
         $st.Allowlist | Should -Contain '192.168.0.0/24'
         $st.IntervaloMinutos | Should -Be 10
@@ -387,5 +390,151 @@ Describe 'Pausar e retomar bloqueios' {
         $st = Start-MDBlocking -Confirm:$false
         $st.BloqueioPausado | Should -BeFalse
         Should -Invoke -ModuleName MaisDetect.Protect Enable-NetFirewallRule -Times 1 -Exactly
+    }
+}
+
+Describe 'Sentinela: leitura dos logs do Windows' {
+    It 'lê o IP e o usuário do evento 4625 e ignora IP vazio ou local' {
+        InModuleScope MaisDetect.Protect {
+            $x = @'
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><EventID>4625</EventID><TimeCreated SystemTime="2026-12-10T15:00:01.123456789Z"/></System><EventData>
+<Data Name="TargetUserName">administrador</Data><Data Name="LogonType">3</Data><Data Name="IpAddress">::ffff:203.0.113.9</Data></EventData></Event>
+'@
+            $f = ConvertFrom-MDLoginEvent -Fonte 'Logon do Windows (4625)' -XmlTexto $x
+            $f.Ip | Should -Be '203.0.113.9'
+            $f.Usuario | Should -Be 'administrador'
+            $f.Quando.Year | Should -Be 2026
+            ConvertFrom-MDLoginEvent -Fonte 'Logon do Windows (4625)' -XmlTexto ($x -replace '::ffff:203.0.113.9', '-') | Should -BeNullOrEmpty
+            ConvertFrom-MDLoginEvent -Fonte 'Logon do Windows (4625)' -XmlTexto ($x -replace '::ffff:203.0.113.9', '127.0.0.1') | Should -BeNullOrEmpty
+        }
+    }
+    It 'lê RDP 140, SMB 551, SSH e SQL Server' {
+        InModuleScope MaisDetect.Protect {
+            $rdp = '<Event><System><TimeCreated SystemTime="2026-12-10T15:00:01Z"/></System><EventData><Data Name="IPString">198.51.100.7</Data></EventData></Event>'
+            (ConvertFrom-MDLoginEvent -Fonte 'RDP (140)' -XmlTexto $rdp).Ip | Should -Be '198.51.100.7'
+            $smb = '<Event><System><TimeCreated SystemTime="2026-12-10T15:00:01Z"/></System><EventData><Data Name="ClientName">\\198.51.100.8</Data><Data Name="UserName">joao</Data></EventData></Event>'
+            $f = ConvertFrom-MDLoginEvent -Fonte 'SMB (551)' -XmlTexto $smb
+            $f.Ip | Should -Be '198.51.100.8'; $f.Usuario | Should -Be 'joao'
+            $ssh = '<Event><System><TimeCreated SystemTime="2026-12-10T15:00:01Z"/></System><EventData><Data Name="process">sshd</Data><Data Name="payload">Failed password for invalid user admin from 198.51.100.9 port 50122 ssh2</Data></EventData></Event>'
+            (ConvertFrom-MDLoginEvent -Fonte 'SSH (OpenSSH)' -XmlTexto $ssh).Ip | Should -Be '198.51.100.9'
+            ConvertFrom-MDLoginEvent -Fonte 'SSH (OpenSSH)' -XmlTexto ($ssh -replace 'Failed password', 'Failed publickey') | Should -BeNullOrEmpty
+            $sql = '<Event><System><TimeCreated SystemTime="2026-12-10T15:00:01Z"/></System><EventData><Data>sa</Data><Data> Motivo: senha incorreta.</Data><Data> [CLIENT: 198.51.100.10]</Data></EventData></Event>'
+            $f = ConvertFrom-MDLoginEvent -Fonte 'SQL Server (18456)' -XmlTexto $sql
+            $f.Ip | Should -Be '198.51.100.10'; $f.Usuario | Should -Be 'sa'
+        }
+    }
+    It 'nome de computador no lugar do IP não é bloqueável' {
+        InModuleScope MaisDetect.Protect {
+            ConvertTo-MDCleanIp '\\PC01' | Should -BeNullOrEmpty
+            ConvertTo-MDCleanIp '1' | Should -BeNullOrEmpty
+            ConvertTo-MDCleanIp '[2001:db8::5]' | Should -Be '2001:db8::5'
+        }
+    }
+}
+
+Describe 'Sentinela: força bruta em tempo real' {
+    It 'rajada: 2 falhas em 3 s decide bloquear; falhas espaçadas não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDBruteForceState
+            $t = Get-Date
+            $f1 = [pscustomobject]@{ Ip = '203.0.113.20'; Usuario = 'adm'; Quando = $t; Fonte = 'RDP (140)' }
+            $f2 = [pscustomobject]@{ Ip = '203.0.113.20'; Usuario = 'adm'; Quando = $t.AddSeconds(1); Fonte = 'RDP (140)' }
+            Test-MDLoginFailure -Estado $st -Falha $f1 -Policy $pol | Should -BeNullOrEmpty
+            $d = Test-MDLoginFailure -Estado $st -Falha $f2 -Policy $pol
+            $d.Ip | Should -Be '203.0.113.20'
+            $d.Motivo | Should -BeLike '*2 falhas*3 s*RDP*'
+            $g1 = [pscustomobject]@{ Ip = '203.0.113.21'; Usuario = ''; Quando = $t; Fonte = 'SMB (551)' }
+            $g2 = [pscustomobject]@{ Ip = '203.0.113.21'; Usuario = ''; Quando = $t.AddSeconds(30); Fonte = 'SMB (551)' }
+            Test-MDLoginFailure -Estado $st -Falha $g1 -Policy $pol | Should -BeNullOrEmpty
+            Test-MDLoginFailure -Estado $st -Falha $g2 -Policy $pol | Should -BeNullOrEmpty
+        }
+    }
+    It 'a mesma tentativa em dois logs não conta em dobro' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDBruteForceState
+            $t = Get-Date
+            $a = [pscustomobject]@{ Ip = '203.0.113.22'; Usuario = 'x'; Quando = $t; Fonte = 'Logon do Windows (4625)' }
+            $b = [pscustomobject]@{ Ip = '203.0.113.22'; Usuario = ''; Quando = $t; Fonte = 'RDP (140)' }
+            Test-MDLoginFailure -Estado $st -Falha $a -Policy $pol | Should -BeNullOrEmpty
+            Test-MDLoginFailure -Estado $st -Falha $b -Policy $pol | Should -BeNullOrEmpty
+        }
+    }
+    It 'bloqueia fora da rede liberada, respeita a rede liberada e a pausa' {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
+        Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Write-EventLog { }
+        Mock -ModuleName MaisDetect.Protect New-EventLog { }
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $pol.Allowlist = @('192.168.0.0/24', '127.0.0.1/32')
+            $st = New-MDBruteForceState
+            $c = @{ IpsBloqueados = 0 }
+            Invoke-MDSentinelBlock -Decisao ([pscustomobject]@{ Ip = '203.0.113.30'; Fonte = 'RDP (140)'; Motivo = 'teste' }) -Policy $pol -Estado $st -Contadores $c
+            Invoke-MDSentinelBlock -Decisao ([pscustomobject]@{ Ip = '192.168.0.50'; Fonte = 'RDP (140)'; Motivo = 'teste' }) -Policy $pol -Estado $st -Contadores $c
+            $c.IpsBloqueados | Should -Be 1
+            @(Get-MDAction -Status Ativa | Where-Object Tipo -eq 'BloqueioIP').Count | Should -Be 1
+            $pol.BloqueioPausado = $true
+            Invoke-MDSentinelBlock -Decisao ([pscustomobject]@{ Ip = '203.0.113.31'; Fonte = 'RDP (140)'; Motivo = 'teste' }) -Policy $pol -Estado $st -Contadores $c
+            $c.IpsBloqueados | Should -Be 1
+        }
+    }
+}
+
+Describe 'Sentinela: criptografia em massa' {
+    It 'reconhece conteúdo cifrado pelo cabeçalho e pela entropia' {
+        InModuleScope MaisDetect.Protect {
+            $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+            $aleatorio = New-Object byte[] 4096
+            $rng.GetBytes($aleatorio)
+            $docx = [byte[]]$aleatorio.Clone(); $docx[0] = 0x50; $docx[1] = 0x4B
+            Test-MDEncryptedBytes -Bytes $docx -Extensao '.docx' | Should -BeFalse
+            Test-MDEncryptedBytes -Bytes $aleatorio -Extensao '.docx' | Should -BeTrue
+            Test-MDEncryptedBytes -Bytes $aleatorio -Extensao '.txt' | Should -BeTrue
+            $texto = [Text.Encoding]::UTF8.GetBytes(('Relatório mensal de vendas, linha de texto comum. ' * 80))
+            Test-MDEncryptedBytes -Bytes $texto -Extensao '.txt' | Should -BeFalse
+            $zeros = New-Object byte[] 4096
+            Test-MDEncryptedBytes -Bytes $zeros -Extensao '.xlsx' | Should -BeFalse   # sem assinatura mas sem ruído: não é cifrado
+            Test-MDEncryptedBytes -Bytes $aleatorio -Extensao '.exe' | Should -BeNullOrEmpty
+        }
+    }
+    It 'decide responder com 6 arquivos cifrados em 60 s e só alertar com bilhetes de resgate sozinhos' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDRansomwareState
+            $agora = Get-Date
+            Get-MDRansomwareDecision -Estado $st -Policy $pol | Should -BeNullOrEmpty
+            foreach ($i in 1..3) { Add-MDRansomwareIndicator -Lista $st.Notas -Chave "c:\users\x\pasta$i" -Quando $agora }
+            $d = Get-MDRansomwareDecision -Estado $st -Policy $pol
+            $d.Responder | Should -BeFalse
+            foreach ($i in 1..6) { Add-MDRansomwareIndicator -Lista $st.Cifrados -Chave "c:\users\x\doc$i.docx" -Quando $agora }
+            $d = Get-MDRansomwareDecision -Estado $st -Policy $pol
+            $d.Responder | Should -BeTrue
+            $d.Motivo | Should -BeLike '*6 arquivo(s)*'
+        }
+    }
+    It 'renomear para extensão nova agenda a conferência; para .tmp ou .bak não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDRansomwareState
+            $tk = (Get-Date).Ticks.ToString()
+            Read-MDFileEvent -Evento @('Renamed', 'C:\Users\x\Documents\a.docx.lockbit', 'C:\Users\x\Documents\a.docx', $tk) -Estado $st -Policy $pol -Iscas @() | Out-Null
+            Read-MDFileEvent -Evento @('Renamed', 'C:\Users\x\Documents\b.docx.bak', 'C:\Users\x\Documents\b.docx', $tk) -Estado $st -Policy $pol -Iscas @() | Out-Null
+            $st.ExtNovas.Count | Should -Be 1
+            $st.Pendentes[0].Extensao | Should -Be '.docx'
+            Read-MDFileEvent -Evento @('Created', 'C:\Users\x\Documents\HOW_TO_DECRYPT.txt', '', $tk) -Estado $st -Policy $pol -Iscas @() | Out-Null
+            $st.Notas.Count | Should -Be 1
+        }
+    }
+    It 'arquivo-isca mexido pede resposta imediata' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDRansomwareState
+            $isca = 'c:\users\x\documents\!maisdetect-nao-apagar.docx'
+            $tk = (Get-Date).Ticks.ToString()
+            $m = Read-MDFileEvent -Evento @('Changed', 'C:\Users\x\Documents\!MaisDetect-nao-apagar.docx', '', $tk) -Estado $st -Policy $pol -Iscas @($isca)
+            $m | Should -BeLike '*isca*'
+        }
     }
 }

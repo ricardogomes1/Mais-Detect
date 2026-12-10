@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.6)
+# Mais Detect — Módulo de proteção (v0.7)
 
 Uma ferramenta **Mais Dados**.
 
@@ -16,6 +16,38 @@ Módulo PowerShell para Windows que **bloqueia ataques possíveis**, sempre **re
 | Relatório central | `Export-MDReport` | — |
 
 Reforços disponíveis: `FirewallLigado`, `AuditoriaFalhaLogon`, `SMBv1Desligado`, `RdpNla`, `LlmnrDesligado`, `AutoRunDesligado`, `WDigestDesligado`, `ConvidadoDesligado`.
+
+## Monitor em segundo plano: Sentinela (v0.7)
+
+Um único processo sempre ligado (tarefa `\MaisDetect\Protecao sentinela`, SYSTEM, inicia com o Windows e reinicia sozinho se cair). Ela é instalada junto com a proteção (`Install-MDProtection`) e o Mais Detect a religa se ficar sem sinal de vida por mais de 3 minutos.
+
+**Força bruta em tempo real.** Assina os registros do Windows e bloqueia o IP em segundos, com as mesmas regras da política (rajada de 2 falhas em 3 s, ou limite por janela), rede liberada, pausa e limite de bloqueios por minuto:
+
+| Fonte | Registro |
+|---|---|
+| Logon do Windows (RDP, SMB, WinRM, local) | Security 4625 |
+| Kerberos (controlador de domínio) | Security 4771 (senha errada) |
+| RDP com NLA (quando o 4625 vem sem IP) | RemoteDesktopServices-RdpCoreTS/Operational 140 |
+| SMB | SMBServer/Security 551 (também derruba a sessão SMB do atacante) |
+| SSH (OpenSSH do Windows) | OpenSSH/Operational 4, só "Failed password" |
+| SQL Server | Application 18456 |
+
+Cada fonte conta separado, porque a mesma tentativa pode aparecer em dois registros. Registro que não existe na máquina (ex.: sem SQL Server) aparece como "não disponível" no painel, e isso é normal. O IP da própria máquina nunca é bloqueado.
+
+**Criptografia em massa (ransomware).** Vigia C:\Users, os outros discos fixos e as pastas compartilhadas (mais `Ransomware.PastasExtras`), ignorando cache e temporários (AppData, Windows, Program Files, .tmp...). Sinais:
+
+* conteúdo cifrado: depois de cada alteração, confere os primeiros 4 KB do arquivo. Documento que perdeu a assinatura do tipo (ex.: .docx que não começa mais com PK) e virou ruído (entropia alta), ou texto (.txt, .csv...) que virou ruído, conta como cifrado;
+* renomeação para extensão nova (relatorio.docx → relatorio.docx.lockbit), com o conteúdo conferido pelo tipo original;
+* bilhetes de resgate (COMO_RECUPERAR..., HOW_TO_DECRYPT..., README...) em várias pastas;
+* arquivos-isca, apagar cópias de sombra (evento 4688) e queda das cópias de sombra (como antes).
+
+Decisão (política `Ransomware`): `CifragemLimite` (6) arquivos cifrados em `CifragemSegundos` (60 s), ou 24 em 10 min, ou 10 extensões novas com 2 cifrados, ou bilhetes em 3 pastas com cifrado. Resposta automática (`RespostaEmCifragem`, ligada): alerta crítico, isolamento do SMB de saída e suspensão do processo que mais grava. Se os arquivos cifrados estão numa pasta compartilhada, o processo está em outro computador: com `BloquearOrigemRede` (ligado) o IP desse computador é bloqueado (mesmo da rede liberada) e a sessão SMB é derrubada. Tudo vai para o diário e pode ser desfeito no painel. Sinal forte sem conteúdo cifrado confirmado (ex.: 20 extensões novas) só gera alerta crítico.
+
+A Sentinela grava o sinal de vida em `C:\ProgramData\MaisDetect\sentinela.json` a cada 15 s (fontes, pastas, contadores, última detecção). O painel, os alertas (e-mail/Telegram/WhatsApp) e a Central leem daí e de `protect-alertas.jsonl`.
+
+Substitui as tarefas antigas "Protecao forca bruta (evento)" (um PowerShell por senha errada, pesado durante ataque) e "Protecao ransomware (vigia)": ao atualizar, elas são removidas sozinhas. A tarefa periódica "Protecao forca bruta" continua como rede de segurança (varredura do histórico, prazos, listas, portas) e religa a Sentinela.
+
+**Teste:** rode `Testar-Sentinela.cmd` (pede administrador). Ele mostra a situação, erra a senha 3 vezes contra a própria máquina (a Sentinela conta e não bloqueia), bloqueia e desbloqueia o IP de teste 203.0.113.250, e, se você aceitar, simula criptografia de 12 documentos numa pasta de teste: a Sentinela deve isolar a máquina e o script oferece desfazer.
 
 ## Novidades da v0.5
 

@@ -25,7 +25,7 @@ param(
     [switch]$Forcar
 )
 
-$VersaoEnvio = '0.1.0'
+$VersaoEnvio = '0.2.0'
 $NomeTarefa = 'Mais Detect - Envio Central'
 $DirDados = Join-Path $env:ProgramData 'MaisDetect'
 $ArqCfg = Join-Path $DirDados 'central-envio.json'
@@ -134,10 +134,45 @@ if (-not (Test-Path -LiteralPath $arqEstado)) { Log '[Erro] estado.json não exi
 try { $estado = [IO.File]::ReadAllText($arqEstado, $Utf8) | ConvertFrom-Json }
 catch { Log "[Erro] Lendo estado.json: $($_.Exception.Message)"; exit 1 }
 
-# Não reenvia a mesma coleta, mas manda pelo menos a cada 30 min (para o central saber que está viva)
+# Sentinela (monitor contínuo do Protect) e alertas da proteção das últimas 24 h
+$sentRodando = $false; $sentPulso = ''; $sentVersao = ''; $sentUltima = ''
+$arqSent = Join-Path $DirDados 'sentinela.json'
+if (Test-Path -LiteralPath $arqSent) {
+    try {
+        $sj = [IO.File]::ReadAllText($arqSent, $Utf8) | ConvertFrom-Json
+        $sentPulso = [string]$sj.Pulso; $sentVersao = [string]$sj.Versao; $sentUltima = [string]$sj.UltimaDeteccao
+        $pulsoDt = [datetime]::Parse($sentPulso, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+        $sentRodando = ([string]$sj.Estado -eq 'Rodando') -and (((Get-Date) - $pulsoDt).TotalMinutes -le 3)
+    } catch {}
+}
+$sentinela = [pscustomobject]@{ Rodando = $sentRodando; Pulso = $sentPulso; Versao = $sentVersao; UltimaDeteccao = $sentUltima }
+$alertasProt = New-Object System.Collections.ArrayList
+$arqAl = Join-Path $DirDados 'protect-alertas.jsonl'
+if (Test-Path -LiteralPath $arqAl) {
+    $limiteAl = (Get-Date).AddHours(-24)
+    foreach ($l in @(Get-Content -LiteralPath $arqAl -Tail 300 -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+        $t = "$l".Trim([char]0xFEFF, ' ')
+        if (-not $t) { continue }
+        $a = $null
+        try { $a = $t | ConvertFrom-Json } catch { continue }
+        $grav = [string]$a.Gravidade
+        if ($grav -ne 'Critico' -and $grav -ne 'Alerta') { continue }
+        $q = $null
+        try { $q = [datetime]::Parse([string]$a.Quando, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } catch { continue }
+        if ($q -lt $limiteAl) { continue }
+        $item = [ordered]@{ Id = [string]$a.Id; Quando = [string]$a.Quando; Tipo = [string]$a.Tipo; Gravidade = $grav; Mensagem = [string]$a.Mensagem }
+        [void]$alertasProt.Add([pscustomobject]$item)
+    }
+}
+$alArr = @($alertasProt.ToArray() | Select-Object -Last 20)
+$ultimoAlertaId = ''
+if ($alArr.Count -gt 0) { $ultimoAlertaId = [string]$alArr[-1].Id }
+
+# Não reenvia a mesma coleta, mas manda pelo menos a cada 30 min (para o central saber que está viva).
+# Alerta novo da proteção (ex.: ransomware) vai na hora, mesmo sem coleta nova.
 $ult = $null
 if (Test-Path -LiteralPath $ArqUlt) { try { $ult = [IO.File]::ReadAllText($ArqUlt, $Utf8) | ConvertFrom-Json } catch { $ult = $null } }
-if (-not $Forcar -and $ult -and $ult.DataColeta -eq $estado.DataColeta) {
+if (-not $Forcar -and $ult -and $ult.DataColeta -eq $estado.DataColeta -and [string]$ult.UltimoAlerta -eq $ultimoAlertaId) {
     $quando = [datetime]::MinValue
     try { $quando = [datetime]$ult.EnviadoEm } catch {}
     if (((Get-Date) - $quando).TotalMinutes -lt 30) { exit 0 }
@@ -164,7 +199,7 @@ if (Test-Path -LiteralPath $arqJournal) {
     } catch { Log "[Aviso] Não consegui ler journal.json: $($_.Exception.Message)" }
 }
 $bloqArr = $bloqueios.ToArray()
-$protecao = [pscustomobject]@{ Instalada = $protInstalada; Bloqueios = $bloqArr }
+$protecao = [pscustomobject]@{ Instalada = $protInstalada; Bloqueios = $bloqArr; Sentinela = $sentinela; Alertas = $alArr }
 
 $estado | Add-Member NoteProperty DataColetaUtc $coletaUtc -Force
 $estado | Add-Member NoteProperty Protecao $protecao -Force
@@ -194,7 +229,8 @@ for ($t = 1; $t -le 3 -and -not $ok; $t++) {
 }
 
 if ($ok) {
-    $u = [ordered]@{ DataColeta = [string]$estado.DataColeta; EnviadoEm = (Get-Date).ToString('s') }
+    $enviadoEm = (Get-Date).ToString('s')
+    $u = [ordered]@{ DataColeta = [string]$estado.DataColeta; EnviadoEm = $enviadoEm; UltimoAlerta = $ultimoAlertaId }
     [IO.File]::WriteAllText($ArqUlt, (ConvertTo-Json -InputObject $u), $Utf8)
     if ($Configurar) { Write-Host 'Teste OK: a máquina já aparece no painel central.' -ForegroundColor Green; Start-Sleep -Seconds 6 }
     exit 0

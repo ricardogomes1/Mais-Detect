@@ -253,9 +253,22 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
         }
     }
     $bloqs = New-Object System.Collections.ArrayList
+    $alertasProt = New-Object System.Collections.ArrayList
+    $sentinela = $null
     $protInst = $false
     if ($r.PSObject.Properties['Protecao'] -and $r.Protecao) {
         $protInst = [bool]$r.Protecao.Instalada
+        if ($r.Protecao.PSObject.Properties['Sentinela'] -and $r.Protecao.Sentinela) {
+            $sr = $r.Protecao.Sentinela
+            $sentinela = [pscustomobject]@{ Rodando = [bool]$sr.Rodando; Pulso = [string]$sr.Pulso; Versao = [string]$sr.Versao; UltimaDeteccao = [string]$sr.UltimaDeteccao }
+        }
+        if ($r.Protecao.PSObject.Properties['Alertas']) {
+            foreach ($al in @($r.Protecao.Alertas)) {
+                if (-not $al) { continue }
+                $oa = [pscustomobject]@{ Id = [string]$al.Id; Quando = [string]$al.Quando; Tipo = [string]$al.Tipo; Gravidade = [string]$al.Gravidade; Mensagem = [string]$al.Mensagem }
+                [void]$alertasProt.Add($oa)
+            }
+        }
         foreach ($b in @($r.Protecao.Bloqueios)) {
             if (-not $b) { continue }
             $o = [pscustomobject]@{ Id = [string]$b.Id; Ip = [string]$b.Ip; Motivo = [string]$b.Motivo; CriadoEm = [string]$b.CriadoEm; ExpiraEm = [string]$b.ExpiraEm; Automatico = [bool]$b.Automatico }
@@ -272,6 +285,7 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
     if ($coleta) { $coletaTxt = Iso $coleta }
     $probArr = $probs.ToArray()
     $bloqArr = $bloqs.ToArray()
+    $alertasArr = $alertasProt.ToArray()
     $res = [ordered]@{
         Cliente           = $idCli
         Maquina           = [string]$r.Maquina
@@ -289,6 +303,8 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
         UltimaCompleta    = [string]$r.UltimaCompleta
         ProtecaoInstalada = $protInst
         Bloqueios         = $bloqArr
+        Sentinela         = $sentinela
+        AlertasProtecao   = $alertasArr
         Problemas         = $probArr
     }
     return [pscustomobject]$res
