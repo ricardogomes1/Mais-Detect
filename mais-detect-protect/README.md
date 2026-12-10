@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.7)
+# Mais Detect — Módulo de proteção (v0.7.1)
 
 Uma ferramenta **Mais Dados**.
 
@@ -48,6 +48,10 @@ A Sentinela grava o sinal de vida em `C:\ProgramData\MaisDetect\sentinela.json` 
 Substitui as tarefas antigas "Protecao forca bruta (evento)" (um PowerShell por senha errada, pesado durante ataque) e "Protecao ransomware (vigia)": ao atualizar, elas são removidas sozinhas. A tarefa periódica "Protecao forca bruta" continua como rede de segurança (varredura do histórico, prazos, listas, portas) e religa a Sentinela.
 
 **Teste:** rode `Testar-Sentinela.cmd` (pede administrador). Ele mostra a situação, erra a senha 3 vezes contra a própria máquina (a Sentinela conta e não bloqueia), bloqueia e desbloqueia o IP de teste 203.0.113.250, e, se você aceitar, simula criptografia de 12 documentos numa pasta de teste: a Sentinela deve isolar a máquina e o script oferece desfazer.
+
+## Descobrir IPs (v0.7.1)
+
+`Get-MDConnectedIp [-Dias 7]` (só leitura) junta conexões TCP abertas (entrada; saída só para rede local), logons 4624 tipo 3/10 com IP, RDP aceito (1149), gateway e DNS, e marca falhas 4625 das últimas 24 h e IPs já bloqueados. Devolve `Lista` com Situacao Recomendado/Neutro/Suspeito, usada pelo botão do painel.
 
 ## Novidades da v0.5
 

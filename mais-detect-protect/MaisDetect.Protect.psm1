@@ -2811,6 +2811,179 @@ function Invoke-MDSentinelWatchdog {
 }
 
 # ---------------------------------------------------------------------------
+# 8) Descobrir IPs que conversam com esta máquina (para montar a rede liberada)
+# Só leitura. O painel mostra a lista para marcar: IP de atacante também "conversa" com a máquina.
+# ---------------------------------------------------------------------------
+
+function Add-MDIpCandidate {
+    param([hashtable]$Mapa, [string[]]$Locais, [string]$IpTexto, [string]$Origem, [string]$Detalhe, [object]$Quando,
+        [int]$Logons = 0, [int]$Conexoes = 0, [int]$Falhas = 0, [switch]$Infra)
+    $ip = ConvertTo-MDCleanIp $IpTexto
+    if (-not $ip) { return }
+    if ($Locais -contains $ip) { return }
+    $e = $Mapa[$ip]
+    if ($null -eq $e) {
+        $origens = New-Object System.Collections.Generic.List[string]
+        $detalhes = New-Object System.Collections.Generic.List[string]
+        $e = @{ Ip = $ip; Origens = $origens; Detalhes = $detalhes; Ultimo = $null; Logons = 0; Conexoes = 0; Falhas = 0; Infra = $false }
+        $Mapa[$ip] = $e
+    }
+    if ($Origem -and -not $e.Origens.Contains($Origem)) { $e.Origens.Add($Origem) }
+    if ($Detalhe -and $e.Detalhes.Count -lt 6 -and -not $e.Detalhes.Contains($Detalhe)) { $e.Detalhes.Add($Detalhe) }
+    $e.Logons += $Logons
+    $e.Conexoes += $Conexoes
+    $e.Falhas += $Falhas
+    if ($Infra) { $e.Infra = $true }
+    if ($Quando) {
+        $q = [datetime]$Quando
+        if ($null -eq $e.Ultimo -or $q -gt $e.Ultimo) { $e.Ultimo = $q }
+    }
+}
+
+function Test-MDPrivateIp {
+    param([string]$Ip)
+    foreach ($r in @('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7', 'fe80::/10')) {
+        if (Test-MDIpInRange -IpAddress $Ip -Range $r) { return $true }
+    }
+    return $false
+}
+
+function Get-MDConnectedIp {
+    <#
+    .SYNOPSIS
+        IPs que conversam com esta máquina: conexões abertas agora, logons com senha certa (rede e área de trabalho
+        remota) e RDP aceito nos últimos dias, gateway e DNS. Marca quem errou senha nas últimas 24 h ou já está
+        bloqueado. Devolve uma lista para o painel com Situacao = Recomendado, Neutro ou Suspeito. Só leitura.
+    #>
+    [CmdletBinding()]
+    param([ValidateRange(1, 30)][int]$Dias = 7, [int]$MaxEventos = 5000)
+
+    $mapa = @{}
+    $avisos = New-Object System.Collections.Generic.List[string]
+    $locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
+    $inicio = (Get-Date).AddDays(-$Dias)
+
+    # 1) Gateway e DNS: infraestrutura da rede
+    foreach ($cfgRede in @(Get-NetIPConfiguration -ErrorAction SilentlyContinue)) {
+        foreach ($g in @($cfgRede.IPv4DefaultGateway)) {
+            if ($g -and $g.NextHop) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$g.NextHop) -Origem 'Gateway' -Detalhe "gateway da placa $($cfgRede.InterfaceAlias)" -Infra }
+        }
+        foreach ($d in @($cfgRede.DNSServer)) {
+            if (-not $d) { continue }
+            foreach ($s in @($d.ServerAddresses)) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$s) -Origem 'DNS' -Detalhe 'servidor DNS' -Infra }
+        }
+    }
+
+    # 2) Conexões abertas agora
+    $escuta = @{}
+    foreach ($l in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) { $escuta[[int]$l.LocalPort] = $true }
+    $procs = @{}
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $procs[[int]$p.Id] = $p.ProcessName }
+    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        $rip = ConvertTo-MDCleanIp ([string]$c.RemoteAddress)
+        if (-not $rip) { continue }
+        $nomeProc = [string]$procs[[int]$c.OwningProcess]
+        $agora = Get-Date
+        if ($escuta.ContainsKey([int]$c.LocalPort)) {
+            $servico = "porta $($c.LocalPort)"
+            $risco = $script:MDRiskyPorts[[int]$c.LocalPort]
+            if ($risco) { $servico = "$($risco.Servico) (porta $($c.LocalPort))" }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de entrada' -Detalhe "conectado em $servico ($nomeProc)" -Quando $agora -Conexoes 1
+        } elseif (Test-MDPrivateIp $rip) {
+            # Saída para a internet (sites, atualizações) não interessa; para a rede local sim (servidor de arquivos, AD...).
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de saída (rede local)' -Detalhe "esta máquina usa a porta $($c.RemotePort) dele ($nomeProc)" -Quando $agora -Conexoes 1
+        }
+    }
+
+    # 3) Logons com senha certa (rede = 3, área de trabalho remota = 10)
+    try {
+        # Filtra o tipo de logon na consulta: em servidor há milhares de logons de serviço por hora.
+        $ms = [long]$Dias * 86400000
+        $xp = "*[System[(EventID=4624) and TimeCreated[timediff(@SystemTime) <= $ms]]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"
+        $evs = @(Get-WinEvent -LogName Security -FilterXPath $xp -MaxEvents $MaxEventos -ErrorAction Stop)
+        foreach ($ev in $evs) {
+            $tipo = [string]$ev.Properties[8].Value
+            if ($tipo -ne '3' -and $tipo -ne '10') { continue }
+            $usuario = [string]$ev.Properties[5].Value
+            if ($usuario -like '*$' -or $usuario -eq 'ANONYMOUS LOGON') { $usuario = "$usuario (conta de máquina/anônima)" }
+            $como = 'logon pela rede'
+            if ($tipo -eq '10') { $como = 'área de trabalho remota' }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[18].Value) -Origem 'Logon com sucesso' -Detalhe "$como como $usuario" -Quando $ev.TimeCreated -Logons 1
+        }
+        if ($evs.Count -ge $MaxEventos) { $avisos.Add("Logons: lidos só os $MaxEventos mais recentes.") }
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("Logons (4624): $($_.Exception.Message)") }
+    }
+
+    # 4) RDP aceito (1149: usuário e IP autenticados no RDP)
+    try {
+        $filtro = @{ LogName = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Id = 1149; StartTime = $inicio }
+        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
+            $usuario = [string]$ev.Properties[0].Value
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[2].Value) -Origem 'RDP aceito' -Detalhe "área de trabalho remota como $usuario" -Quando $ev.TimeCreated -Logons 1
+        }
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("RDP (1149): $($_.Exception.Message)") }
+    }
+
+    # 5) Senhas erradas nas últimas 24 h (só para marcar quem já está na lista)
+    $falhas = @{}
+    try {
+        $filtro = @{ LogName = 'Security'; Id = 4625; StartTime = (Get-Date).AddHours(-24) }
+        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
+            $fip = ConvertTo-MDCleanIp ([string]$ev.Properties[19].Value)
+            if (-not $fip) { continue }
+            if ($falhas.ContainsKey($fip)) { $falhas[$fip]++ } else { $falhas[$fip] = 1 }
+        }
+    } catch { }
+    foreach ($k in @($falhas.Keys)) {
+        if ($mapa.ContainsKey($k)) { $mapa[$k].Falhas += $falhas[$k] }
+    }
+
+    # 6) Classifica
+    $pol = Import-MDPolicy
+    $bloqueados = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'BloqueioIP' } | ForEach-Object { [string]$_.Alvo })
+    $lista = New-Object System.Collections.Generic.List[object]
+    foreach ($e in $mapa.Values) {
+        $ip = $e.Ip
+        $privado = Test-MDPrivateIp $ip
+        $bloq = $bloqueados -contains $ip
+        $liberado = Test-MDAllowlisted -IpAddress $ip -Allowlist $pol.Allowlist
+        $motivo = ''
+        $situacao = 'Neutro'
+        if ($bloq) { $situacao = 'Suspeito'; $motivo = 'já está bloqueado pela proteção' }
+        elseif ($e.Falhas -ge 3 -and $e.Logons -eq 0) { $situacao = 'Suspeito'; $motivo = "errou a senha $($e.Falhas) vezes em 24 h e nunca entrou" }
+        elseif ($e.Logons -gt 0) { $situacao = 'Recomendado'; $motivo = 'entrou com senha certa' }
+        elseif ($e.Infra) { $situacao = 'Recomendado'; $motivo = 'gateway ou DNS da rede' }
+        elseif ($privado -and $e.Conexoes -gt 0) { $situacao = 'Recomendado'; $motivo = 'rede local conectada agora' }
+        else { $motivo = 'só conexão aberta, sem logon: confira se é conhecido' }
+        if ($e.Falhas -gt 0 -and $situacao -eq 'Recomendado') { $motivo += "; errou a senha $($e.Falhas) vez(es) em 24 h" }
+        $ultimo = $null
+        if ($e.Ultimo) { $ultimo = ([datetime]$e.Ultimo).ToString('o') }
+        $origensTxt = $e.Origens.ToArray() -join ', '
+        $detalhesTxt = $e.Detalhes.ToArray() -join '; '
+        $o = New-Object System.Collections.Specialized.OrderedDictionary
+        $o.Add('Ip', $ip)
+        $o.Add('Situacao', $situacao)
+        $o.Add('Motivo', $motivo)
+        $o.Add('Origens', $origensTxt)
+        $o.Add('Detalhes', $detalhesTxt)
+        $o.Add('Ultimo', $ultimo)
+        $o.Add('Logons', [int]$e.Logons)
+        $o.Add('Conexoes', [int]$e.Conexoes)
+        $o.Add('Falhas24h', [int]$e.Falhas)
+        $o.Add('Privado', $privado)
+        $o.Add('JaLiberado', $liberado)
+        $o.Add('Bloqueado', $bloq)
+        $lista.Add((New-Object PSObject -Property $o))
+    }
+    $ordem = @{ 'Recomendado' = 0; 'Neutro' = 1; 'Suspeito' = 2 }
+    $ordenada = @($lista.ToArray() | Sort-Object @{ Expression = { $ordem[$_.Situacao] } }, @{ Expression = { $_.Logons }; Descending = $true }, Ip)
+    $avisosArr = $avisos.ToArray()
+    return [pscustomobject]@{ Dias = $Dias; Lista = $ordenada; Avisos = $avisosArr }
+}
+
+# ---------------------------------------------------------------------------
 # 6) Assinatura digital
 # ---------------------------------------------------------------------------
 
@@ -3312,5 +3485,5 @@ Export-ModuleMember -Function @(
     'Install-MDCanary', 'Install-MDRansomwareProtection', 'Start-MDRansomwareWatch', 'Invoke-MDRansomwareResponse',
     'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig',
     'Stop-MDBlocking', 'Start-MDBlocking',
-    'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog'
+    'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp'
 )

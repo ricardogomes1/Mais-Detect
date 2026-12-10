@@ -34,6 +34,19 @@ input,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid va
 .modal .box{max-width:820px;width:100%}
 .oculto{display:none!important}
 .pill{font-size:12px;color:var(--mut)}
+/* Layout responsivo: aproveita telas largas e se ajusta a telas pequenas */
+.wrap{max-width:1680px;padding:clamp(12px,2vw,28px) clamp(10px,2.4vw,36px) 60px}
+@media (min-width:1700px){.wrap{max-width:1880px}}
+@media (min-width:2200px){.wrap{max-width:2040px}}
+.cards{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.scroll>table{min-width:620px}
+@media (max-width:760px){
+ header h1{font-size:18px;flex-basis:100%}
+ .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ th,td{padding:6px 8px}
+ .scroll>table{min-width:560px}
+ .modal{padding:2vh 8px}
+}
 </style></head><body>
 <div class="wrap">
  <div id="login" class="box oculto">

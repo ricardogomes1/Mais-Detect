@@ -1,6 +1,6 @@
 ﻿@{
     RootModule        = 'MaisDetect.Protect.psm1'
-    ModuleVersion     = '0.7.0'
+    ModuleVersion     = '0.7.1'
     GUID              = '6b1f3e0a-6a7c-4d8e-9b0e-2f6a4c1d9e21'
     Author            = 'Mais Dados'
     CompanyName       = 'Mais Dados'
@@ -18,7 +18,7 @@
         'Get-MDProtectAlert', 'Update-MDThreatList', 'Get-MDThreatListStatus',
         'Install-MDCanary', 'Install-MDRansomwareProtection', 'Start-MDRansomwareWatch', 'Invoke-MDRansomwareResponse',
         'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig', 'Stop-MDBlocking', 'Start-MDBlocking',
-        'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog'
+        'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

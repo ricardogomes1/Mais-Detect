@@ -38,7 +38,7 @@ param(
     [switch]$SemNavegador
 )
 
-$VersaoAgente = '0.8.0'
+$VersaoAgente = '0.8.2'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -1385,6 +1385,32 @@ svg text{fill:var(--mut);font-size:11px}
 .aviso b{display:block;margin-bottom:2px}
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
 #impressao{display:none}
+/* Layout responsivo (v0.8.2): aproveita telas largas e se ajusta a telas pequenas */
+.wrap{max-width:1680px;padding:clamp(12px,2vw,28px) clamp(10px,2.4vw,36px) 40px}
+@media (min-width:2200px){.wrap{max-width:2040px}}
+/* 16:9: em telas largas os cartoes ficam ao lado do grafico, sobra mais altura para as tabelas */
+@media (min-width:1200px){.topo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;margin-bottom:14px}.topo>.cards{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}.topo>.cards>.card:last-child{grid-column:span 2}.topo>.box{margin:0;display:flex;flex-direction:column;justify-content:center}}
+@media (min-width:1700px){.wrap{max-width:1880px}}
+/* abas dividem a largura da tela por igual */
+@media (min-width:761px){.tabs{gap:6px}.tabs button{flex:1 1 0;min-width:max-content;text-align:center;white-space:nowrap}}
+.cards{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px}
+.scroll>table{min-width:620px}
+h3{margin:18px 0 10px}
+.box div[style*="max-width:620px"]{max-width:1100px!important;align-items:start;column-gap:24px!important}
+@media (min-width:900px){.box div[style*="max-width:620px"]{grid-template-columns:repeat(2,minmax(0,1fr))}.box div[style*="max-width:620px"]>label:has(textarea){grid-column:1/-1}}
+.box div[style*="max-width:620px"] textarea{min-height:96px;resize:vertical}
+input:not([type=checkbox]),select,textarea{max-width:100%}
+@media (max-width:760px){
+ header{flex-direction:column;align-items:flex-start}
+ h1{font-size:18px}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}.tabs button{flex:none}
+ .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.card{padding:10px}.card .n{font-size:22px}
+ .box,.aviso{padding:12px}
+ th,td{padding:6px 8px}
+ .scroll>table{min-width:560px}
+ .kv{grid-template-columns:1fr;gap:0}.kv div:nth-child(odd){margin-top:8px;font-size:12px}
+}
 @media print{
  :root{--bg:#fff;--card:#fff;--tx:#111;--mut:#555;--bd:#ccc}
  body{background:#fff;color:#111;font-size:10.5pt}
@@ -1405,6 +1431,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
   <button id="bPdf">Exportar PDF</button>
  </div>
 </header>
+<div class="topo">
 <div class="cards">
  <div class="card"><div class="l">Pontuação</div><div class="n" id="cScore">-</div></div>
  <div class="card"><div class="l">Críticos</div><div class="n" id="cCrit" style="color:var(--critico)">-</div></div>
@@ -1413,6 +1440,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
  <div class="card"><div class="l">Última verificação</div><div class="n" id="cUlt" style="font-size:18px;padding-top:8px">-</div></div>
 </div>
 <div class="box"><div class="sub" style="margin-bottom:6px">Pontuação ao longo do tempo</div><div id="grafico"></div></div>
+</div>
 <div class="tabs" id="tabs"></div>
 <div id="conteudo"></div>
 <p class="sub" style="margin-top:24px" id="rodape"></p>
@@ -1633,7 +1661,7 @@ async function fecharPortas(lista){
 }
 
 // ---------- Proteção automática (módulo Protect)
-let prot=null,protCarregando=false,protMsg='',protForm=null,protConfirmar='',protOcupado=false,protEditar=false,protRemBloq=false;
+let prot=null,protCarregando=false,protMsg='',protForm=null,protConfirmar='',protOcupado=false,protEditar=false,protRemBloq=false,protDesc=null,protDescOcupado=false,protDescSel={};
 async function carregarProt(){
  if(protCarregando)return;protCarregando=true;
  try{prot=await (await fetch('/api/protecao',{cache:'no-store'})).json()}catch(e){prot={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
@@ -1666,8 +1694,9 @@ function viewProt(C){
    h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o processo suspeito é suspenso e a máquina fica isolada na rede até você desfazer aqui.':''} Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
    <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prConf" ${protOcupado?'disabled':''}>${protOcupado?'Instalando...':'Sim, instalar'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
   }else{
-   h+=`<div style="margin-top:12px;display:flex;gap:8px"><button class="pri" id="prInst" ${idOk&&prot.Suportado?'':'disabled'}>${inst?'Salvar alterações':'Instalar proteção'}</button>${inst?'<button id="prVoltar">Cancelar</button>':''}</div>`;
+   h+=`<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prInst" ${idOk&&prot.Suportado?'':'disabled'}>${inst?'Salvar alterações':'Instalar proteção'}</button><button id="prDesc" ${protDescOcupado?'disabled':''}>${protDescOcupado?'Procurando IPs...':'Descobrir IPs que acessam esta máquina'}</button>${inst?'<button id="prVoltar">Cancelar</button>':''}</div>`;
   }
+  h+=viewDescobrir(f);
   h+=`</div>`;
  }
  if(inst&&!protEditar){
@@ -1730,7 +1759,13 @@ function viewProt(C){
  const bl2=g('prListas');if(bl2)bl2.onclick=atualizarListas;
  C.querySelectorAll('button[data-r]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.r){desfazerId=x.dataset.r;render();return}desfazerResposta(x.dataset.r)});
  const bi=g('prInst');if(bi)bi.onclick=()=>{lerForm();protConfirmar='instalar';protMsg='';render()};
- const bv=g('prVoltar');if(bv)bv.onclick=()=>{protEditar=false;protForm=null;render()};
+ const bv=g('prVoltar');if(bv)bv.onclick=()=>{protEditar=false;protForm=null;protDesc=null;render()};
+ const bd=g('prDesc');if(bd)bd.onclick=()=>{lerForm();descobrirIps()};
+ C.querySelectorAll('input[data-dip]').forEach(x=>x.onchange=()=>{protDescSel[x.dataset.dip]=x.checked;render()});
+ const bdt=g('prDescTodos');if(bdt)bdt.onclick=()=>{arr(protDesc&&protDesc.Lista).forEach(x=>{if(x.Situacao==='Recomendado'&&!ipNaLista(x.Ip,protForm.Allowlist))protDescSel[x.Ip]=true});render()};
+ const bdn=g('prDescNenhum');if(bdn)bdn.onclick=()=>{protDescSel={};render()};
+ const bda=g('prDescAdd');if(bda)bda.onclick=()=>{lerForm();const novos=Object.keys(protDescSel).filter(k=>protDescSel[k]&&!ipNaLista(k,protForm.Allowlist));const atual=protForm.Allowlist.split(/\s+/).filter(Boolean);protForm.Allowlist=atual.concat(novos).join('\n');protMsg=`<div class="aviso ok"><b>${novos.length} IP(s) adicionados à rede liberada</b><span class="det">Confira a lista e clique em ${inst?'Salvar alterações':'Instalar proteção'} para valer.</span></div>`;protDesc=null;protDescSel={};render()};
+ const bdf=g('prDescFechar');if(bdf)bdf.onclick=()=>{protDesc=null;protDescSel={};render()};
  const bc=g('prCanc');if(bc)bc.onclick=()=>{protConfirmar='';render()};
  const bk=g('prConf');if(bk)bk.onclick=instalarProt;
  const be=g('prEditar');if(be)be.onclick=()=>{protEditar=true;protForm=null;protMsg='';render()};
@@ -1746,6 +1781,35 @@ async function instalarProt(){
  const r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false});
  protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  protOcupado=false;protConfirmar='';if(r.Ok){protEditar=false;protForm=null}prot=null;carregarProt();render();
+}
+function ip4num(ip){const p=ip.split('.');if(p.length!==4||p.some(x=>!/^\d{1,3}$/.test(x)||+x>255))return null;return((+p[0]<<24)>>>0)+(+p[1]<<16)+(+p[2]<<8)+(+p[3])}
+function ipNaLista(ip,texto){
+ const n=ip4num(ip);
+ return String(texto||'').split(/\s+/).filter(Boolean).some(e=>{
+  const [rede,bits]=e.split('/');if(rede===ip)return true;
+  const r=ip4num(rede);if(n===null||r===null)return false;
+  const b=bits===undefined?32:+bits;if(!(b>=0&&b<=32))return false;
+  const m=b===0?0:((0xFFFFFFFF<<(32-b))>>>0);return ((n&m)>>>0)===((r&m)>>>0)});
+}
+function viewDescobrir(f){
+ if(!protDesc)return '';
+ if(!protDesc.Ok)return `<div class="aviso er" style="margin-top:12px"><b>Não foi possível descobrir os IPs</b><span class="det">${esc(protDesc.Mensagem)}</span><div style="margin-top:8px"><button id="prDescFechar">Fechar</button></div></div>`;
+ const l=arr(protDesc.Lista),marcados=Object.keys(protDescSel).filter(k=>protDescSel[k]).length;
+ const nomeSit={Recomendado:'Recomendado',Neutro:'Confira',Suspeito:'Suspeito'},corSit={Recomendado:'OK',Neutro:'Info',Suspeito:'Critico'};
+ let h=`<div class="box" style="margin-top:12px"><h3 style="margin-top:0">IPs que conversam com esta máquina (${l.length})</h3>
+ <p class="det">Conexões abertas agora, logons com senha certa e acessos por área de trabalho remota dos últimos ${esc(protDesc.Dias)} dias, mais gateway e DNS. <b style="display:inline">Atacante também aparece aqui</b>: marque só os IPs que você conhece. Os recomendados já entraram com a senha certa ou são da sua rede; os suspeitos erraram a senha várias vezes ou já estão bloqueados.</p>`;
+ arr(protDesc.Avisos).forEach(a=>{h+=`<p class="det">Aviso: ${esc(a)}</p>`});
+ if(!l.length)h+='<p>Nenhum IP de fora encontrado.</p>';
+ else h+=tabela(['<span class="nw">Liberar</span>','IP','Situação','De onde','Detalhes','Último','<span class="nw">Senhas erradas 24 h</span>'],l.map(x=>{const ja=ipNaLista(x.Ip,f.Allowlist);return `<tr><td class="nw">${ja?'<span class="det">já liberado</span>':`<input type="checkbox" data-dip="${esc(x.Ip)}" ${protDescSel[x.Ip]?'checked':''}>`}</td><td class="nw"><b>${esc(x.Ip)}</b>${x.Privado?' <span class="det">rede local</span>':''}</td><td style="min-width:150px"><span class="tag ${corSit[x.Situacao]||'Info'}">${esc(nomeSit[x.Situacao]||x.Situacao)}</span><div class="det">${esc(x.Motivo)}</div></td><td class="det" style="min-width:120px">${esc(x.Origens)}</td><td class="det" style="min-width:260px">${esc(x.Detalhes)}</td><td class="nw">${x.Ultimo?fmt(x.Ultimo):'-'}</td><td class="num">${x.Falhas24h?`<span style="color:var(--critico)">${esc(x.Falhas24h)}</span>`:0}</td></tr>`}));
+ h+=`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prDescAdd" ${marcados?'':'disabled'}>Adicionar ${marcados} marcado(s) à rede liberada</button><button id="prDescTodos">Marcar recomendados</button><button id="prDescNenhum">Desmarcar todos</button><button id="prDescFechar">Fechar</button></div></div>`;
+ return h;
+}
+async function descobrirIps(){
+ protDescOcupado=true;protDesc=null;render();
+ const r=await postJson('/api/protecao/descobrir',{});
+ protDesc=r;protDescSel={};
+ if(r.Ok)arr(r.Lista).forEach(x=>{if(x.Situacao==='Recomendado'&&!ipNaLista(x.Ip,protForm?protForm.Allowlist:''))protDescSel[x.Ip]=true});
+ protDescOcupado=false;render();
 }
 async function removerProt(){
  protOcupado=true;render();
@@ -2439,8 +2503,23 @@ function Save-ConfigMaisDetect {
     try { $cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8 } catch {}
 }
 
-# Instala a proteção automática se ela estiver ligada no painel e ainda não estiver instalada (ou se as tarefas sumiram)
 $script:ProtAutoUltimo = ''
+# Botão "Descobrir IPs": quem conversa com esta máquina, para marcar na rede liberada
+function Invoke-DescobrirIpsPainel {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if (-not (Get-Command Get-MDConnectedIp -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não descobre IPs. Atualize a pasta mais-detect-protect.' }
+        $r = Get-MDConnectedIp -Dias 7 -ErrorAction Stop
+        $o.Add('Ok', $true)
+        $o.Add('Dias', $r.Dias)
+        $o.Add('Lista', @($r.Lista))
+        $o.Add('Avisos', @($r.Avisos))
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -Depth 4 -InputObject $o)
+}
+
+# Instala a proteção automática se ela estiver ligada no painel e ainda não estiver instalada (ou se as tarefas sumiram)
 function Invoke-GarantirProtecao {
     # Relê a opção do disco: a desinstalação de emergência do Protect desliga ProtecaoAutomatica no config.json
     try {
@@ -2678,6 +2757,10 @@ try {
                 '/api/protecao/instalar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-InstalarProtecaoPainel $req)
+                }
+                '/api/protecao/descobrir' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-DescobrirIpsPainel)
                 }
                 '/api/protecao/listas' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }

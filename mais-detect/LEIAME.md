@@ -1,4 +1,4 @@
-# Mais Detect v0.8: monitor contínuo
+# Mais Detect v0.8.1: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
@@ -59,6 +59,10 @@ A aba **Proteção** junta tudo do módulo `mais-detect-protect` no painel:
 - A aba também mostra se os scripts estão assinados digitalmente (veja `mais-detect-protect\assinatura`).
 - **Consultar ao vivo:** situação das tarefas, IPs bloqueados (com motivo, horário e validade, e botão **Desbloquear**), alertas de portas de risco e o registro da proteção. A aba se atualiza a cada 30 segundos.
 - **Alterar** a configuração ou **Remover** a proteção. Ao remover, você escolhe se os IPs bloqueados também são liberados. As correções e as portas fechadas pelo painel não mudam.
+
+## Descobrir IPs para a rede liberada
+
+Na aba Proteção, ao lado de "Instalar proteção" (ou "Salvar alterações"), o botão **Descobrir IPs que acessam esta máquina** lista quem conversa com ela: conexões abertas agora, logons com senha certa e acessos por área de trabalho remota dos últimos 7 dias, gateway e DNS. Cada IP vem marcado como Recomendado (entrou com a senha certa, é gateway/DNS ou rede local conectada), Confira (só conexão aberta) ou Suspeito (errou a senha 3+ vezes sem nunca entrar, ou já bloqueado). Os recomendados já vêm marcados; ajuste e clique em "Adicionar marcados à rede liberada", depois em Instalar/Salvar. Atacante também conversa com a máquina, por isso nada entra sem você marcar.
 
 ## Monitor em segundo plano (Sentinela)
 
