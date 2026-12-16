@@ -98,6 +98,19 @@ O painel chama estas funções (todas aceitam `-Confirm:$false` e devolvem objet
 
 **Emergência:** `Desinstalar-Protect-Emergencia.cmd` (dois cliques) remove as tarefas e desbloqueia todos os IPs, mesmo sem o painel. Também desliga "Manter a proteção sempre ativa" no `config.json` do Mais Detect, para ele não reinstalar a proteção sozinho; religue pela aba Bloqueio.
 
+## Mineração de criptomoeda (v0.8)
+
+A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
+
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso suspende o processo e bloqueia a saída do programa e dos IPs do pool no firewall.
+- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
+
+Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.
+
+**Bloqueios de IP agrupados:** os IPs bloqueados por força bruta ficam em poucas regras de firewall (`Mais Detect: bloqueio de IPs (força bruta) N`, até 500 IPs cada), e não mais uma regra por IP. Num ataque com centenas de IPs, criar uma regra por IP deixava o firewall do Windows e o log de eventos em 100% de CPU. A Sentinela junta os bloqueios novos e atualiza o firewall no máximo a cada 10 s; desbloquear e o vencimento só tiram o IP da regra. Bloqueios de versões antigas são convertidos na instalação. A rodada periódica de força bruta não relê o log quando a Sentinela está rodando, e a tarefa antiga "Protecao forca bruta (evento)" é removida se tiver sobrado.
+
+**Componente nativo e modo reserva:** a parte em C# da Sentinela é compilada uma vez só, na instalação (pelo painel), para `C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.<hash>.dll`. A tarefa só carrega essa DLL, sem chamar o compilador (csc.exe), que alguns antivírus seguram (ex.: Trellix). Se não houver DLL e o compilador não responder em 90 s, a Sentinela roda no **modo reserva** (só PowerShell), com a mesma proteção. O painel mostra o modo. Se ela travar, um cão de guarda interno encerra o processo após 5 min sem sinal e grava no `auto.log` em que etapa travou; o Mais Detect e a tarefa religam.
+
 ## Como funciona a segurança das ações
 
 - **Confirmação:** toda função que muda a máquina usa `ConfirmImpact = 'High'`, então o PowerShell pergunta antes de cada ação. `-WhatIf` mostra o que seria feito sem fazer.

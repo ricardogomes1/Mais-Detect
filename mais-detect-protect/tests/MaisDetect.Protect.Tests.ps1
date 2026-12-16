@@ -47,6 +47,8 @@ Describe 'Bloqueio e desfazer' {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Remove-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
         $script:pol = [pscustomobject]@{
             ClientId = 'acme'; ClientName = 'Acme'
             Allowlist = @('127.0.0.1/32', '192.168.0.0/16')
@@ -106,8 +108,28 @@ Describe 'Bloqueio e desfazer' {
         # Sem -Confirm:$false: se pedisse confirmação, o teste travaria/falharia.
         $out = Invoke-MDBruteForceProtection -Automatico -Policy $pol
         @($out).Count | Should -Be 2
-        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 2
+        # Os 2 IPs vão juntos numa regra só, criada uma vez no fim da rodada.
+        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 1 -Exactly -ParameterFilter { @($RemoteAddress).Count -eq 2 }
         @(Get-MDAction | Where-Object Motivo -like '[[]auto]*').Count | Should -Be 2
+    }
+    It 'IPs bloqueados ficam agrupados: a regra só é reescrita quando a lista muda' {
+        Block-MDRemoteIP -Ip '203.0.113.1' -Policy $pol -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 1 -Exactly -ParameterFilter { $Name -eq 'MaisDetect-BloqueioIPs-1' }
+        $b = Block-MDRemoteIP -Ip '203.0.113.2' -Policy $pol -Confirm:$false
+        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 1 -Exactly
+        Should -Invoke -ModuleName MaisDetect.Protect Set-NetFirewallRule -Times 1 -Exactly -ParameterFilter { @($RemoteAddress).Count -eq 2 }
+        InModuleScope MaisDetect.Protect { Sync-MDIpBlockRules } | Should -Be 0
+        Unblock-MDIP -Id $b.Id -Confirm:$false
+        Should -Invoke -ModuleName MaisDetect.Protect Set-NetFirewallRule -Times 1 -Exactly -ParameterFilter { @($RemoteAddress).Count -eq 1 -and @($RemoteAddress)[0] -eq '203.0.113.1' }
+    }
+    It 'bloqueio antigo (uma regra por IP) passa para a regra agrupada' {
+        InModuleScope MaisDetect.Protect {
+            Add-MDJournalEntry -Tipo 'BloqueioIP' -Alvo '203.0.113.77' -ClientId 'acme' -Motivo 'antigo' -Desfazer @{ RegraFirewall = 'MaisDetect-acme-IP-velha'; Ip = '203.0.113.77' } | Out-Null
+            Sync-MDIpBlockRules | Out-Null
+        }
+        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 1 -Exactly -ParameterFilter { @($RemoteAddress) -contains '203.0.113.77' }
+        Should -Invoke -ModuleName MaisDetect.Protect Remove-NetFirewallRule -Times 1 -Exactly -ParameterFilter { $Name -eq 'MaisDetect-acme-IP-velha' }
+        (Get-MDAction)[0].Desfazer.Agrupada | Should -BeTrue
     }
     It 'modo automático não faz nada se a política desligar' {
         Mock -ModuleName MaisDetect.Protect Get-MDFailedLogon { [pscustomobject]@{ Ip = '198.51.100.9'; Falhas = 30; MaxEmRajada = 1; Usuarios = 'x' } }
@@ -186,6 +208,8 @@ Describe 'API do painel' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Remove-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Unregister-ScheduledTask { }
         Mock -ModuleName MaisDetect.Protect Get-ScheduledTask { }
@@ -234,6 +258,8 @@ Describe 'Listas de atacantes' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Remove-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Write-EventLog { }
         Mock -ModuleName MaisDetect.Protect New-EventLog { }
@@ -282,6 +308,8 @@ Describe 'Ransomware' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Remove-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Write-EventLog { }
         Mock -ModuleName MaisDetect.Protect New-EventLog { }
@@ -367,6 +395,9 @@ Describe 'Pausar e retomar bloqueios' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { [pscustomobject]@{ Name = $Name } } -ParameterFilter { $Name -eq 'MaisDetect-BloqueioIPs-1' }
         Mock -ModuleName MaisDetect.Protect Disable-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Enable-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Start-ScheduledTask { }
@@ -381,15 +412,16 @@ Describe 'Pausar e retomar bloqueios' {
         $st = Stop-MDBlocking -Confirm:$false
         $st.BloqueioPausado | Should -BeTrue
         $st.PausadoEm | Should -Not -BeNullOrEmpty
-        Should -Invoke -ModuleName MaisDetect.Protect Disable-NetFirewallRule -Times 1 -Exactly -ParameterFilter { $Name -eq $ip.Desfazer.RegraFirewall }
+        # IPs ficam na regra agrupada: a pausa a desabilita pela política (Enabled False).
+        Should -Invoke -ModuleName MaisDetect.Protect Set-NetFirewallRule -Times 1 -Exactly -ParameterFilter { $Enabled -eq 'False' }
 
         Mock -ModuleName MaisDetect.Protect Get-MDFailedLogon { [pscustomobject]@{ Ip = '198.51.100.30'; Falhas = 50; MaxEmRajada = 5; Usuarios = 'x' } }
         Invoke-MDBruteForceProtection -Automatico | Out-Null
-        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 2 -Exactly   # só os 2 bloqueios manuais acima
+        Should -Invoke -ModuleName MaisDetect.Protect New-NetFirewallRule -Times 1 -Exactly   # só a porta; o IP entrou na regra agrupada (Set)
 
         $st = Start-MDBlocking -Confirm:$false
         $st.BloqueioPausado | Should -BeFalse
-        Should -Invoke -ModuleName MaisDetect.Protect Enable-NetFirewallRule -Times 1 -Exactly
+        Should -Invoke -ModuleName MaisDetect.Protect Set-NetFirewallRule -Times 2 -Exactly -ParameterFilter { $Enabled -eq 'True' }   # bloqueio + retomada
     }
 }
 
@@ -464,6 +496,8 @@ Describe 'Sentinela: força bruta em tempo real' {
     It 'bloqueia fora da rede liberada, respeita a rede liberada e a pausa' {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
         Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Set-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-NetFirewallRule { }
         Mock -ModuleName MaisDetect.Protect Write-EventLog { }
         Mock -ModuleName MaisDetect.Protect New-EventLog { }
         InModuleScope MaisDetect.Protect {
@@ -535,6 +569,46 @@ Describe 'Sentinela: criptografia em massa' {
             $tk = (Get-Date).Ticks.ToString()
             $m = Read-MDFileEvent -Evento @('Changed', 'C:\Users\x\Documents\!MaisDetect-nao-apagar.docx', '', $tk) -Estado $st -Policy $pol -Iscas @($isca)
             $m | Should -BeLike '*isca*'
+        }
+    }
+}
+
+Describe 'Mineração' {
+    It 'reconhece minerador pelo nome e pela linha de comando' {
+        InModuleScope MaisDetect.Protect {
+            Test-MDMinerCommand -Nome 'xmrig.exe' -Linha '' | Should -BeLike '*xmrig*'
+            Test-MDMinerCommand -Nome 'svc.exe' -Linha 'svc.exe -o stratum+tcp://pool.supportxmr.com:3333 -u 4AbC' | Should -BeLike '*stratum+tcp://*'
+            Test-MDMinerCommand -Nome 'svc.exe' -Linha 'svc.exe --donate-level 1 -a rx/0' | Should -Not -BeNullOrEmpty
+            Test-MDMinerCommand -Nome 'chrome.exe' -Linha 'chrome.exe --type=renderer' | Should -BeNullOrEmpty
+            Test-MDMinerCommand -Nome 'notepad.exe' -Linha 'notepad.exe C:\docs\miner.txt' | Should -BeNullOrEmpty
+        }
+    }
+    It 'lê o evento 4688' {
+        InModuleScope MaisDetect.Protect {
+            $x = [xml]'<Event><EventData><Data Name="NewProcessId">0x1f4</Data><Data Name="NewProcessName">C:\Users\x\AppData\Local\Temp\xmrig.exe</Data><Data Name="CommandLine">xmrig.exe -o pool:3333</Data><Data Name="SubjectDomainName">D</Data><Data Name="SubjectUserName">u</Data><Data Name="ParentProcessName">C:\Windows\explorer.exe</Data></EventData></Event>'
+            $p = ConvertFrom-MDProcessEvent -Xml $x
+            $p.Pid | Should -Be 500
+            $p.Nome | Should -Be 'xmrig.exe'
+        }
+    }
+    It 'sinal fraco só alerta uma vez e não suspende' {
+        InModuleScope MaisDetect.Protect {
+            Mock Write-MDAlert { }
+            Mock Suspend-MDProcess { }
+            $pol = Get-MDDefaultPolicy
+            $st = New-MDMiningState
+            $d = [pscustomobject]@{ Pid = 1234; Nome = 'x.exe'; Caminho = 'C:\Users\x\AppData\x.exe'; Motivo = 'CPU alta'; Forte = $false; Ips = @(); Cpu = 90 }
+            Invoke-MDMiningResponse -Deteccao $d -Policy $pol -Estado $st -Confirm:$false | Should -BeTrue
+            Invoke-MDMiningResponse -Deteccao $d -Policy $pol -Estado $st -Confirm:$false | Should -BeFalse
+            Should -Invoke Write-MDAlert -Times 1 -Exactly
+            Should -Invoke Suspend-MDProcess -Times 0 -Exactly
+        }
+    }
+    It 'política sem o bloco Mineracao recebe o padrão' {
+        InModuleScope MaisDetect.Protect {
+            $tmp = Join-Path ([IO.Path]::GetTempPath()) "md-pol-$(New-MDId).json"
+            '{"ClientId":"teste"}' | Set-Content -LiteralPath $tmp -Encoding UTF8
+            try { (Import-MDPolicy -Path $tmp).Mineracao.Ativo | Should -BeTrue } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
         }
     }
 }

@@ -112,19 +112,43 @@ try {
         $f2 = [pscustomobject]@{ Ip = $ipTeste; Usuario = 'teste'; Quando = $t2; Fonte = 'Teste' }
         $null = Test-MDLoginFailure -Estado $estado -Falha $f1 -Policy $pol
         $dec = Test-MDLoginFailure -Estado $estado -Falha $f2 -Policy $pol
-        if ($dec) { Invoke-MDSentinelBlock -Decisao $dec -Policy $pol -Estado $estado -Contadores $c }
+        if ($dec) { Invoke-MDSentinelBlock -Decisao $dec -Policy $pol -Estado $estado -Contadores $c; Sync-MDIpBlockRules | Out-Null }
         @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'BloqueioIP' -and $_.Alvo -eq $ipTeste })
     } $pol $ipTeste
     $acao = @($acao)
     if ($acao.Count -gt 0) {
-        Ok "IP $ipTeste bloqueado no firewall (regra $($acao[0].Desfazer.RegraFirewall)). Deve aparecer na aba Proteção e gerar alerta."
+        Ok "IP $ipTeste bloqueado no firewall (regras agrupadas 'Mais Detect: bloqueio de IPs'). Deve aparecer na aba Proteção e gerar alerta."
         $r = (Read-Host '  Desbloquear o IP de teste agora? [S/n]').Trim().ToLower()
         if ($r -ne 'n' -and $r -ne 'nao' -and $r -ne 'não') { Unblock-MDIP -Id $acao[0].Id -Confirm:$false; Ok 'Desbloqueado.' }
     } elseif ([bool]$pol.BloqueioPausado) { Info 'Os bloqueios estão parados (aba Bloqueio): a Sentinela só registra. Inicie os bloqueios e teste de novo.' }
     else { Falha 'Não bloqueou. Mande o registro (auto.log) para análise.' }
 
+    if ([bool]$pol.Mineracao.Ativo) {
+        Titulo '4) Mineração simulada (cópia do ping.exe com o nome xmrig.exe)'
+        Info 'Nada minera de verdade: é o ping do Windows com nome de minerador. A Sentinela deve suspender e bloquear a saída dele.'
+        $dirM = Join-Path $env:TEMP ('MaisDetect-Teste-' + (Get-Date -Format 'HHmmss'))
+        New-Item -ItemType Directory -Path $dirM -Force | Out-Null
+        $falso = Join-Path $dirM 'xmrig.exe'
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $falso
+        $antesM = Contador $st 'Mineradores'
+        $inicioM = Get-Date
+        $procM = Start-Process -FilePath $falso -ArgumentList '-n 150 127.0.0.1' -WindowStyle Hidden -PassThru
+        Info "Programa de teste rodando (PID $($procM.Id)). Esperando a Sentinela (até 80 s)..."
+        $stM = Esperar-Contador 'Mineradores' $antesM 80
+        if ((Contador $stM 'Mineradores') -gt $antesM) { Ok "A Sentinela reagiu: $($stM.UltimaDeteccao)" }
+        else { Falha 'A Sentinela não reagiu ao minerador de teste. Mande o registro abaixo.'; if (Test-Path -LiteralPath $logArq) { @(Get-Content -LiteralPath $logArq -Tail 10 -Encoding UTF8) | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } } }
+        $respM = @(Get-MDAction -Status Ativa | Where-Object { ($_.Tipo -eq 'BloqueioMineracao' -or $_.Tipo -eq 'ProcessoSuspenso') -and ([datetime]$_.CriadoEm -ge $inicioM.AddSeconds(-5)) })
+        foreach ($a in $respM) { Info "Resposta: $($a.Tipo) - $($a.Alvo)" }
+        foreach ($a in $respM) { Undo-MDAction -Id $a.Id -Confirm:$false }
+        if ($respM.Count -gt 0) { Ok 'Respostas do teste desfeitas (processo retomado e regra de firewall removida).' }
+        Stop-Process -Id $procM.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        Remove-Item -LiteralPath $dirM -Recurse -Force -ErrorAction SilentlyContinue
+        Info 'Programa de teste encerrado e apagado.'
+    }
+
     if ($SemCriptografia) { return }
-    Titulo '4) Criptografia em massa simulada'
+    Titulo '5) Criptografia em massa simulada'
     Write-Host '  A Sentinela vai reagir DE VERDADE: alerta crítico e isolamento da rede (SMB de saída: a máquina' -ForegroundColor Yellow
     Write-Host '  perde acesso a pastas de rede até desfazer). Se algum programa estiver gravando muito no disco' -ForegroundColor Yellow
     Write-Host '  na hora, ele pode ser suspenso. No fim este teste oferece desfazer tudo.' -ForegroundColor Yellow

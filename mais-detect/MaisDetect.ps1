@@ -38,7 +38,7 @@ param(
     [switch]$SemNavegador
 )
 
-$VersaoAgente = '0.8.2'
+$VersaoAgente = '0.10.1'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -140,6 +140,8 @@ if ($Instalar) {
     if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
     $dest = Join-Path $destDir 'MaisDetect.ps1'
     Copy-Item -LiteralPath $Script -Destination $dest -Force
+    $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
+    if ((Test-Path -LiteralPath $redeOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $redeOrig -Destination (Join-Path $destDir 'MaisDetect.Rede.ps1') -Force }
     $protOrig = Find-ProtectDir
     $protDest = Join-Path $destDir 'protect'
     if ($protOrig -and ($protOrig -ne $protDest)) {
@@ -166,7 +168,7 @@ if ($Instalar) {
 $FuncoesAlerta = {
 Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
 $script:CamposSecretos = @('Email.Senha', 'Telegram.Token', 'WhatsApp.ApiKey', 'WhatsApp.Url')
-$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Criticos":true,"Alertas":false},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
+$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Mineracao":true,"Criticos":true,"Alertas":false},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
 
 # Segredos cifrados com DPAPI da máquina: só esta máquina consegue ler
 function Protect-MDSegredo([string]$Texto) {
@@ -312,6 +314,7 @@ function Get-CategoriaAlerta($e) {
     $tipo = "$($e.Tipo)"
     $msg = "$($e.Mensagem)"
     if ($tipo -eq 'Proteção: ransomware') { return 'Ransomware' }
+    if ($tipo -eq 'Proteção: mineração') { return 'Mineracao' }
     if ($tipo -like 'Proteção: IP bloqueado*') { return 'ForcaBruta' }
     if ($tipo -like 'Possível força bruta*') { return 'ForcaBruta' }
     if ($msg -like 'Novo ADMINISTRADOR*') { return 'Administrador' }
@@ -419,6 +422,25 @@ function Add-Finding {
 
 function Get-RegValue([string]$Path, [string]$Name) {
     try { (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name } catch { $null }
+}
+
+# Comandos que nem todo Windows tem (Server 2012/2012 R2, edições Home, recursos não instalados).
+function Test-Comando([string]$Nome) { return [bool](Get-Command -Name $Nome -ErrorAction SilentlyContinue) }
+
+# BitLocker do disco do sistema: 'On', 'Off' ou $null (não disponível). Cmdlet, senão WMI (não depende do idioma).
+function Get-BitLockerSistema {
+    if (Test-Comando 'Get-BitLockerVolume') {
+        try {
+            $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+            if ($bl) { if ("$($bl.ProtectionStatus)" -eq 'On') { return 'On' } else { return 'Off' } }
+        } catch { }
+    }
+    try {
+        $v = Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
+            -Filter "DriveLetter='$($env:SystemDrive)'" -OperationTimeoutSec 30 -ErrorAction Stop | Select-Object -First 1
+        if ($v) { if ([int]$v.ProtectionStatus -eq 1) { return 'On' } else { return 'Off' } }
+    } catch { }
+    return $null
 }
 
 function Invoke-Check([string]$Nome, [scriptblock]$Bloco) {
@@ -546,7 +568,20 @@ function Invoke-Verificacao {
             $outros = @($avs | Where-Object { $_.displayName -notmatch 'Defender' })
             if ($outros.Count -gt 0) { Add-Finding 'Antivírus' 'Antivírus de terceiros' 'Info' ((@($outros | ForEach-Object { $_.displayName })) -join ', ') }
         }
-        $mp = Get-MpComputerStatus -ErrorAction Stop
+        $temOutro = @($avs | Where-Object { $_.displayName -notmatch 'Defender' }).Count -gt 0
+        if (-not (Test-Comando 'Get-MpComputerStatus')) {
+            if ($temOutro) { Add-Finding 'Antivírus' 'Windows Defender' 'Info' 'Não instalado nesta máquina; outro antivírus está ativo.' }
+            elseif ($avs.Count -eq 0) { Add-Finding 'Antivírus' 'Antivírus não identificado' 'Alerta' 'Windows Defender não está instalado e o Windows não informou outro antivírus (servidores não informam).' 'Confira se há antivírus instalado.' }
+            return
+        }
+        $mp = $null
+        try { $mp = Get-MpComputerStatus -ErrorAction Stop }
+        catch {
+            # Defender desligado (serviço parado), comum quando há outro antivírus.
+            if ($temOutro) { Add-Finding 'Antivírus' 'Windows Defender' 'Info' 'Desligado; outro antivírus está ativo.' }
+            else { Add-Finding 'Antivírus' 'Windows Defender sem resposta' 'Alerta' "O Defender não respondeu: $($_.Exception.Message)" 'Confira se há antivírus ativo.' }
+            return
+        }
         $Inventario.Defender = [ordered]@{
             Antivirus = $mp.AntivirusEnabled; TempoReal = $mp.RealTimeProtectionEnabled; Comportamento = $mp.BehaviorMonitorEnabled
             ProtecaoAdulteracao = $mp.IsTamperProtected; IdadeAssinaturas = $mp.AntivirusSignatureAge
@@ -621,7 +656,19 @@ function Invoke-Verificacao {
 
     # ------------------------------------------------------------ Serviços
     Invoke-Check 'Serviços' {
-        $smb = Get-SmbServerConfiguration -ErrorAction SilentlyContinue
+        $smb = $null
+        if (Test-Comando 'Get-SmbServerConfiguration') { try { $smb = Get-SmbServerConfiguration -ErrorAction Stop } catch { } }
+        if (-not $smb) {
+            # Plano B pelo registro (sem o valor, o SMBv1 vem ligado nas versões antigas).
+            $parSmb = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'
+            $v1 = Get-RegValue $parSmb 'SMB1'
+            $ass = Get-RegValue $parSmb 'RequireSecuritySignature'
+            $smb1Lig = ($null -eq $v1) -or ([int]$v1 -ne 0)
+            $assLig = ([int]$ass -eq 1)
+            $smb = New-Object PSObject
+            $smb | Add-Member -NotePropertyName EnableSMB1Protocol -NotePropertyValue $smb1Lig
+            $smb | Add-Member -NotePropertyName RequireSecuritySignature -NotePropertyValue $assLig
+        }
         if ($smb) {
             if ($smb.EnableSMB1Protocol) { Add-Finding 'Serviços' 'SMBv1 habilitado' 'Critico' 'Protocolo explorado pelo WannaCry/EternalBlue.' 'Set-SmbServerConfiguration -EnableSMB1Protocol $false' }
             else { Add-Finding 'Serviços' 'SMBv1' 'OK' 'Desabilitado.' }
@@ -717,7 +764,21 @@ function Invoke-Verificacao {
 
     # ------------------------------------------------------------ Contas
     Invoke-Check 'Contas' {
-        $users = Get-LocalUser -ErrorAction Stop
+        if (Test-Comando 'Get-LocalUser') { $users = @(Get-LocalUser -ErrorAction Stop) }
+        else {
+            # Server 2012/2012 R2: sem o módulo de contas locais, usa WMI (sem data do último logon).
+            $users = @(Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -OperationTimeoutSec 30 -ErrorAction Stop | ForEach-Object {
+                $sidW = New-Object Security.Principal.SecurityIdentifier($_.SID)
+                $ativaW = -not [bool]$_.Disabled
+                $uw = New-Object PSObject
+                $uw | Add-Member -NotePropertyName Name -NotePropertyValue ([string]$_.Name)
+                $uw | Add-Member -NotePropertyName Enabled -NotePropertyValue $ativaW
+                $uw | Add-Member -NotePropertyName SID -NotePropertyValue $sidW
+                $uw | Add-Member -NotePropertyName PasswordRequired -NotePropertyValue ([bool]$_.PasswordRequired)
+                $uw | Add-Member -NotePropertyName LastLogon -NotePropertyValue $null
+                $uw
+            })
+        }
         $Inventario.Contas = @($users | ForEach-Object {
             $ul = ''
             if ($_.LastLogon) { $ul = $_.LastLogon.ToString('s') }
@@ -766,11 +827,10 @@ function Invoke-Verificacao {
         elseif ((Get-RegValue $pol 'ConsentPromptBehaviorAdmin') -eq 0) { Add-Finding 'Configurações' 'UAC sem confirmação para administradores' 'Alerta' 'Elevação acontece sem aviso.' 'Restaurar o nível padrão do UAC.' }
         else { Add-Finding 'Configurações' 'UAC' 'OK' 'Ativo.' }
 
-        $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
-        if ($bl) {
-            if ("$($bl.ProtectionStatus)" -ne 'On') { Add-Finding 'Configurações' 'Disco do sistema sem criptografia' 'Alerta' "BitLocker em $($env:SystemDrive): $($bl.ProtectionStatus)" 'Ativar o BitLocker (importante em notebooks).' }
-            else { Add-Finding 'Configurações' 'BitLocker' 'OK' "Ativo em $($env:SystemDrive)." }
-        } elseif ($EhAdmin) { Add-Finding 'Configurações' 'BitLocker' 'Info' 'Não disponível nesta edição do Windows.' }
+        $bl = Get-BitLockerSistema
+        if ($bl -eq 'On') { Add-Finding 'Configurações' 'BitLocker' 'OK' "Ativo em $($env:SystemDrive)." }
+        elseif ($bl -eq 'Off') { Add-Finding 'Configurações' 'Disco do sistema sem criptografia' 'Alerta' "BitLocker desligado em $($env:SystemDrive)." 'Ativar o BitLocker (importante em notebooks).' }
+        elseif ($EhAdmin) { Add-Finding 'Configurações' 'BitLocker' 'Info' 'BitLocker não disponível (edição do Windows ou recurso não instalado no servidor).' }
 
         try {
             if (Confirm-SecureBootUEFI -ErrorAction Stop) { Add-Finding 'Configurações' 'Secure Boot' 'OK' 'Ativo.' }
@@ -792,7 +852,8 @@ function Invoke-Verificacao {
     }
     Invoke-Pesado 'PowerShell 2.0' {
         if ($EhAdmin) {
-            $ps2 = Get-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root -ErrorAction SilentlyContinue
+            $ps2 = $null
+            if (Test-Comando 'Get-WindowsOptionalFeature') { try { $ps2 = Get-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root -ErrorAction Stop } catch { } }
             if ($ps2 -and "$($ps2.State)" -eq 'Enabled') { Add-Finding 'Configurações' 'PowerShell 2.0 habilitado' 'Alerta' 'Versão antiga usada para burlar o AMSI e logs.' 'Desabilitar o recurso PowerShell 2.0.' }
         }
     }
@@ -1007,6 +1068,7 @@ function Get-EventosProtect {
         $tipo = 'Proteção: ' + $tp
         if ($tp -eq 'ForcaBruta') { $tipo = 'Proteção: IP bloqueado (força bruta)' }
         elseif ($tp -eq 'Ransomware') { $tipo = 'Proteção: ransomware' }
+        elseif ($tp -eq 'Mineracao') { $tipo = 'Proteção: mineração' }
         elseif ($tp -eq 'ListaAmeaca') { $tipo = 'Proteção: lista de ameaças' }
         $ev += Novo-Evento $st $tipo "$($a.Mensagem)" $quando.ToString('s')
     }
@@ -1391,6 +1453,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
 /* 16:9: em telas largas os cartoes ficam ao lado do grafico, sobra mais altura para as tabelas */
 @media (min-width:1200px){.topo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;margin-bottom:14px}.topo>.cards{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}.topo>.cards>.card:last-child{grid-column:span 2}.topo>.box{margin:0;display:flex;flex-direction:column;justify-content:center}}
 @media (min-width:1700px){.wrap{max-width:1880px}}
+@media (min-width:761px){.cards.cards-prot{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
 /* abas dividem a largura da tela por igual */
 @media (min-width:761px){.tabs{gap:6px}.tabs button{flex:1 1 0;min-width:max-content;text-align:center;white-space:nowrap}}
 .cards{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
@@ -1398,8 +1461,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
 .scroll>table{min-width:620px}
 h3{margin:18px 0 10px}
 .box div[style*="max-width:620px"]{max-width:1100px!important;align-items:start;column-gap:24px!important}
-@media (min-width:900px){.box div[style*="max-width:620px"]{grid-template-columns:repeat(2,minmax(0,1fr))}.box div[style*="max-width:620px"]>label:has(textarea){grid-column:1/-1}}
-.box div[style*="max-width:620px"] textarea{min-height:96px;resize:vertical}
+@media (min-width:900px){.box div[style*="max-width:620px"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.box div[style*="max-width:620px"] textarea{min-height:72px;max-height:180px;resize:vertical}
 input:not([type=checkbox]),select,textarea{max-width:100%}
 @media (max-width:760px){
  header{flex-direction:column;align-items:flex-start}
@@ -1411,6 +1474,80 @@ input:not([type=checkbox]),select,textarea{max-width:100%}
  .scroll>table{min-width:560px}
  .kv{grid-template-columns:1fr;gap:0}.kv div:nth-child(odd){margin-top:8px;font-size:12px}
 }
+/* ===== Visual Mais Dados (v0.11): paleta da marca (azul-marinho + azul + ciano), claro e escuro ===== */
+:root{--bg:#f1f4fa;--card:#fff;--tx:#14203d;--mut:#5d6b87;--bd:#dfe5f0;--acc:#1e44d8;--acc2:#19b8e6;--sel:#eaf0ff;--th:#f6f8fc;--hv:#f4f7fe;
+ --critico:#d92d20;--alerta:#dc6803;--info:#1e6fd9;--ok:#12a150;--erro:#7a5af8;
+ --critico-s:#fdecea;--alerta-s:#fef3e2;--info-s:#e8f1fd;--ok-s:#e4f6ec;--erro-s:#f0ecfe;
+ --marca1:#0a1659;--marca2:#1a2fb5;--sombra:0 1px 2px rgba(16,24,64,.06),0 2px 8px rgba(16,24,64,.05)}
+@media (prefers-color-scheme:dark){:root{--bg:#070c1c;--card:#0f1730;--tx:#e7ecf7;--mut:#93a0bd;--bd:#1f2b4d;--acc:#3d68ff;--acc2:#22c3f0;--sel:#17244d;--th:#0c1429;--hv:#142041;
+ --critico:#f97066;--alerta:#fdb022;--info:#53a5f5;--ok:#32d583;--erro:#a48afb;
+ --critico-s:rgba(249,112,102,.14);--alerta-s:rgba(253,176,34,.14);--info-s:rgba(83,165,245,.14);--ok-s:rgba(50,213,131,.13);--erro-s:rgba(164,138,251,.15);
+ --marca1:#08113f;--marca2:#1a2fb5;--sombra:0 1px 2px rgba(0,0,0,.3)}}
+body{background:var(--bg);-webkit-font-smoothing:antialiased}
+/* faixa da marca no topo */
+header{background:linear-gradient(115deg,var(--marca1) 0%,#0f1f86 55%,var(--marca2) 100%);color:#fff;border-radius:14px;padding:14px 18px;margin-bottom:14px;box-shadow:0 6px 20px rgba(10,22,89,.18);position:relative;overflow:hidden}
+header::after{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(34,195,240,.28),transparent 70%);pointer-events:none}
+header>*{position:relative;z-index:1}
+header h1{color:#fff;font-weight:650;letter-spacing:-.01em}header .sub{color:rgba(255,255,255,.75)}header .sub b{color:#fff}
+.marca img{width:52px;height:52px;border-radius:12px;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.empresa{color:var(--acc2);letter-spacing:.14em}
+header .pill{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:#fff}
+header button{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.28);color:#fff}
+header button:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.5)}
+header button.pri{background:var(--acc2);border-color:var(--acc2);color:#06123f;font-weight:600}
+header button.pri:hover{background:#4fd0f5;border-color:#4fd0f5}
+.dot{box-shadow:0 0 0 3px rgba(18,161,80,.25)}.dot.run{box-shadow:0 0 0 3px rgba(30,111,217,.3)}
+/* botoes */
+button{border-radius:9px;transition:background .15s,border-color .15s,color .15s}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}button.pri:hover{filter:brightness(1.08);color:#fff}
+button:disabled:hover{border-color:var(--bd);color:inherit}
+/* cartoes e caixas */
+.card,.box,.aviso{border-radius:12px;box-shadow:var(--sombra)}
+.card{position:relative;padding:12px 14px 12px 16px;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:transparent}
+.topo .card:nth-child(1)::before{background:linear-gradient(var(--acc),var(--acc2))}
+.topo .card:nth-child(2)::before{background:var(--critico)}.topo .card:nth-child(3)::before{background:var(--alerta)}
+.topo .card:nth-child(4)::before{background:var(--info)}.topo .card:nth-child(5)::before{background:var(--acc2)}
+.card .l{font-size:11px;font-weight:600;letter-spacing:.07em}.card .n{font-size:26px;line-height:1.2;margin-top:2px}
+#cScore::after{content:" /100";font-size:13px;font-weight:500;color:var(--mut)}
+#grafico svg{height:96px}
+.topo>.box{padding:12px 14px}
+/* abas: barra unica, aba ativa em azul da marca */
+.tabs{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:5px;margin:14px 0 12px;box-shadow:var(--sombra);position:sticky;top:6px;z-index:5}
+.tabs button{border:0;border-radius:8px;background:transparent;color:var(--mut);font-weight:500;padding:8px 10px}
+.tabs button:hover{background:var(--hv);color:var(--tx)}
+.tabs button.on{background:var(--acc);color:#fff;border:0;box-shadow:0 2px 6px rgba(30,68,216,.3)}
+/* filtros */
+.chips button{background:var(--card);color:var(--mut);border-color:var(--bd);padding:4px 12px}
+.chips button.on{outline:0;background:var(--sel);border-color:var(--acc);color:var(--acc);font-weight:600}
+/* tabelas */
+.scroll{border:1px solid var(--bd);border-radius:12px;background:var(--card);box-shadow:var(--sombra)}
+.scroll>table{border:0;border-radius:0}
+table{border-radius:12px}
+th{background:var(--th);font-size:11px;letter-spacing:.06em;padding-top:10px;padding-bottom:10px}
+td{border-bottom-color:var(--bd)}tbody tr:last-child>td{border-bottom:0}
+tbody tr:hover>td{background:var(--hv)}
+/* selos de status: fundo suave e texto na cor */
+.tag{border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:600;color:var(--tx)}
+.tag.Critico{background:var(--critico-s);color:var(--critico)}.tag.Alerta{background:var(--alerta-s);color:var(--alerta)}
+.tag.Info{background:var(--info-s);color:var(--info)}.tag.OK{background:var(--ok-s);color:var(--ok)}.tag.Erro{background:var(--erro-s);color:var(--erro)}
+.tag::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+/* avisos com fundo da cor */
+.aviso{border-left-width:4px}
+.aviso.ok{background:var(--ok-s)}.aviso.al{background:var(--alerta-s)}.aviso.er{background:var(--critico-s)}.aviso.in{background:var(--info-s);border-left-color:var(--acc)}
+.aviso.ok,.aviso.al,.aviso.er,.aviso.in{border-top-color:transparent;border-right-color:transparent;border-bottom-color:transparent;box-shadow:none}
+/* campos */
+input:not([type=checkbox]),select,textarea{border-radius:9px!important}
+input:not([type=checkbox]):focus,select:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:-1px;border-color:var(--acc)!important}
+h3{font-size:15px;font-weight:650}
+a{color:var(--acc)}
+#rodape{border-top:1px solid var(--bd);padding-top:12px}
+@media (max-width:760px){header{padding:12px 14px}.tabs{position:static}}
+@media print{:root{--critico:#d92d20;--alerta:#dc6803;--info:#1e6fd9;--ok:#12a150;--erro:#7a5af8;--critico-s:#fdecea;--alerta-s:#fef3e2;--info-s:#e8f1fd;--ok-s:#e4f6ec;--erro-s:#f0ecfe;--acc:#1e44d8}
+ #impressao .empresa{color:#1e44d8}#impressao .cab{border-bottom:3px solid #1e44d8}#impressao h1{color:#0a1659}#impressao h2{color:#0a1659}
+ #impressao th{background:#f3f6fc;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .resumo div{border-left:4px solid #1e44d8!important;background:#f6f8fc;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media print{
  :root{--bg:#fff;--card:#fff;--tx:#111;--mut:#555;--bd:#ccc}
  body{background:#fff;color:#111;font-size:10.5pt}
@@ -1456,7 +1593,7 @@ const tag=s=>`<span class="tag ${esc(s)}">${esc(nomeSt[s]||s)}</span>`;
 const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
 const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
 let E=null,st=null,aba='achados',filtro='*',ultVista=null;
-const abas=[['achados','Achados'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']];
+const abas=[['achados','Achados'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']];
 
 function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
 
@@ -1502,6 +1639,8 @@ function render(){
   viewBloq(C);
  }else if(aba==='inventario'){
   viewInv(C,R);
+ }else if(aba==='rede'){
+  viewRede(C);
  }else if(aba==='alertas'){
   viewAlertas(C);
  }else{
@@ -1679,16 +1818,17 @@ function viewProt(C){
  }
  if(!inst||protEditar){
   const sug=prot.Sugestao||{};
-  if(!protForm)protForm={ClientName:(S&&S.ClientName)||sug.ClientName||'',ClientId:(S&&S.ClientId&&S.ClientId!=='padrao'?S.ClientId:'')||sug.ClientId||'',Allowlist:arr((S&&arr(S.Allowlist).length?S.Allowlist:sug.Allowlist)).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join('\n'),Intervalo:(S&&S.IntervaloMinutos)||5,Listas:!(inst&&S.ListasAmeacas&&S.ListasAmeacas.Ativo===false),Ransom:!(inst&&S.Ransomware&&S.Ransomware.Ativo===false)};
+  if(!protForm)protForm={ClientName:(S&&S.ClientName)||sug.ClientName||'',ClientId:(S&&S.ClientId&&S.ClientId!=='padrao'?S.ClientId:'')||sug.ClientId||'',Allowlist:arr((S&&arr(S.Allowlist).length?S.Allowlist:sug.Allowlist)).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join('\n'),Intervalo:(S&&S.IntervaloMinutos)||5,Listas:!(inst&&S.ListasAmeacas&&S.ListasAmeacas.Ativo===false),Ransom:!(inst&&S.Ransomware&&S.Ransomware.Ativo===false),Miner:!(inst&&S.Mineracao&&S.Mineracao.Ativo===false)};
   const f=protForm,idOk=/^[A-Za-z0-9_.-]{1,40}$/.test(f.ClientId);
   h+=`<div class="box"><h3 style="margin-top:0">${inst?'Alterar a proteção':'Instalar a proteção automática'}</h3>
   <div style="display:grid;gap:12px;max-width:620px">
    <label>Nome do cliente<br><input id="fNome" value="${esc(f.ClientName)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"></label>
    <label>Identificador (sem acento nem espaço)<br><input id="fId" value="${esc(f.ClientId)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid ${idOk?'var(--bd)':'var(--critico)'};background:var(--card);color:var(--tx)">${idOk?'':'<span class="det" style="color:var(--critico)">Use só letras sem acento, números, ponto, hífen ou sublinhado.</span>'}</label>
-   <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="4" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
+   <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="3" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
    <label>Verificar a cada <select id="fInt" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)">${[1,5,10,15].map(n=>`<option ${+f.Intervalo===n?'selected':''}>${n}</option>`).join('')}</select> minuto(s) <span class="det">(o bloqueio também acontece na hora, a cada senha errada)</span></label>
    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fListas" ${f.Listas?'checked':''}> <span>Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)</span></label>
    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware e criptografia em massa: confere os arquivos alterados, cria arquivos-isca e, com sinal de ataque, suspende o processo e isola a máquina na rede</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fMiner" ${f.Miner?'checked':''}> <span>Vigiar mineração de criptomoeda: com programa de mineração ou conexão a pool, suspende o processo e bloqueia a saída dele no firewall; CPU alta escondida só alerta</span></label>
   </div>`;
   if(protConfirmar==='instalar'){
    h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o processo suspeito é suspenso e a máquina fica isolada na rede até você desfazer aqui.':''} Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
@@ -1701,14 +1841,15 @@ function viewProt(C){
  }
  if(inst&&!protEditar){
   const tar=arr(S.Tarefas);
-  h+=`<div class="cards" style="margin-top:4px">
+  h+=`<div class="cards cards-prot" style="margin-top:4px">
    <div class="card"><div class="l">Proteção</div><div class="n" style="font-size:20px;padding-top:6px;color:var(--ok)">Ativa</div></div>
    <div class="card"><div class="l">Cliente</div><div class="n" style="font-size:16px;padding-top:8px">${esc(S.ClientName||S.ClientId)}</div></div>
    <div class="card"><div class="l">IPs bloqueados</div><div class="n">${arr(S.Bloqueios).length}</div></div>
    <div class="card"><div class="l">Portas de risco</div><div class="n" style="color:${arr(S.AlertasPortas).length?'var(--alerta)':''}">${arr(S.AlertasPortas).length}</div></div>
    ${S.ListasAmeacas?`<div class="card"><div class="l">Redes de atacantes bloqueadas</div><div class="n">${S.ListasAmeacas.Ativo?esc(S.ListasAmeacas.RedesBloqueadas??0):'<span style="font-size:16px">desligado</span>'}</div></div>`:''}
-   ${S.Sentinela?`<div class="card"><div class="l">Monitor em segundo plano</div><div class="n" style="font-size:18px;padding-top:6px;color:${S.Sentinela.Rodando?'var(--ok)':'var(--critico)'}">${S.Sentinela.Rodando?'Rodando':S.Sentinela.Instalada?'Parado':'Não instalado'}</div></div>`:''}
+   ${S.Sentinela?`<div class="card"><div class="l">Monitor em segundo plano</div><div class="n" style="font-size:18px;padding-top:6px;color:${S.Sentinela.Rodando?'var(--ok)':snIni(S.Sentinela)?'var(--alerta)':'var(--critico)'}">${S.Sentinela.Rodando?'Rodando':snIni(S.Sentinela)?'Iniciando':S.Sentinela.Instalada?'Parado':'Não instalado'}</div>${!S.Sentinela.Rodando&&S.Sentinela.Instalada?`<div class="det">Tarefa: ${esc(S.Sentinela.Tarefa)} · ${esc(S.Sentinela.Estado)}${S.Sentinela.Etapa?' ('+esc(S.Sentinela.Etapa)+')':''}${S.Sentinela.SegundosDesdePulso>=0?` · sinal há ${esc(S.Sentinela.SegundosDesdePulso)} s`:''}${S.Sentinela.Erro?`<br><span style="color:var(--critico)">${esc(S.Sentinela.Erro)}</span>`:''}</div>`:''}</div>`:''}
    ${S.Ransomware?`<div class="card"><div class="l">Ransomware</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Ransomware.RespostasAtivas).length?'var(--critico)':S.Ransomware.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Ransomware.RespostasAtivas).length?'Resposta ativa':S.Ransomware.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
+   ${S.Mineracao?`<div class="card"><div class="l">Mineração</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Mineracao.RespostasAtivas).length?'var(--critico)':S.Mineracao.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Mineracao.RespostasAtivas).length?'Resposta ativa':S.Mineracao.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
   </div>
   <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div><div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
   <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button id="prEditar">Alterar configuração</button><button id="prRem">Remover proteção</button><button id="prAtual">Atualizar agora</button></div>`;
@@ -1729,12 +1870,18 @@ function viewProt(C){
    if(ra.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Resposta a ransomware ativa</b><span class="det">A proteção reagiu a um sinal de ransomware. Confira a máquina (antivírus, arquivos alterados) antes de desfazer. "Desfazer" retoma o processo ou devolve a máquina à rede.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ra.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='IsolamentoRansomware'?'Máquina isolada na rede':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
    h+=`<h3>Vigia de ransomware</h3><div class="box"><div class="kv"><div>Situação</div><div>${RW.Ativo?'Ligada':'Desligada'}</div><div>Tarefa de vigia</div><div>${esc(RW.Vigia||'-')}</div><div>Arquivos-isca</div><div>${esc(RW.Iscas??0)}</div><div>Último alerta</div><div>${RW.UltimoAlerta?esc(typeof RW.UltimoAlerta==='object'?(RW.UltimoAlerta.Mensagem||'')+' ('+fmt(RW.UltimoAlerta.Quando)+')':RW.UltimoAlerta):'nenhum'}</div></div></div>`;
   }
+  const MN=S.Mineracao;
+  if(MN){
+   const ma=arr(MN.RespostasAtivas);
+   if(ma.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Mineração de criptomoeda bloqueada</b><span class="det">Um programa de mineração foi suspenso e/ou teve a saída bloqueada. Confira a máquina (antivírus, quem instalou) antes de desfazer. "Desfazer" retoma o processo ou tira o bloqueio do firewall.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ma.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='BloqueioMineracao'?'Saída bloqueada':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
+   h+=`<h3>Vigia de mineração</h3><div class="box"><div class="kv"><div>Situação</div><div>${MN.Ativo?'Ligada':'Desligada'}</div><div>Resposta automática</div><div>${MN.SuspenderProcesso||MN.BloquearPool?[MN.SuspenderProcesso?'suspende o processo':'',MN.BloquearPool?'bloqueia a saída no firewall':''].filter(Boolean).join(' e '):'só alerta'}</div><div>CPU alta escondida</div><div>acima de ${esc(MN.CpuLimite)}% por ${esc(MN.CpuMinutos)} min (só alerta)</div><div>Programas liberados</div><div>${esc(arr(MN.ProcessosPermitidos).join(', ')||'nenhum')}</div><div>Último alerta</div><div>${MN.UltimoAlerta?esc((MN.UltimoAlerta.Mensagem||'')+' ('+fmt(MN.UltimoAlerta.Quando)+')'):'nenhum'}</div></div></div>`;
+  }
   const SN=S.Sentinela;
   if(SN){
    const ct=SN.Contadores||{},fo=arr(SN.Fontes);
    if(S.PrecisaAtualizar)h+=`<div class="aviso al" style="margin-top:14px"><b>Proteção desatualizada</b><span class="det">A proteção instalada é de uma versão anterior. O Mais Detect atualiza sozinho em até 30 minutos (mantendo a configuração), ou clique em Alterar configuração e Salvar.</span></div>`;
-   if(SN.Instalada&&!SN.Rodando)h+=`<div class="aviso er" style="margin-top:14px"><b>Monitor em segundo plano parado</b><span class="det">${esc(SN.Erro||'Sem sinal de vida há '+(SN.SegundosDesdePulso>=0?SN.SegundosDesdePulso+' s':'muito tempo')+'.')} O Mais Detect tenta religar a cada 2 minutos.</span></div>`;
-   h+=`<h3>Monitor em segundo plano (Sentinela)</h3><div class="box"><div class="kv"><div>Situação</div><div>${SN.Rodando?tag('OK')+' rodando':SN.Instalada?tag('Critico')+' '+esc(SN.Tarefa):'não instalado'}${SN.Versao?' · v'+esc(SN.Versao):''}</div><div>Último sinal</div><div>${SN.Pulso?fmt(SN.Pulso)+(SN.SegundosDesdePulso>=0?' (há '+esc(SN.SegundosDesdePulso)+' s)':''):'-'}</div><div>Senhas erradas vistas</div><div>${esc(ct.FalhasLogin??0)}</div><div>IPs bloqueados em tempo real</div><div>${esc(ct.IpsBloqueados??0)}</div><div>Arquivos conferidos</div><div>${esc(ct.ArquivosVerificados??0)} (cifrados: ${esc(ct.ArquivosCifrados??0)})</div><div>Respostas a ransomware</div><div>${esc(ct.RespostasRansomware??0)}</div><div>Pastas vigiadas</div><div>${esc(arr(SN.Pastas).join(', ')||'-')}</div><div>Última detecção</div><div>${SN.UltimaDeteccao?esc(SN.UltimaDeteccao)+' ('+fmt(SN.UltimaDeteccaoEm)+')':'nenhuma'}</div></div>`;
+   if(SN.Instalada&&!SN.Rodando&&!snIni(SN))h+=`<div class="aviso er" style="margin-top:14px"><b>Monitor em segundo plano parado</b><span class="det">${esc(SN.Erro||'Sem sinal de vida há '+(SN.SegundosDesdePulso>=0?SN.SegundosDesdePulso+' s':'muito tempo')+'.')} O Mais Detect tenta religar a cada 2 minutos.</span></div>`;
+   h+=`<h3>Monitor em segundo plano (Sentinela)</h3><div class="box"><div class="kv"><div>Situação</div><div>${SN.Rodando?tag('OK')+' rodando':SN.Instalada?tag('Critico')+' '+esc(SN.Tarefa):'não instalado'}${SN.Versao?' · v'+esc(SN.Versao):''}${SN.Modo?' · modo '+esc(SN.Modo):''}</div><div>Último sinal</div><div>${SN.Pulso?fmt(SN.Pulso)+(SN.SegundosDesdePulso>=0?' (há '+esc(SN.SegundosDesdePulso)+' s)':''):'-'}</div><div>Senhas erradas vistas</div><div>${esc(ct.FalhasLogin??0)}</div><div>IPs bloqueados em tempo real</div><div>${esc(ct.IpsBloqueados??0)}</div><div>Arquivos conferidos</div><div>${esc(ct.ArquivosVerificados??0)} (cifrados: ${esc(ct.ArquivosCifrados??0)})</div><div>Respostas a ransomware</div><div>${esc(ct.RespostasRansomware??0)}</div><div>Pastas vigiadas</div><div>${esc(arr(SN.Pastas).join(', ')||'-')}</div><div>Última detecção</div><div>${SN.UltimaDeteccao?esc(SN.UltimaDeteccao)+' ('+fmt(SN.UltimaDeteccaoEm)+')':'nenhuma'}</div></div>`;
    if(fo.length)h+=`<details style="margin-top:10px"><summary>Registros do Windows vigiados (${fo.filter(x=>x.Ok).length} de ${fo.length} ativos)</summary>`+tabela(['Fonte','Registro / pasta','Situação','Eventos'],fo.map(x=>`<tr><td>${esc(x.Nome)}</td><td class="det">${esc(x.Alvo)}</td><td>${x.Ok?tag('OK'):'<span class="tag Info">não disponível</span>'} <span class="det">${esc(x.Ok?'':(x.Erro||''))}</span></td><td class="num">${esc(x.Recebidos)}</td></tr>`))+`<p class="det">"Não disponível" é normal quando o serviço não existe nesta máquina (ex.: SSH ou SQL Server não instalados).</p></details>`;
    h+=`</div>`;
   }
@@ -1751,11 +1898,11 @@ function viewProt(C){
  }
  C.innerHTML=h;
  const g=id=>document.getElementById(id);
- const lerForm=()=>{if(g('fNome'))protForm={ClientName:g('fNome').value,ClientId:g('fId').value.trim(),Allowlist:g('fRede').value,Intervalo:+g('fInt').value,Listas:g('fListas').checked,Ransom:g('fRansom').checked}};
+ const lerForm=()=>{if(g('fNome'))protForm={ClientName:g('fNome').value,ClientId:g('fId').value.trim(),Allowlist:g('fRede').value,Intervalo:+g('fInt').value,Listas:g('fListas').checked,Ransom:g('fRansom').checked,Miner:g('fMiner').checked}};
  ['fNome','fRede'].forEach(id=>{const e=g(id);if(e)e.oninput=lerForm});
  const fid=g('fId');if(fid)fid.onchange=()=>{lerForm();render()};
  const fin=g('fInt');if(fin)fin.onchange=lerForm;
- ['fListas','fRansom'].forEach(id=>{const e=g(id);if(e)e.onchange=lerForm});
+ ['fListas','fRansom','fMiner'].forEach(id=>{const e=g(id);if(e)e.onchange=lerForm});
  const bl2=g('prListas');if(bl2)bl2.onclick=atualizarListas;
  C.querySelectorAll('button[data-r]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.r){desfazerId=x.dataset.r;render();return}desfazerResposta(x.dataset.r)});
  const bi=g('prInst');if(bi)bi.onclick=()=>{lerForm();protConfirmar='instalar';protMsg='';render()};
@@ -1764,7 +1911,7 @@ function viewProt(C){
  C.querySelectorAll('input[data-dip]').forEach(x=>x.onchange=()=>{protDescSel[x.dataset.dip]=x.checked;render()});
  const bdt=g('prDescTodos');if(bdt)bdt.onclick=()=>{arr(protDesc&&protDesc.Lista).forEach(x=>{if(x.Situacao==='Recomendado'&&!ipNaLista(x.Ip,protForm.Allowlist))protDescSel[x.Ip]=true});render()};
  const bdn=g('prDescNenhum');if(bdn)bdn.onclick=()=>{protDescSel={};render()};
- const bda=g('prDescAdd');if(bda)bda.onclick=()=>{lerForm();const novos=Object.keys(protDescSel).filter(k=>protDescSel[k]&&!ipNaLista(k,protForm.Allowlist));const atual=protForm.Allowlist.split(/\s+/).filter(Boolean);protForm.Allowlist=atual.concat(novos).join('\n');protMsg=`<div class="aviso ok"><b>${novos.length} IP(s) adicionados à rede liberada</b><span class="det">Confira a lista e clique em ${inst?'Salvar alterações':'Instalar proteção'} para valer.</span></div>`;protDesc=null;protDescSel={};render()};
+ const bda=g('prDescAdd');if(bda)bda.onclick=()=>{lerForm();const atual=protForm.Allowlist.split(/\s+/).filter(Boolean);const novas=[];Object.keys(protDescSel).filter(k=>protDescSel[k]).forEach(ip=>{const r=redeLiberar(ip);if(!novas.includes(r)&&!atual.includes(r)&&!ipNaLista(r.split('/')[0],atual.concat(novas).filter(e=>!/^[\d.]+$/.test(e)).join(' ')))novas.push(r)});const fica=atual.filter(e=>!(/^[\d.]+$/.test(e)&&ipNaLista(e,novas.join(' '))));protForm.Allowlist=fica.concat(novas).join('\n');protMsg=`<div class="aviso ok"><b>${novas.length} rede(s) adicionadas à rede liberada</b><span class="det">${esc(novas.join(', ')||'Os IPs marcados já estavam cobertos.')}. Confira a lista e clique em ${inst?'Salvar alterações':'Instalar proteção'} para valer.</span></div>`;protDesc=null;protDescSel={};render()};
  const bdf=g('prDescFechar');if(bdf)bdf.onclick=()=>{protDesc=null;protDescSel={};render()};
  const bc=g('prCanc');if(bc)bc.onclick=()=>{protConfirmar='';render()};
  const bk=g('prConf');if(bk)bk.onclick=instalarProt;
@@ -1778,10 +1925,14 @@ function viewProt(C){
 async function postJson(url,corpo){try{return await (await fetch(url,{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify(corpo)})).json()}catch(e){return{Ok:false,Mensagem:e.message}}}
 async function instalarProt(){
  protOcupado=true;render();const f=protForm;
- const r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false});
+ const r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false,SemMineracao:f.Miner===false});
  protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  protOcupado=false;protConfirmar='';if(r.Ok){protEditar=false;protForm=null}prot=null;carregarProt();render();
 }
+/* IP de rede local vira a rede /24 inteira; IP público fica sozinho, para não liberar vizinhos de fora */
+function redeLiberar(ip){const n=ip4num(ip);if(n===null||!ipPrivado(ip))return ip;const p=ip.split('.');return `${p[0]}.${p[1]}.${p[2]}.0/24`}
+function ipPrivado(ip){const p=ip.split('.').map(Number);return p[0]===10||(p[0]===172&&p[1]>=16&&p[1]<=31)||(p[0]===192&&p[1]===168)||(p[0]===100&&p[1]>=64&&p[1]<=127)||(p[0]===169&&p[1]===254)}
+function snIni(sn){return !!sn&&!sn.Rodando&&sn.Estado==='Iniciando'&&sn.SegundosDesdePulso>=0&&sn.SegundosDesdePulso<=180}
 function ip4num(ip){const p=ip.split('.');if(p.length!==4||p.some(x=>!/^\d{1,3}$/.test(x)||+x>255))return null;return((+p[0]<<24)>>>0)+(+p[1]<<16)+(+p[2]<<8)+(+p[3])}
 function ipNaLista(ip,texto){
  const n=ip4num(ip);
@@ -1801,7 +1952,7 @@ function viewDescobrir(f){
  arr(protDesc.Avisos).forEach(a=>{h+=`<p class="det">Aviso: ${esc(a)}</p>`});
  if(!l.length)h+='<p>Nenhum IP de fora encontrado.</p>';
  else h+=tabela(['<span class="nw">Liberar</span>','IP','Situação','De onde','Detalhes','Último','<span class="nw">Senhas erradas 24 h</span>'],l.map(x=>{const ja=ipNaLista(x.Ip,f.Allowlist);return `<tr><td class="nw">${ja?'<span class="det">já liberado</span>':`<input type="checkbox" data-dip="${esc(x.Ip)}" ${protDescSel[x.Ip]?'checked':''}>`}</td><td class="nw"><b>${esc(x.Ip)}</b>${x.Privado?' <span class="det">rede local</span>':''}</td><td style="min-width:150px"><span class="tag ${corSit[x.Situacao]||'Info'}">${esc(nomeSit[x.Situacao]||x.Situacao)}</span><div class="det">${esc(x.Motivo)}</div></td><td class="det" style="min-width:120px">${esc(x.Origens)}</td><td class="det" style="min-width:260px">${esc(x.Detalhes)}</td><td class="nw">${x.Ultimo?fmt(x.Ultimo):'-'}</td><td class="num">${x.Falhas24h?`<span style="color:var(--critico)">${esc(x.Falhas24h)}</span>`:0}</td></tr>`}));
- h+=`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prDescAdd" ${marcados?'':'disabled'}>Adicionar ${marcados} marcado(s) à rede liberada</button><button id="prDescTodos">Marcar recomendados</button><button id="prDescNenhum">Desmarcar todos</button><button id="prDescFechar">Fechar</button></div></div>`;
+ h+=`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prDescAdd" ${marcados?'':'disabled'}>Adicionar ${marcados} marcado(s) à rede liberada (rede local entra como /24)</button><button id="prDescTodos">Marcar recomendados</button><button id="prDescNenhum">Desmarcar todos</button><button id="prDescFechar">Fechar</button></div></div>`;
  return h;
 }
 async function descobrirIps(){
@@ -1940,13 +2091,119 @@ function viewInv(C,R){
  C.innerHTML=h;
 }
 
+// ---------- Análise da rede: vulnerabilidades do ambiente do cliente (só leitura)
+let rede=null,redeCarregando=false,redeFaixas=null,redeTodas=false,redeFiltro='*',redeAberto={},redeMsg='',redeVer='vuln',redeIniciando=false;
+async function carregarRede(comRes){
+ if(redeCarregando)return;redeCarregando=true;
+ let r=null;
+ try{r=await (await fetch('/api/rede'+(comRes?'?resultado=1':''),{cache:'no-store'})).json()}catch(e){r={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ const terminou=rede&&rede.Rodando&&r.Disponivel!==false&&!r.Rodando;
+ if(!comRes&&rede&&r.Disponivel!==false)r.Resultado=rede.Resultado;
+ rede=r;redeCarregando=false;
+ if(redeFaixas===null&&rede.Sugeridas)redeFaixas=arr(rede.Sugeridas).join('\n');
+ if(terminou){redeMsg='';redeAberto={};return carregarRede(true)}
+ if(aba==='rede')render();
+}
+const pesoSt=s=>ordem[s]??9;
+function listaHosts(hs,max){hs=arr(hs);if(hs.length<=max)return hs.map(esc).join('<br>');return hs.slice(0,max).map(esc).join('<br>')+`<br><span class="det">e mais ${hs.length-max}</span>`}
+function redeDisps(R){return arr(R.Dispositivos).slice().sort((a,b)=>(pesoSt(a.Pior)-pesoSt(b.Pior))||((arr(b.Portas).length>0)-(arr(a.Portas).length>0))||(ip4num(a.IP)-ip4num(b.IP)))}
+function viewRede(C){
+ if(!rede){C.innerHTML='<div class="vazio">Carregando...</div>';carregarRede(true);return}
+ if(rede.Disponivel===false){C.innerHTML=`<div class="aviso er"><b>Análise da rede indisponível</b><span class="det">${esc(rede.Motivo)}</span></div>`;return}
+ const R=rede.Resultado;
+ let h=`<div class="aviso in"><b>Análise do ambiente de rede</b><span class="det">A partir desta máquina, procura os outros aparelhos da rede (computadores, servidores, impressoras, câmeras, roteadores...) e mostra as vulnerabilidades encontradas. Só analisa: não muda nada nos aparelhos, não bloqueia nada e não tenta senhas. Só verifica redes internas. Leva de 1 a alguns minutos; o antivírus ou o firewall de outros aparelhos pode registrar a varredura, então avise o cliente antes.</span></div>`;
+ const dis=rede.Rodando||redeIniciando?'disabled':'';
+ h+=`<div class="box"><div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+  <label style="flex:1 1 340px">Redes a analisar <span class="det">(já vem com a rede desta máquina; uma por linha, como 192.168.0.0/24, 192.168.0.10-50 ou um IP)</span><br>
+  <textarea id="redeFaixas" rows="3" ${dis} style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;resize:vertical">${esc(redeFaixas||'')}</textarea></label>
+  <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">
+   <label class="det"><input type="checkbox" id="redeTodas" ${redeTodas?'checked':''} ${dis}> Verificar mais portas (mais lento)</label>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${rede.Rodando?'<button id="redeParar">Parar análise</button>':`<button class="pri" id="redeIniciar" ${dis}>${R?'Analisar de novo':'Analisar a rede'}</button>`}${R&&!rede.Rodando?'<button id="redePdf">Exportar relatório (PDF)</button>':''}</div>
+  </div></div>`;
+ if(rede.Rodando){const p=Math.max(2,+rede.Progresso||0);h+=`<div style="margin-top:12px"><div class="sub" style="margin-bottom:6px"><span class="dot run" style="display:inline-block;margin-right:6px"></span>${esc(rede.Etapa||'Analisando')}... ${rede.Progresso?p+'%':''}</div><div style="background:var(--bd);border-radius:99px;height:8px"><div style="width:${p}%;height:8px;border-radius:99px;background:var(--acc);transition:width .6s"></div></div></div>`}
+ h+=redeMsg;
+ if(rede.Erro&&!rede.Rodando)h+=`<div class="aviso er" style="margin:12px 0 0"><b>A última análise não terminou</b><span class="det">${esc(rede.Erro)}</span></div>`;
+ h+='</div>';
+ if(!R){
+  h+=rede.Rodando?'':'<div class="vazio">Nenhuma análise feita ainda. Clique em "Analisar a rede".</div>';
+  C.innerHTML=h;ligarRede(C);return;
+ }
+ const ds=redeDisps(R),comPortas=ds.filter(d=>arr(d.Portas).length).length,ach=arr(R.Achados);
+ const crit=ach.filter(a=>a.Status==='Critico').length,alr=ach.filter(a=>a.Status==='Alerta').length;
+ const cards=[['Pontuação da rede',R.Pontuacao,corScore(R.Pontuacao)],['Dispositivos',ds.length,''],['Vulnerabilidades críticas',crit,crit?'var(--critico)':''],['Alertas',alr,alr?'var(--alerta)':''],['Analisada em',fmt(R.Fim),'']];
+ h+=`<div class="cards" style="margin-top:4px">${cards.map(([l,n,c],i)=>`<div class="card"><div class="l">${l}</div><div class="n" style="${c?'color:'+c+';':''}${i===4?'font-size:18px;padding-top:8px':''}">${esc(n)}</div></div>`).join('')}</div>`;
+ h+=`<p class="sub">${R.Cancelada?'<b style="color:var(--alerta)">Análise interrompida antes do fim: o resultado está incompleto.</b> ':''}Redes: <b>${esc(arr(R.Faixas).join(', '))}</b> · ${esc(R.EnderecosVerificados)} endereços verificados · ${comPortas} aparelho(s) com serviços abertos · duração ${esc(Math.round(R.Segundos))} s · feita a partir de ${esc(R.Maquina)}.</p>`;
+ if(arr(R.Avisos).length)h+=`<div class="aviso al"><b>Observações</b><span class="det">${arr(R.Avisos).map(esc).join('<br>')}</span></div>`;
+ h+=`<div class="chips" id="redeVer"><button data-v="vuln" class="${redeVer==='vuln'?'on':''}">Vulnerabilidades (${ach.length})</button><button data-v="disp" class="${redeVer==='disp'?'on':''}">Dispositivos (${ds.length})</button></div>`;
+ if(redeVer==='vuln'){
+  const cont={};ach.forEach(a=>cont[a.Status]=(cont[a.Status]||0)+1);
+  h+=`<div class="chips" id="redeFiltro">${['*','Critico','Alerta','Info'].filter(s=>s==='*'||cont[s]).map(s=>`<button data-f="${s}" class="${redeFiltro===s?'on':''}">${s==='*'?'Todas':nomeSt[s]} ${s==='*'?ach.length:cont[s]}</button>`).join('')}</div>`;
+  const lin=ach.filter(a=>redeFiltro==='*'||a.Status===redeFiltro).map(a=>`<tr><td>${tag(a.Status)}</td><td><b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det nw">${listaHosts(a.Hosts,6)}</td><td class="det">${esc(a.Recomendacao)}</td></tr>`);
+  h+=ach.length?tabela(['Status','Vulnerabilidade','Dispositivos','Recomendação'],lin):'<div class="aviso ok"><b>Nenhuma vulnerabilidade encontrada</b><span class="det">Nada inseguro apareceu nos aparelhos encontrados.</span></div>';
+ }else{
+  h+='<p class="sub">Clique num dispositivo para ver os serviços e as vulnerabilidades dele.</p>';
+  const lin=[];
+  ds.forEach(d=>{
+   const ab=!!redeAberto[d.IP],sv=arr(d.Servicos).slice().sort((a,b)=>a.Porta-b.Porta);
+   const nome=(d.Nome?`<b>${esc(d.Nome)}</b>`:'<span class="det">sem nome</span>')+(d.Dominio?`<div class="det">${esc(d.Dominio)}</div>`:'');
+   const so=[d.SO,d.Fabricante,d.Descricao&&!(d.SO||'').toLowerCase().includes(d.Descricao.toLowerCase())?d.Descricao:''].filter(Boolean).map(esc).join('<br>');
+   const st=arr(d.Achados).length?tag(d.Pior):(arr(d.Portas).length?tag('OK'):'<span class="det">-</span>');
+   lin.push(`<tr data-ip="${esc(d.IP)}" style="cursor:pointer"><td>${st}</td><td class="nw"><b>${esc(d.IP)}</b>${d.EstaMaquina?'<div class="det">esta máquina</div>':d.Gateway?'<div class="det">gateway</div>':''}</td><td>${nome}</td><td>${esc(d.Tipo)}</td><td class="det">${so||'-'}${d.MAC?`<div class="det nw">${esc(d.MAC)}</div>`:''}</td><td class="det">${sv.map(s=>esc(s.Porta)).join(', ')||'nenhuma'}</td><td class="det nw">${arr(d.Achados).length?arr(d.Achados).length+' achado(s)':''} ${ab?'▲':'▼'}</td></tr>`);
+   if(ab)lin.push(`<tr><td colspan="7" style="background:var(--bg)">${sv.length?tabela(['Porta','Serviço','Detalhes'],sv.map(s=>`<tr><td class="nw">${esc(s.Porta)}</td><td>${esc(s.Nome)}</td><td class="det">${esc(s.Detalhe)}</td></tr>`)):'<div class="det">Nenhuma porta aberta entre as verificadas.</div>'}${arr(d.Achados).length?'<div style="height:10px"></div>'+tabela(['Status','Vulnerabilidade','Recomendação'],arr(d.Achados).slice().sort((a,b)=>pesoSt(a.Status)-pesoSt(b.Status)).map(a=>`<tr><td>${tag(a.Status)}</td><td><b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`)):''}</td></tr>`);
+  });
+  h+=tabela(['Status','IP','Nome','Tipo','Sistema / fabricante','Portas abertas',''],lin);
+ }
+ C.innerHTML=h;ligarRede(C);
+}
+function ligarRede(C){
+ const ta=$('#redeFaixas');if(ta)ta.oninput=()=>{redeFaixas=ta.value};
+ const ck=$('#redeTodas');if(ck)ck.onchange=()=>{redeTodas=ck.checked};
+ const bi=$('#redeIniciar');if(bi)bi.onclick=iniciarRede;
+ const bp=$('#redeParar');if(bp)bp.onclick=async()=>{bp.disabled=true;try{await fetch('/api/rede/parar',{method:'POST',headers:{'X-MaisDetect':'1'}})}catch(e){}carregarRede(false)};
+ const bf=$('#redePdf');if(bf)bf.onclick=exportarRedePdf;
+ C.querySelectorAll('#redeVer button').forEach(b=>b.onclick=()=>{redeVer=b.dataset.v;render()});
+ C.querySelectorAll('#redeFiltro button').forEach(b=>b.onclick=()=>{redeFiltro=b.dataset.f;render()});
+ C.querySelectorAll('tr[data-ip]').forEach(tr=>tr.onclick=()=>{const ip=tr.dataset.ip;redeAberto[ip]=!redeAberto[ip];render()});
+}
+async function iniciarRede(){
+ redeIniciando=true;redeMsg='';render();
+ let r;
+ try{r=await (await fetch('/api/rede/iniciar',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Faixas:redeFaixas||'',Todas:redeTodas})})).json()}catch(e){r={Ok:false,Mensagem:'Sem resposta do Mais Detect: '+e.message}}
+ redeIniciando=false;
+ if(!r.Ok)redeMsg=`<div class="aviso er" style="margin:12px 0 0"><b>Não foi possível iniciar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ if(rede)rede.Rodando=!!r.Ok;
+ carregarRede(false);
+}
+function exportarRedePdf(){
+ const R=rede&&rede.Resultado;if(!R)return;
+ const ds=redeDisps(R),ach=arr(R.Achados);
+ const t=(cab,l)=>l.length?`<table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${l.join('')}</tbody></table>`:'<p class="det">Nada a relatar.</p>';
+ const cnt=s=>ach.filter(a=>a.Status===s).length;
+ const tipos={};ds.forEach(d=>{tipos[d.Tipo]=(tipos[d.Tipo]||0)+1});
+ let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div><div class="empresa">Mais Dados</div><h1>Análise do ambiente de rede</h1></div></div>
+ <div class="det">Cliente <b>${esc(R.Cliente||'')}</b> · Redes ${esc(arr(R.Faixas).join(', '))} · Análise de ${fmt(R.Fim)} feita a partir de ${esc(R.Maquina)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div>
+ <div class="resumo"><div>Pontuação da rede<b>${esc(R.Pontuacao)}</b></div><div>Dispositivos<b>${ds.length}</b></div><div>Críticas<b>${cnt('Critico')}</b></div><div>Alertas<b>${cnt('Alerta')}</b></div><div>Informativas<b>${cnt('Info')}</b></div></div>
+ ${R.Cancelada?'<p><b>Atenção: a análise foi interrompida antes do fim; o resultado está incompleto.</b></p>':''}
+ <h2>Vulnerabilidades encontradas</h2>`+t(['Status','Vulnerabilidade','Dispositivos','Recomendação'],ach.map(a=>`<tr><td>${tag(a.Status)}</td><td><b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${arr(a.Hosts).map(esc).join('<br>')}</td><td class="det">${esc(a.Recomendacao)}</td></tr>`))+
+ `<h2>Dispositivos encontrados (${ds.length})</h2><p class="det">${Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>`+
+ t(['IP','Nome','Tipo','Sistema / fabricante','Portas abertas','Status'],ds.map(d=>`<tr><td>${esc(d.IP)}</td><td>${esc(d.Nome||'-')}${d.Dominio?'<div class="det">'+esc(d.Dominio)+'</div>':''}</td><td>${esc(d.Tipo)}</td><td class="det">${[d.SO,d.Fabricante].filter(Boolean).map(esc).join('<br>')||'-'}</td><td class="det">${arr(d.Portas).join(', ')||'-'}</td><td>${arr(d.Achados).length?tag(d.Pior):'-'}</td></tr>`))+
+ `<h2>Como a análise foi feita</h2><p class="det">A partir de uma máquina da rede do cliente, o Mais Detect procurou os aparelhos ligados (ping, portas comuns e tabela ARP), verificou ${esc(R.EnderecosVerificados)} endereços e as portas mais usadas de cada aparelho, e identificou os serviços (SMB, Área de Trabalho Remota, web, SNMP, bancos de dados, acesso remoto e outros). A análise só lê: nada foi alterado nos aparelhos, nenhuma senha foi testada além dos acessos anônimos ou padrão (FTP anônimo e SNMP "public"), e nenhuma falha foi explorada. Pontuação = 100 − 10 por ocorrência crítica (até 50) − 2 por alerta (até 40).</p>`+
+ (arr(R.Avisos).length?`<p class="det">${arr(R.Avisos).map(esc).join('<br>')}</p>`:'')+
+ `<p class="det" style="margin-top:20px">Mais Detect · Análise de rede v${esc(R.Versao)} · Mais Dados</p>`;
+ $('#impressao').innerHTML=h;
+ const tit=document.title,dt=new Date();
+ document.title=`MaisDetect_Rede_${R.Cliente||''}_${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`.replace(/[^\w.-]+/g,'-');
+ window.print();
+ setTimeout(()=>{document.title=tit},1000);
+}
+
 // ---------- Alertas na hora: e-mail, Telegram e WhatsApp
 let alr=null,alrMsg='',alrTeste=null,alrOcupado=false,alrSujo=false,alrDig={};
 async function carregarAlr(){
  try{alr=await (await fetch('/api/alertas',{cache:'no-store'})).json()}catch(e){alr={Erro:'Sem resposta do Mais Detect: '+e.message}}
  alrSujo=false;if(aba==='alertas')render();
 }
-const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
+const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Mineracao','Mineração de criptomoeda (proteção automática)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
 function campo(id,rot,val,extra,larg){return`<label style="display:block;margin:6px 0">${rot}<br><input id="${id}" value="${esc(val??'')}" ${extra||''} style="width:100%;max-width:${larg||'420px'};padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"></label>`}
 function segredo(id,rot,salvo){return campo(id,rot+(salvo?' <span class="det">(salvo; deixe em branco para manter)</span>':''),'',`type="password" autocomplete="new-password" placeholder="${salvo?'••••••••':''}"`)}
 function viewAlertas(C){
@@ -2068,6 +2325,7 @@ async function status(){
   let txt=run?((st.Completa?'Verificação completa':'Verificando')+(st.Etapa?': '+st.Etapa:'')+'...'):'Monitorando';
   if(!run&&st.Proxima){const s=Math.max(0,Math.round((new Date(st.Proxima)-Date.now())/1000));txt+=` · próxima em ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}
   $('#status').textContent=txt;$('#bRapida').disabled=$('#bCompleta').disabled=run;
+  if(rede&&rede.Rodando)carregarRede(false);
   if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
   mostrarErro();
   if(prot&&Date.now()-prot._t>30000&&((aba==='protecao'&&!protEditar&&!protConfirmar)||(aba==='bloqueio'&&!bloqSujo&&!bloqOcupado)))carregarProt();
@@ -2101,6 +2359,16 @@ if ($ProtectDir) {
     } catch { $ProtectErro = "Não consegui carregar o módulo de correções: $($_.Exception.Message)" }
 } else {
     $ProtectErro = 'Módulo de correções (pasta mais-detect-protect) não encontrado ao lado do Mais Detect.'
+}
+
+# ---------------------------------------------------------------- Análise do ambiente de rede (arquivo ao lado)
+$RedeOk = $false
+$RedeErro = ''
+$ArqModuloRede = Join-Path $Pasta 'MaisDetect.Rede.ps1'
+if (Test-Path -LiteralPath $ArqModuloRede) {
+    try { . $ArqModuloRede; $RedeOk = $true } catch { $RedeErro = "Não consegui carregar a análise de rede: $($_.Exception.Message)" }
+} else {
+    $RedeErro = 'Arquivo MaisDetect.Rede.ps1 não encontrado ao lado do MaisDetect.ps1. Copie a pasta mais-detect inteira do zip.'
 }
 
 function Add-EventoExterno([string]$Status, [string]$Tipo, [string]$Mensagem) {
@@ -2329,6 +2597,7 @@ function Invoke-InstalarProtecaoPainel($req) {
         $extras = @()
         if ($corpo.SemRansomware -eq $true -and $cmdInst.Parameters.ContainsKey('SemRansomware')) { $params['SemRansomware'] = $true; $extras += 'sem vigia de ransomware' }
         if ($corpo.SemListas -eq $true -and $cmdInst.Parameters.ContainsKey('SemListas')) { $params['SemListas'] = $true; $extras += 'sem listas de ameaças' }
+        if ($corpo.SemMineracao -eq $true -and $cmdInst.Parameters.ContainsKey('SemMineracao')) { $params['SemMineracao'] = $true; $extras += 'sem vigia de mineração' }
         Install-MDProtection @params | Out-Null
         $txtExtras = ''
         if ($extras.Count -gt 0) { $txtExtras = ' (' + ($extras -join ', ') + ')' }
@@ -2557,6 +2826,7 @@ function Invoke-GarantirProtecao {
             if ([int]::TryParse("$($pol.IntervaloMinutos)", [ref]$intPol) -and $intPol -ge 1) { $paramsInst['IntervaloMinutos'] = $intPol }
             if ($pol.ListasAmeacas -and $pol.ListasAmeacas.Ativo -eq $false) { $paramsInst['SemListas'] = $true }
             if ($pol.Ransomware -and $pol.Ransomware.Ativo -eq $false) { $paramsInst['SemRansomware'] = $true }
+            if (($pol.PSObject.Properties.Name -contains 'Mineracao') -and $pol.Mineracao -and $pol.Mineracao.Ativo -eq $false -and (Get-Command Install-MDProtection).Parameters.ContainsKey('SemMineracao')) { $paramsInst['SemMineracao'] = $true }
             $portasPol = @()
             foreach ($pp in @($pol.PortasPermitidas)) { $np = 0; if ($pp -and [int]::TryParse("$($pp.Porta)", [ref]$np)) { $portasPol += $np } }
             if ($portasPol.Count -gt 0) { $paramsInst['PortasPermitidas'] = [int[]]$portasPol }
@@ -2688,12 +2958,13 @@ function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
 }
 
 $proxGarantia = (Get-Date).AddSeconds(5)
-$proxSentinela = (Get-Date).AddMinutes(2)
+$proxSentinela = (Get-Date).AddSeconds(20)
 try {
     while ($listener.IsListening) {
         $tarefa = $listener.GetContextAsync()
         while (-not $tarefa.AsyncWaitHandle.WaitOne(300)) {
             Show-Log
+            if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos
             if ((Get-Date) -ge $proxGarantia) {
                 $proxGarantia = (Get-Date).AddMinutes(30)
@@ -2782,6 +3053,19 @@ try {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-RemoverProtecaoPainel $req)
                 }
+                '/api/rede' {
+                    if (-not $RedeOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Disponivel = $false; Motivo = $RedeErro }); break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-RedeJson ($req.QueryString['resultado'] -eq '1'))
+                }
+                '/api/rede/iniciar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    if (-not $RedeOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Ok = $false; Mensagem = $RedeErro }); break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-IniciarRedePainel $req)
+                }
+                '/api/rede/parar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    if ($RedeOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-PararRedePainel) } else { Send-Resposta $ctx 200 'application/json' '{"Ok":false}' }
+                }
                 '/api/alertas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-AlertasJson) }
                 '/api/alertas/salvar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
@@ -2803,6 +3087,7 @@ try {
     }
 } finally {
     $sync.Parar = $true
+    if ($RedeOk) { try { Invoke-PararRedePainel | Out-Null } catch {} }
     try { $listener.Stop(); $listener.Close() } catch {}
     try { [void]$motorAtual.PS.BeginStop($null, $null) } catch {}
     if (-not $Servico) { Write-Host 'Mais Detect parado.' -ForegroundColor Yellow }

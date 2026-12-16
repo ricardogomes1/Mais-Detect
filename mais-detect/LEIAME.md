@@ -1,8 +1,10 @@
-# Mais Detect v0.8.1: monitor contínuo
+# Mais Detect v0.10.1: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Novo na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho no topo, abas numa barra só, selos de status mais suaves), no tema claro e no escuro do Windows. Só mudou a aparência.
 
 ## Como usar
 
@@ -62,7 +64,7 @@ A aba **Proteção** junta tudo do módulo `mais-detect-protect` no painel:
 
 ## Descobrir IPs para a rede liberada
 
-Na aba Proteção, ao lado de "Instalar proteção" (ou "Salvar alterações"), o botão **Descobrir IPs que acessam esta máquina** lista quem conversa com ela: conexões abertas agora, logons com senha certa e acessos por área de trabalho remota dos últimos 7 dias, gateway e DNS. Cada IP vem marcado como Recomendado (entrou com a senha certa, é gateway/DNS ou rede local conectada), Confira (só conexão aberta) ou Suspeito (errou a senha 3+ vezes sem nunca entrar, ou já bloqueado). Os recomendados já vêm marcados; ajuste e clique em "Adicionar marcados à rede liberada", depois em Instalar/Salvar. Atacante também conversa com a máquina, por isso nada entra sem você marcar.
+Na aba Proteção, ao lado de "Instalar proteção" (ou "Salvar alterações"), o botão **Descobrir IPs que acessam esta máquina** lista quem conversa com ela: conexões abertas agora, logons com senha certa e acessos por área de trabalho remota dos últimos 7 dias, gateway e DNS. Cada IP vem marcado como Recomendado (entrou com a senha certa, é gateway/DNS ou rede local conectada), Confira (só conexão aberta) ou Suspeito (errou a senha 3+ vezes sem nunca entrar, ou já bloqueado). Os recomendados já vêm marcados; ajuste e clique em "Adicionar marcados à rede liberada", depois em Instalar/Salvar. IP de rede local entra como a rede /24 inteira (ex.: 10.20.30.43 vira 10.20.30.0/24), sem repetir redes que já estão na lista, e os IPs soltos que ficam dentro dela saem da lista; IP público entra sozinho, para não liberar vizinhos de fora. Atacante também conversa com a máquina, por isso nada entra sem você marcar.
 
 ## Monitor em segundo plano (Sentinela)
 
@@ -78,6 +80,33 @@ A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
 - **Iniciar / Parar bloqueios:** parar desativa as regras de IPs bloqueados (força bruta e listas) sem apagar nada. Os ataques continuam registrados, mas não são bloqueados. Iniciar volta tudo. Portas fechadas, correções e a resposta a ransomware não mudam.
 - **Força bruta:** quantas senhas erradas, em quantos minutos e por quantas horas o IP fica bloqueado (0 = permanente).
 - **Listas de atacantes:** a lista pública (atualizada 1 vez por dia) e **suas próprias listas**: um nome e um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com # ou ; são ignoradas). Os IPs dessas listas ficam bloqueados de tudo, na entrada e na saída, e são atualizados no intervalo escolhido (1 a 24 h). A rede liberada e as redes locais nunca são bloqueadas. Remover uma lista desfaz os bloqueios dela na hora.
+
+## Mineração de criptomoeda (Detect 0.9 / Protect 0.8)
+
+A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
+
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso suspende o processo e bloqueia a saída do programa e dos IPs do pool no firewall.
+- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
+
+Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.
+
+**Bloqueios de IP agrupados:** os IPs bloqueados por força bruta ficam em poucas regras de firewall (`Mais Detect: bloqueio de IPs (força bruta) N`, até 500 IPs cada), e não mais uma regra por IP. Num ataque com centenas de IPs, criar uma regra por IP deixava o firewall do Windows e o log de eventos em 100% de CPU. A Sentinela junta os bloqueios novos e atualiza o firewall no máximo a cada 10 s; desbloquear e o vencimento só tiram o IP da regra. Bloqueios de versões antigas são convertidos na instalação. A rodada periódica de força bruta não relê o log quando a Sentinela está rodando, e a tarefa antiga "Protecao forca bruta (evento)" é removida se tiver sobrado.
+
+**Componente nativo e modo reserva:** a parte em C# da Sentinela é compilada uma vez só, na instalação (pelo painel), para `C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.<hash>.dll`. A tarefa só carrega essa DLL, sem chamar o compilador (csc.exe), que alguns antivírus seguram (ex.: Trellix). Se não houver DLL e o compilador não responder em 90 s, a Sentinela roda no **modo reserva** (só PowerShell), com a mesma proteção. O painel mostra o modo. Se ela travar, um cão de guarda interno encerra o processo após 5 min sem sinal e grava no `auto.log` em que etapa travou; o Mais Detect e a tarefa religam.
+
+## Análise da rede (novo na 0.10)
+
+A aba **Análise da rede** analisa o ambiente do cliente a partir desta máquina: procura os outros aparelhos da rede (computadores, servidores, impressoras, câmeras, roteadores, NAS...) e mostra as vulnerabilidades encontradas em cada um. Ela **só analisa**: não muda nada nos aparelhos, não bloqueia nada e não precisa de configuração.
+
+- As redes desta máquina já vêm preenchidas. Clique em **Analisar a rede**. Para outra faixa, escreva uma por linha (`192.168.0.0/24`, `192.168.0.10-50` ou um IP). Só redes internas (10.x, 172.16-31.x, 192.168.x, 100.64-127.x), até 4096 endereços.
+- Como acha os aparelhos: ping, portas comuns (para quem bloqueia ping) e a tabela ARP da rede local.
+- Verifica cerca de 70 portas (mais de 120 com "Verificar mais portas") e identifica: SMBv1 ligado, assinatura SMB não exigida, Windows sem suporte (versão lida pelo SMB, sem senha), Área de Trabalho Remota sem NLA, Telnet, FTP anônimo, VNC sem senha, Redis/Elasticsearch/Memcached sem senha, API do Docker aberta, ADB do Android, bancos de dados expostos, SNMP com a comunidade "public", painéis de administração sem HTTPS, certificados vencidos, OpenSSH antigo, portas de DVR/câmeras, PPTP, Winbox, protocolos industriais, e a rede como um todo (câmeras e impressoras na mesma rede dos computadores, risco de captura de senhas por NetBIOS + SMB sem assinatura, RDP espalhado, aparelhos não identificados).
+- Senhas: nenhuma é testada, só os acessos anônimos/padrão que qualquer auditoria testa (FTP anônimo e SNMP "public").
+- Leva de 1 a alguns minutos. O antivírus ou o firewall de outros aparelhos pode registrar a varredura: avise o cliente antes.
+- **Exportar relatório (PDF)** gera o relatório da análise com a marca Mais Dados, para entregar ao cliente.
+- O resultado fica em `C:\ProgramData\MaisDetect\rede.json` e as 30 últimas análises em `C:\ProgramData\MaisDetect\rede\`. A lista de fabricantes de placas de rede (IEEE) é baixada uma vez em `oui.csv`.
+- Na primeira análise o Windows compila o componente de varredura (até 1 minuto) em `C:\ProgramData\MaisDetect\nativo`. Se o antivírus segurar o compilador, libere essa pasta.
+- Precisa do arquivo `MaisDetect.Rede.ps1` na mesma pasta do `MaisDetect.ps1` (vem no zip; a instalação copia os dois).
 
 ## Inventário
 
