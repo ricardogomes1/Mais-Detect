@@ -108,6 +108,19 @@ A aba **Análise da rede** analisa o ambiente do cliente a partir desta máquina
 - Na primeira análise o Windows compila o componente de varredura (até 1 minuto) em `C:\ProgramData\MaisDetect\nativo`. Se o antivírus segurar o compilador, libere essa pasta.
 - Precisa do arquivo `MaisDetect.Rede.ps1` na mesma pasta do `MaisDetect.ps1` (vem no zip; a instalação copia os dois).
 
+## Cliente de análise (novo na 0.11)
+
+`MaisDetect.ps1 -Analise` é o modo usado pelo pacote **Análise Windows (.zip)** que o Mais Detect Central gera por cliente (`Analisar-MaisDetect.cmd`). Ele **só lê**: não carrega a proteção, não bloqueia IP, não fecha porta, não aplica correção e não cria tarefa. O painel abre só com as abas de leitura, a verificação completa e a análise da rede rodam sozinhas, e o resultado (máquina + rede) vai para a Central com o token e o endereço do `cliente.json` do pacote, conferindo a impressão digital do certificado da Central. Os arquivos ficam na subpasta `resultado` do pacote.
+
+
+### Rede do cliente na análise (0.12)
+
+O cliente de análise procura as outras máquinas como o nmap: ping (duas tentativas), conexão em 27 portas comuns (porta fechada que responde também conta como máquina ligada) e ARP na rede local. Cada máquina encontrada é verificada em mais de 130 portas e testada para SMBv1, SMB sem assinatura, RDP sem NLA, Telnet, FTP anônimo, VNC sem senha, bancos sem senha, SNMP "public", painéis sem HTTPS, certificados vencidos, Windows sem suporte e outros. Só leitura: não tenta senhas nem explora falhas.
+
+Faixas: a rede de cada placa (redes maiores que /20 viram a /22 da máquina) e a /24 do gateway e dos DNS quando ficam em outra sub-rede. No fim, a tela mostra a faixa, quantos endereços foram verificados, quantos responderam e o que cada máquina tem. Se ninguém responder, aparece o motivo provável. Cada placa de rede (rede local, VPN) vira uma faixa separada e é analisada à parte.
+
+Análise profunda (0.12, motor de rede 2.0): cada máquina encontrada é verificada em perto de 1.400 portas TCP (1 a 1024 e as altas mais usadas). Toda porta aberta é identificada pelo que responde (banner, cabeçalho HTTP, versão do MySQL/SQL Server) e a versão é comparada com falhas conhecidas: vsftpd 2.3.4, ProFTPD, OpenSSH (regreSSHion), Apache 2.4.49/2.4.50, nginx, IIS, PHP, OpenSSL (Heartbleed), Exim, RomPager, DVRs uc-httpd/GoAhead/Boa, Webmin, Jenkins, Exchange, MySQL, SQL Server, Tomcat (Ghostcat), MiniUPnPd, libupnp, Samba (SambaCry), BIND, e pelo build do Windows: BlueKeep, EternalBlue e SMBGhost. Também: TLS (SSL 3.0, TLS 1.0/1.1, cifras RC4/3DES/DES/EXPORT/NULL, certificado vencido, autoassinado, chave fraca, SHA-1), SSH (algoritmos fracos e Terrapin), web (.git, .env, server-status, phpinfo, phpMyAdmin, Tomcat Manager, Spring Actuator, console Werkzeug, JBoss, Solr, Kubernetes, .svn, backup.zip, listagem de diretório), SNMP com detalhes e comunidade "private", UPnP/SSDP (modelo e firmware), mDNS, versão do DNS, LDAP anônimo (nível funcional do AD e leitura do diretório) e SMB anônimo (compartilhamentos que abrem sem senha). Continua só leitura: não tenta senhas, não explora falhas e não altera nada.
+
 ## Inventário
 
 A aba **Inventário** mostra o espaço livre de cada unidade (alerta abaixo de 10%, crítico abaixo de 5% ou 2 GB), o equipamento (fabricante, modelo, número de série, processador, memória, placa-mãe, BIOS, TPM, data de instalação do Windows), os discos físicos com a saúde informada pelo Windows (disco com problema vira achado crítico), os pentes de memória e as placas de rede conectadas. A lista de programas instalados fica na aba Softwares.

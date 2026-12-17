@@ -94,6 +94,15 @@ function render(){
  else{h+='<table><thead><tr><th>Status anterior</th><th>Problema</th><th>Máquina</th></tr></thead><tbody>';
   res.slice(0,60).forEach(p=>{h+=`<tr><td><span class="tag ${esc(p.Status)}">${p.Status==='Critico'?'Crítico':esc(p.Status)}</span></td><td>${esc(p.Item)}</td><td>${esc(p.Maquina)}</td></tr>`});
   h+='</tbody></table>';if(res.length>60)h+=`<p class="sub">E mais ${res.length-60} item(ns).</p>`}
+ const ap=arr(D.RedeAparelhos);
+ if(ap.length||arr(D.RedeFaixas).length){
+  const comProb=ap.filter(d=>arr(d.Achados).some(a=>a.Status==='Critico'||a.Status==='Alerta'));
+  h+=`<h2>Rede do cliente: vulnerabilidades de todas as máquinas encontradas</h2><p class="sub">Faixas analisadas: ${esc(arr(D.RedeFaixas).join('  |  '))}. ${ap.length} aparelho(s) encontrado(s), ${comProb.length} com vulnerabilidade.</p>`;
+  if(ap.length){h+='<table><thead><tr><th>IP</th><th>Nome</th><th>Tipo</th><th>Portas abertas</th><th>Vulnerabilidades</th></tr></thead><tbody>';
+   ap.forEach(d=>{const ac=arr(d.Achados).filter(a=>a.Status!=='OK').sort((x,y)=>({Critico:0,Alerta:1,Info:2}[x.Status]??3)-({Critico:0,Alerta:1,Info:2}[y.Status]??3));
+    h+=`<tr><td><b>${esc(d.IP)}</b></td><td>${esc(d.Nome||d.Fabricante||'')}</td><td>${esc(d.Tipo)}${d.SO?'<div class="sub">'+esc(d.SO)+'</div>':''}</td><td class="sub">${esc(d.Portas||'nenhuma')}</td><td>${ac.length?ac.map(a=>`<div><span class="tag ${esc(a.Status)}">${a.Status==='Critico'?'Crítico':esc(a.Status)}</span> ${esc(a.Titulo)}${a.Recomendacao?`<div class="sub">Como resolver: ${esc(a.Recomendacao)}</div>`:''}</div>`).join(''):'<span class="sub">nenhuma encontrada</span>'}</td></tr>`});
+   h+='</tbody></table>'}
+ }
  h+='<h2>Ataques bloqueados</h2>';
  if(!bl.length)h+='<p class="vazio">Nenhum bloqueio de IP no período (ou a proteção automática não está instalada).</p>';
  else{h+='<table><thead><tr><th>Quando</th><th>IP</th><th>Máquina</th><th>Motivo</th></tr></thead><tbody>';

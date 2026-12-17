@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.1.0'
+$VersaoCentral = '0.3.5'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
@@ -146,7 +146,7 @@ function Iso([datetime]$d) { return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH
 
 function Ler-Config {
     $c = Ler-Json $ArqConfig
-    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true }
+    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; UrlPublica = '' }
     if ($c) {
         foreach ($k in @($cfg.Keys)) {
             if ($c.PSObject.Properties[$k] -and $null -ne $c.$k -and "$($c.$k)" -ne '') { $cfg[$k] = $c.$k }
@@ -223,6 +223,146 @@ function Trocar-Token([string]$id) {
     return [pscustomobject]@{ Id = $id; Nome = $cli.Nome; Token = $token }
 }
 
+# ---------------------------------------------------------------------------
+# Instaladores por cliente (Windows .zip e Linux .sh), cada um com um token próprio e revogável
+# ---------------------------------------------------------------------------
+
+function Pasta-Pacote([string]$nome) {
+    # Instalado: Program Files\MaisDetectCentral\pacote\<nome>. Do zip: pasta irmã de mais-detect-central.
+    $cands = @((Join-Path (Join-Path $Raiz 'pacote') $nome), (Join-Path (Split-Path -Parent $Raiz) $nome), (Join-Path $Raiz $nome))
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    return $null
+}
+
+function Tokens-Extras($cli) {
+    if (-not $cli.PSObject.Properties['TokensExtras'] -or $null -eq $cli.TokensExtras) { return @() }
+    return @($cli.TokensExtras | Where-Object { $_ })
+}
+
+function Novo-TokenInstalador($cli, [string]$so, [string]$url) {
+    $token = 'md_' + (Nova-Chave 32)
+    $agora = Iso (Get-Date)
+    $instId = (Nova-Chave 6) -replace '[^A-Za-z0-9]', 'x'
+    $fim = $token.Substring($token.Length - 4)
+    $hash = Hash-Texto $token
+    $novo = [pscustomobject]@{ Id = $instId; So = $so; Url = $url; Hash = $hash; Final = $fim; CriadoEm = $agora }
+    $lista = New-Object System.Collections.ArrayList
+    foreach ($t in (Tokens-Extras $cli)) { [void]$lista.Add($t) }
+    [void]$lista.Add($novo)
+    $arr = $lista.ToArray()
+    $cli | Add-Member NoteProperty TokensExtras $arr -Force
+    Salvar-Clientes
+    Log "Cliente de análise $so gerado para $($cli.Nome) ($($cli.Id)), token …$fim"
+    return $token
+}
+
+function Revogar-Instalador($cli, [string]$instId) {
+    $lista = New-Object System.Collections.ArrayList
+    $achou = $false
+    foreach ($t in (Tokens-Extras $cli)) {
+        if ($t.Id -eq $instId) { $achou = $true } else { [void]$lista.Add($t) }
+    }
+    if (-not $achou) { throw 'Instalador não encontrado.' }
+    $arr = $lista.ToArray()
+    $cli | Add-Member NoteProperty TokensExtras $arr -Force
+    Salvar-Clientes
+    Log "Instalador $instId revogado: $($cli.Nome) ($($cli.Id))"
+}
+
+function Url-Central-Valida([string]$url) {
+    if ($url -match '^https://[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?$') { return $true }
+    if ($url -match '^http://(localhost|127\.0\.0\.1)(:\d{1,5})?/?$') { return $true }
+    return $false
+}
+
+function Nome-Pacote([string]$nome) {
+    $n = ($nome -replace '[^A-Za-z0-9 _-]', '') -replace '\s+', '-'
+    if (-not $n) { $n = 'cliente' }
+    if ($n.Length -gt 40) { $n = $n.Substring(0, 40) }
+    return $n
+}
+
+function Zip-Adicionar($zip, [string]$nomeEntrada, [byte[]]$bytes) {
+    $e = $zip.CreateEntry($nomeEntrada, [System.IO.Compression.CompressionLevel]::Optimal)
+    $s = $e.Open()
+    try { $s.Write($bytes, 0, $bytes.Length) } finally { $s.Close() }
+}
+
+function Zip-Pasta($zip, [string]$pasta, [string]$prefixo, [string[]]$pular) {
+    $base = (Resolve-Path -LiteralPath $pasta).ProviderPath.TrimEnd('\')
+    foreach ($f in Get-ChildItem -LiteralPath $base -Recurse -File) {
+        $rel = $f.FullName.Substring($base.Length + 1)
+        $ignorar = $false
+        foreach ($p in $pular) { if ($rel -like $p) { $ignorar = $true } }
+        if ($ignorar) { continue }
+        $bytes = [IO.File]::ReadAllBytes($f.FullName)
+        Zip-Adicionar $zip ($prefixo + '/' + ($rel -replace '\\', '/')) $bytes
+    }
+}
+
+function Gerar-PacoteWindows($cli, [string]$url) {
+    # Agente de análise para Windows: um .cmd só (dois cliques). Leva o Mais Detect num zip embutido em base64,
+    # extrai numa pasta temporária, roda só leitura, envia para a Central e apaga tudo.
+    $pDetect = Pasta-Pacote 'mais-detect'
+    $pModelos = Pasta-Pacote 'modelos'
+    if (-not $pDetect -or -not $pModelos) {
+        throw 'Não achei as pastas mais-detect e modelos. Reinstale o Central a partir do MaisDetect.zip completo (Instalar-Central.cmd).'
+    }
+    foreach ($f in @('MaisDetect.ps1', 'MaisDetect.Rede.ps1')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $pDetect $f))) { throw "Falta $f na pasta mais-detect do Central. Reinstale o Central a partir do MaisDetect.zip completo." }
+    }
+    $token = Novo-TokenInstalador $cli 'Windows' $url
+    Add-Type -AssemblyName System.IO.Compression
+    $ms = New-Object System.IO.MemoryStream
+    $zip = New-Object System.IO.Compression.ZipArchive($ms, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+    try {
+        foreach ($f in @('MaisDetect.ps1', 'MaisDetect.Rede.ps1')) {
+            Zip-Adicionar $zip ('mais-detect/' + $f) ([IO.File]::ReadAllBytes((Join-Path $pDetect $f)))
+        }
+        $info = [ordered]@{ Cliente = $cli.Nome; ClienteId = $cli.Id; Url = $url; Token = $token; Pin = [string]$Cfg.CertPin; GeradoEm = (Iso (Get-Date)); Central = $VersaoCentral }
+        $infoJson = ConvertTo-Json -InputObject $info
+        Zip-Adicionar $zip 'cliente.json' ($Utf8.GetBytes($infoJson))
+    } finally { $zip.Dispose() }
+    $zipBytes = $ms.ToArray()
+    $ms.Dispose()
+    $modelo = [IO.File]::ReadAllText((Join-Path $pModelos 'Analisar-MaisDetect.cmd'), $Utf8)
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append($modelo.TrimEnd())
+    [void]$sb.Append("`r`n#MDZIP#`r`n")
+    [void]$sb.Append([Convert]::ToBase64String($zipBytes, [Base64FormattingOptions]::InsertLineBreaks))
+    [void]$sb.Append("`r`n#MDZIP#`r`n")
+    $bytes = $Utf8.GetBytes($sb.ToString())
+    return ,$bytes   # vírgula: devolve o byte[] inteiro (sem desenrolar no pipeline)
+}
+
+function Aspas-Shell([string]$t) {
+    # Texto entre aspas simples no sh: ' vira '\''
+    return ($t -replace "'", "'\''")
+}
+
+function Gerar-PacoteLinux($cli, [string]$url) {
+    $pLinux = Pasta-Pacote 'mais-detect-linux'
+    if (-not $pLinux) { throw 'Não achei a pasta mais-detect-linux. Reinstale o Central a partir do MaisDetect.zip completo (Instalar-Central.cmd).' }
+    $modelo = [IO.File]::ReadAllText((Join-Path $pLinux 'analisar.sh'), $Utf8)
+    $py = [IO.File]::ReadAllBytes((Join-Path $pLinux 'maisdetect.py'))
+    $token = Novo-TokenInstalador $cli 'Linux' $url
+    $nomeCli = ($cli.Nome -replace '[\r\n]', ' ')
+    $txt = $modelo.Replace("MD_CLIENTE='__MD_CLIENTE__'", "MD_CLIENTE='" + (Aspas-Shell $nomeCli) + "'")
+    $txt = $txt.Replace("MD_URL='__MD_URL__'", "MD_URL='" + (Aspas-Shell $url) + "'")
+    $txt = $txt.Replace("MD_TOKEN='__MD_TOKEN__'", "MD_TOKEN='" + (Aspas-Shell $token) + "'")
+    $txt = $txt.Replace("MD_PIN='__MD_PIN__'", "MD_PIN='" + (Aspas-Shell ([string]$Cfg.CertPin)) + "'")
+    $b64 = [Convert]::ToBase64String($py, [Base64FormattingOptions]::InsertLineBreaks)
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append(($txt -replace "`r`n", "`n"))
+    if (-not $txt.EndsWith("`n")) { [void]$sb.Append("`n") }
+    [void]$sb.Append("__MD_PAYLOAD_INICIO__`n")
+    [void]$sb.Append(($b64 -replace "`r`n", "`n"))
+    [void]$sb.Append("`n__MD_PAYLOAD_FIM__`n")
+    $saida = $Utf8.GetBytes($sb.ToString())
+    return ,$saida
+}
+
+
 if ($NovoCliente) {
     try {
         $r = Criar-Cliente $NovoCliente
@@ -283,6 +423,50 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
     if (-not $coleta) { $coleta = Para-Utc ([string]$r.DataColeta) }
     $coletaTxt = ''
     if ($coleta) { $coletaTxt = Iso $coleta }
+    # Cliente de análise (roda e sai): modo, plataforma e o resumo da análise da rede
+    $modo = ''
+    if ($r.PSObject.Properties['Modo']) { $modo = [string]$r.Modo }
+    $plat = 'Windows'
+    if ($r.PSObject.Properties['Plataforma'] -and $r.Plataforma) { $plat = [string]$r.Plataforma }
+    $rede = $null
+    if ($r.PSObject.Properties['Rede'] -and $r.Rede) {
+        $rr = $r.Rede
+        $achR = New-Object System.Collections.ArrayList
+        foreach ($a in @($rr.Achados)) {
+            if (-not $a) { continue }
+            $hs = @(@($a.Hosts) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+            $oa = [pscustomobject]@{ Status = [string]$a.Status; Titulo = [string]$a.Titulo; Detalhe = [string]$a.Detalhe; Recomendacao = [string]$a.Recomendacao; Hosts = $hs }
+            [void]$achR.Add($oa)
+            if ($achR.Count -ge 200) { break }
+        }
+        $disp = New-Object System.Collections.ArrayList
+        foreach ($d in @($rr.Dispositivos)) {
+            if (-not $d) { continue }
+            $portas = (@(@($d.Portas) | Where-Object { $_ -ne $null } | ForEach-Object { [string]$_ })) -join ', '
+            # o que cada aparelho respondeu: serviços por porta e as vulnerabilidades encontradas nele
+            $servs = New-Object System.Collections.ArrayList
+            foreach ($sv in @($d.Servicos)) {
+                if (-not $sv) { continue }
+                [void]$servs.Add([pscustomobject]@{ Porta = [int]$sv.Porta; Nome = [string]$sv.Nome; Detalhe = [string]$sv.Detalhe })
+                if ($servs.Count -ge 80) { break }
+            }
+            $achD = New-Object System.Collections.ArrayList
+            foreach ($a in @($d.Achados)) {
+                if (-not $a) { continue }
+                [void]$achD.Add([pscustomobject]@{ Status = [string]$a.Status; Titulo = [string]$a.Titulo; Detalhe = [string]$a.Detalhe; Recomendacao = [string]$a.Recomendacao; Porta = [int]$a.Porta })
+                if ($achD.Count -ge 40) { break }
+            }
+            $od = [pscustomobject]@{ IP = [string]$d.IP; Nome = [string]$d.Nome; Dominio = [string]$d.Dominio; MAC = [string]$d.MAC; Tipo = [string]$d.Tipo; Fabricante = [string]$d.Fabricante; SO = [string]$d.SO; Portas = $portas; Pior = [string]$d.Pior; Pontuacao = [int]$d.Pontuacao; EstaMaquina = [bool]$d.EstaMaquina; Gateway = [bool]$d.Gateway; RespondePing = [bool]$d.RespondePing; Servicos = $servs.ToArray(); Achados = $achD.ToArray() }
+            [void]$disp.Add($od)
+            if ($disp.Count -ge 1024) { break }
+        }
+        $rc = 0; $ra = 0
+        if ($rr.Resumo) { $rc = [int]$rr.Resumo.Critico; $ra = [int]$rr.Resumo.Alerta }
+        $fx = @(@($rr.Faixas) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        $fxd = @(@($rr.FaixasDescricao) | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        $avs = @(@($rr.Avisos) | Where-Object { $_ } | Select-Object -First 20 | ForEach-Object { [string]$_ })
+        $rede = [pscustomobject]@{ Pontuacao = [int]$rr.Pontuacao; Faixas = $fx; FaixasDescricao = $fxd; Inicio = [string]$rr.Inicio; Fim = [string]$rr.Fim; Segundos = [double]$rr.Segundos; Cancelada = [bool]$rr.Cancelada; Critico = $rc; Alerta = $ra; Achados = $achR.ToArray(); Dispositivos = $disp.ToArray(); EnderecosVerificados = [int]$rr.EnderecosVerificados; Responderam = [int]$rr.Responderam; PorPing = [int]$rr.PorPing; PorPortas = [int]$rr.PorPortas; PorArp = [int]$rr.PorArp; Avisos = $avs; Erro = [string]$rr.Erro }
+    }
     $probArr = $probs.ToArray()
     $bloqArr = $bloqs.ToArray()
     $alertasArr = $alertasProt.ToArray()
@@ -291,6 +475,8 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
         Maquina           = [string]$r.Maquina
         ClienteInformado  = [string]$r.Cliente
         Agente            = [string]$r.Agente
+        Modo              = $modo
+        Plataforma        = $plat
         Enviador          = [string]$r.Enviador
         DataColeta        = $coletaTxt
         RecebidoEm        = $recebido
@@ -306,6 +492,7 @@ function Montar-Resumo($r, [string]$idCli, [string]$recebido, [string]$ip) {
         Sentinela         = $sentinela
         AlertasProtecao   = $alertasArr
         Problemas         = $probArr
+        Rede              = $rede
     }
     return [pscustomobject]$res
 }
@@ -372,12 +559,18 @@ function Receber-Coleta($cli, [string]$corpo, [string]$ip) {
     if ($maq.Length -gt 64) { throw 'Nome de máquina longo demais.' }
     $agora = Iso (Get-Date)
     $resumo = Montar-Resumo $r $cli.Id $agora $ip
+    # Quando a máquina apareceu pela primeira vez (para marcar "nova" no painel)
+    $antes = $Resumos["$($cli.Id)|$(Nome-Arquivo-Maquina $maq)"]
+    $primeira = $agora
+    if ($antes -and $antes.PSObject.Properties['PrimeiraVez'] -and $antes.PrimeiraVez) { $primeira = [string]$antes.PrimeiraVez }
+    elseif ($antes -and $antes.RecebidoEm) { $primeira = [string]$antes.RecebidoEm }
+    $resumo | Add-Member NoteProperty PrimeiraVez $primeira -Force
     $dirM = Join-Path (Dir-Cliente $cli.Id) 'maquinas'
     if (-not (Test-Path -LiteralPath $dirM)) { New-Item -ItemType Directory -Path $dirM -Force | Out-Null }
     $nomeArq = Nome-Arquivo-Maquina $maq
     # Coleta completa (para ver detalhes da máquina) e resumo (para o painel)
     [IO.File]::WriteAllText((Join-Path $dirM "$nomeArq.json"), $corpo, $Utf8)
-    Gravar-Json $resumo (Join-Path $dirM "$nomeArq.resumo.json") 5
+    Gravar-Json $resumo (Join-Path $dirM "$nomeArq.resumo.json") 8
     $Resumos["$($cli.Id)|$nomeArq"] = $resumo
     Gravar-Historico $resumo $cli.Id
     Registrar-Bloqueios $resumo $cli.Id
@@ -442,6 +635,8 @@ function Resumos-Do-Cliente([string]$id) {
 }
 
 function Atrasada($resumo) {
+    # Máquina de cliente de análise roda uma vez e sai: não conta como "sem coletar"
+    if ($resumo.PSObject.Properties['Modo'] -and [string]$resumo.Modo -eq 'Analise') { return $false }
     $d = Para-Utc $resumo.DataColeta
     if (-not $d) { return $true }
     return (((Get-Date).ToUniversalTime() - $d).TotalMinutes -gt [int]$Cfg.MinutosSemColeta)
@@ -457,14 +652,14 @@ function Dados-Visao {
         foreach ($m in $maqs) {
             $crit += [int]$m.Critico; $alerta += [int]$m.Alerta; $bloq += @($m.Bloqueios).Count
             if (Atrasada $m) { $sem++ }
-            if (-not $m.ProtecaoInstalada) { $semProt++ }
+            if (-not $m.ProtecaoInstalada -and -not ($m.PSObject.Properties['Modo'] -and [string]$m.Modo -eq 'Analise')) { $semProt++ }
             if ($m.DataColeta -gt $ult) { $ult = $m.DataColeta }
         }
         $o = [ordered]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; Maquinas = $maqs.Count; Media = $media; Critico = $crit; Alerta = $alerta; SemColeta = $sem; SemProtecao = $semProt; BloqueiosAtivos = $bloq; UltimaColeta = $ult }
         [void]$lista.Add([pscustomobject]$o)
     }
     $arr = $lista.ToArray()
-    return [pscustomobject]@{ Versao = $VersaoCentral; Agora = (Iso (Get-Date)); MinutosSemColeta = [int]$Cfg.MinutosSemColeta; Clientes = $arr }
+    return [pscustomobject]@{ Versao = $VersaoCentral; Agora = (Iso (Get-Date)); MinutosSemColeta = [int]$Cfg.MinutosSemColeta; UrlPublica = [string]$Cfg.UrlPublica; Clientes = $arr }
 }
 
 function Dados-Cliente([string]$id) {
@@ -483,7 +678,13 @@ function Dados-Cliente([string]$id) {
     if ($ini.ToString('yyyy-MM') -ne $hoje.ToString('yyyy-MM')) { $pontos += @(Ler-Historico $id $hoje.ToString('yyyy-MM')) }
     $serie = Serie-Diaria $pontos $ini $hoje
     $maqArr = $maqs.ToArray()
-    return [pscustomobject]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; TokenFinal = $cli.TokenFinal; CriadoEm = $cli.CriadoEm; MinutosSemColeta = [int]$Cfg.MinutosSemColeta; Maquinas = $maqArr; Serie = $serie }
+    $insts = New-Object System.Collections.ArrayList
+    foreach ($t in (Tokens-Extras $cli)) {
+        $oi = [pscustomobject]@{ Id = [string]$t.Id; So = [string]$t.So; Url = [string]$t.Url; Final = [string]$t.Final; CriadoEm = [string]$t.CriadoEm }
+        [void]$insts.Add($oi)
+    }
+    $instArr = $insts.ToArray()
+    return [pscustomobject]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; TokenFinal = $cli.TokenFinal; CriadoEm = $cli.CriadoEm; MinutosSemColeta = [int]$Cfg.MinutosSemColeta; Maquinas = $maqArr; Serie = $serie; Instaladores = $instArr }
 }
 
 function Meses-Disponiveis([string]$id) {
@@ -577,6 +778,24 @@ function Dados-Relatorio([string]$id, [string]$mesTxt) {
     $alertaFim = ($maquinas | Measure-Object AlertaFim -Sum).Sum
     $nomeMes = $ini.ToString('MMMM \de yyyy', [Globalization.CultureInfo]::GetCultureInfo('pt-BR'))
 
+    # Rede do cliente: todos os aparelhos encontrados pelas análises (o mais recente de cada IP) com as vulnerabilidades de cada um
+    $redeAp = @{}
+    $redeFx = New-Object System.Collections.ArrayList
+    foreach ($r in (Resumos-Do-Cliente $id)) {
+        if (-not $r.Rede -or $r.Rede.Erro) { continue }
+        $fxs = @($r.Rede.FaixasDescricao | Where-Object { $_ })
+        if ($fxs.Count -eq 0) { $fxs = @($r.Rede.Faixas) }
+        foreach ($f in $fxs) { if ($f -and -not $redeFx.Contains([string]$f)) { [void]$redeFx.Add([string]$f) } }
+        foreach ($d in @($r.Rede.Dispositivos)) {
+            if (-not $d -or -not $d.IP) { continue }
+            $quando = [string]$r.Rede.Fim
+            $ja = $redeAp[[string]$d.IP]
+            if ($ja -and [string]$ja.Quando -ge $quando) { continue }
+            $redeAp[[string]$d.IP] = [pscustomobject]@{ IP = [string]$d.IP; Nome = [string]$d.Nome; Fabricante = [string]$d.Fabricante; Tipo = [string]$d.Tipo; SO = [string]$d.SO; Portas = [string]$d.Portas; Pior = [string]$d.Pior; Achados = @($d.Achados); Servicos = @($d.Servicos); VistoPor = [string]$r.Maquina; Quando = $quando }
+        }
+    }
+    $peso = @{ Critico = 0; Alerta = 1; Info = 2; OK = 3 }
+    $redeArr = @($redeAp.Values | Sort-Object @{ Expression = { $x = $peso[[string]$_.Pior]; if ($null -eq $x) { 3 } else { $x } } }, @{ Expression = { try { [version]$_.IP } catch { [version]'0.0.0.0' } } })
     $maqArr = $maquinas.ToArray(); $resArr = $resolvidos.ToArray(); $novArr = $novos.ToArray(); $semArr = $semDados.ToArray()
     $bloqArr = @($bloqMes | Sort-Object CriadoEm -Descending)
     $o = [ordered]@{
@@ -584,14 +803,14 @@ function Dados-Relatorio([string]$id, [string]$mesTxt) {
         Inicio = $ini.ToString('yyyy-MM-dd'); Fim = $fim.ToString('yyyy-MM-dd'); GeradoEm = (Iso (Get-Date)); Versao = $VersaoCentral
         MediaInicio = $mediaIni; MediaFim = $mediaFim; CriticoFim = [int]$critFim; AlertaFim = [int]$alertaFim
         TotalColetas = $pontos.Count; BloqueiosMes = $bloqMes.Count; IpsBloqueados = $ipsUnicos
-        Serie = $serie; Maquinas = $maqArr; SemDados = $semArr; Resolvidos = $resArr; Novos = $novArr; Pendentes = $pendOrd; Bloqueios = $bloqArr
+        Serie = $serie; RedeFaixas = $redeFx.ToArray(); RedeAparelhos = $redeArr; Maquinas = $maqArr; SemDados = $semArr; Resolvidos = $resArr; Novos = $novArr; Pendentes = $pendOrd; Bloqueios = $bloqArr
     }
     return [pscustomobject]$o
 }
 
 function Html-Relatorio([string]$id, [string]$mesTxt) {
     $dados = Dados-Relatorio $id $mesTxt
-    $json = ConvertTo-Json -InputObject $dados -Depth 6 -Compress
+    $json = ConvertTo-Json -InputObject $dados -Depth 8 -Compress
     $json = $json.Replace('</', '<\/')
     $modelo = [IO.File]::ReadAllText((Join-Path $Raiz 'relatorio-modelo.html'), $Utf8)
     return $modelo.Replace('/*DADOS*/null', $json)
@@ -607,9 +826,23 @@ function Achar-Edge {
 function Gerar-Pdf([string]$id, [string]$mesTxt) {
     $dirR = Join-Path (Join-Path $Dados 'relatorios') $id
     if (-not (Test-Path -LiteralPath $dirR)) { New-Item -ItemType Directory -Path $dirR -Force | Out-Null }
-    $html = Join-Path $dirR "$mesTxt.html"
-    $pdf = Join-Path $dirR "$mesTxt.pdf"
-    [IO.File]::WriteAllText($html, (Html-Relatorio $id $mesTxt), $Utf8)
+    return (Html-Para-Pdf (Html-Relatorio $id $mesTxt) $dirR $mesTxt)
+}
+
+function Html-RelatorioMaquina([string]$id, [string]$maq) {
+    $cli = Achar-Cliente $id
+    $res = $Resumos["$id|$(Nome-Arquivo-Maquina $maq)"]
+    if (-not $cli -or -not $res) { return $null }
+    $dados = [pscustomobject]@{ Cliente = $cli.Nome; GeradoEm = (Iso (Get-Date)); Versao = $VersaoCentral; Maquina = $res }
+    $json = (ConvertTo-Json -InputObject $dados -Depth 8 -Compress).Replace('</', '<\/')
+    $modelo = [IO.File]::ReadAllText((Join-Path $Raiz 'relatorio-maquina.html'), $Utf8)
+    return $modelo.Replace('/*DADOS*/null', $json)
+}
+
+function Html-Para-Pdf([string]$conteudo, [string]$dirR, [string]$nomeBase) {
+    $html = Join-Path $dirR "$nomeBase.html"
+    $pdf = Join-Path $dirR "$nomeBase.pdf"
+    [IO.File]::WriteAllText($html, $conteudo, $Utf8)
     $edge = Achar-Edge
     if (-not $edge) { throw 'Microsoft Edge não encontrado: não dá para gerar o PDF. O relatório em HTML foi gerado e pode ser salvo em PDF pelo navegador.' }
     $perfil = Join-Path $Dados 'edge-perfil'
@@ -663,11 +896,15 @@ $FalhasLogin = @{}    # ip -> lista de horários de falha
 $NomeCookie = 'md_central'
 
 function Ip-Origem($req) {
+    $direto = $req.RemoteEndPoint.Address.ToString()
+    # Cabeçalhos de proxy só valem quando o pedido chega pelo próprio servidor (Cloudflare Tunnel em localhost).
+    # Pela porta HTTPS pública qualquer um poderia forjá-los e driblar o limite de tentativas de login.
+    if (-not $req.RemoteEndPoint.Address.Equals([Net.IPAddress]::Loopback) -and $direto -ne '::1') { return $direto }
     $cf = $req.Headers['CF-Connecting-IP']
     if ($cf) { return $cf }
     $xff = $req.Headers['X-Forwarded-For']
     if ($xff) { return ($xff.Split(',')[0]).Trim() }
-    return $req.RemoteEndPoint.Address.ToString()
+    return $direto
 }
 
 function Eh-Https($req) {
@@ -746,8 +983,53 @@ function Cliente-Do-Token($req) {
     $tok = $auth.Substring(7).Trim()
     if ($tok.Length -lt 20 -or $tok.Length -gt 200) { return $null }
     $h = Hash-Texto $tok
-    foreach ($c in $Clientes) { if (Iguais-Seguro $c.TokenHash $h) { return $c } }
+    foreach ($c in $Clientes) {
+        if (Iguais-Seguro $c.TokenHash $h) { return $c }
+        foreach ($t in (Tokens-Extras $c)) { if (Iguais-Seguro ([string]$t.Hash) $h) { return $c } }
+    }
     return $null
+}
+
+function Excluir-Maquina($cli, [string]$maq, [bool]$historico) {
+    # Apaga o resultado da máquina (coleta, resumo e PDFs); com $historico, tira ela também do histórico mensal
+    $nome = Nome-Arquivo-Maquina $maq
+    $dirM = Join-Path (Dir-Cliente $cli.Id) 'maquinas'
+    foreach ($ext in @('.json', '.resumo.json')) {
+        $a = Join-Path $dirM ($nome + $ext)
+        if (Test-Path -LiteralPath $a) { Remove-Item -LiteralPath $a -Force }
+    }
+    foreach ($ext in @('.html', '.pdf')) {
+        $a = Join-Path (Join-Path (Join-Path (Join-Path $Dados 'relatorios') $cli.Id) 'maquinas') ($nome + $ext)
+        if (Test-Path -LiteralPath $a) { Remove-Item -LiteralPath $a -Force }
+    }
+    $Resumos.Remove("$($cli.Id)|$nome")
+    $UltHist.Remove("$($cli.Id)|$nome")
+    if ($historico) {
+        foreach ($f in @(Get-ChildItem -LiteralPath (Dir-Cliente $cli.Id) -Filter 'historico-*.jsonl' -File -ErrorAction SilentlyContinue)) {
+            $manter = New-Object System.Collections.ArrayList
+            foreach ($linha in [IO.File]::ReadAllLines($f.FullName, $Utf8)) {
+                if (-not $linha.Trim()) { continue }
+                $mesma = $false
+                try { $mesma = ((Nome-Arquivo-Maquina ([string](($linha | ConvertFrom-Json).Maquina))) -eq $nome) } catch {}
+                if (-not $mesma) { [void]$manter.Add($linha) }
+            }
+            $txt = ''
+            if ($manter.Count -gt 0) { $txt = (($manter.ToArray()) -join "`n") + "`n" }
+            [IO.File]::WriteAllText($f.FullName, $txt, $Utf8)
+        }
+    }
+    Log "Resultado excluído: $($cli.Nome) / $nome (histórico também: $historico)"
+}
+
+function Excluir-Cliente($cli) {
+    foreach ($k in @($Resumos.Keys)) { if ($k.StartsWith("$($cli.Id)|")) { $Resumos.Remove($k) } }
+    foreach ($k in @($UltHist.Keys)) { if ($k.StartsWith("$($cli.Id)|")) { $UltHist.Remove($k) } }
+    [void]$Clientes.Remove($cli)
+    Salvar-Clientes
+    foreach ($d in @((Dir-Cliente $cli.Id), (Join-Path (Join-Path $Dados 'relatorios') $cli.Id))) {
+        if ($d -and (Test-Path -LiteralPath $d)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Log "Cliente excluído com todos os resultados: $($cli.Nome) ($($cli.Id))"
 }
 
 function Mes-Valido([string]$m) { return ($m -match '^\d{4}-(0[1-9]|1[0-2])$') }
@@ -772,6 +1054,10 @@ function Atender($ctx) {
         Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true; Cliente = $cli.Nome }) $null
         return
     }
+
+    # Pela porta pública (HTTPS) só entram os resultados das máquinas. O painel fica em http://localhost no próprio
+    # servidor, a não ser que PainelNaInternet = true no config.json.
+    if ($req.IsSecureConnection -and -not [bool]$Cfg.PainelNaInternet) { Erro-Json $ctx 404 'Não encontrado.'; return }
 
     if ($caminho -eq '/' -or $caminho -eq '/index.html') {
         Responder $ctx 200 'text/html; charset=utf-8' ([IO.File]::ReadAllText((Join-Path $Raiz 'painel.html'), $Utf8)) $null
@@ -818,6 +1104,7 @@ function Atender($ctx) {
             if (-not $d) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
             $meses = Meses-Disponiveis $q['id']
             $d | Add-Member NoteProperty Meses $meses -Force
+            $d | Add-Member NoteProperty UrlPublica ([string]$Cfg.UrlPublica) -Force
             Responder-Json $ctx 200 $d $null
             return
         }
@@ -847,6 +1134,16 @@ function Atender($ctx) {
             Responder-Json $ctx 200 $r $null
             return
         }
+        '/api/clientes/excluir' {
+            if ($metodo -ne 'POST') { break }
+            $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
+            $cli = Achar-Cliente ([string]$b.Id)
+            if (-not $cli) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
+            if ([string]$b.Confirmar -ne [string]$cli.Nome) { Erro-Json $ctx 400 'Para excluir, digite o nome do cliente exatamente como está.'; return }
+            Excluir-Cliente $cli
+            Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
+            return
+        }
         '/api/clientes/ativo' {
             if ($metodo -ne 'POST') { break }
             $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
@@ -858,19 +1155,58 @@ function Atender($ctx) {
             Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
             return
         }
+        '/api/clientes/instalador' {
+            if ($metodo -ne 'POST') { break }
+            $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
+            $cli = $null
+            if ([string]$b.Id) { $cli = Achar-Cliente ([string]$b.Id) }
+            elseif ([string]$b.Nome) {
+                # Cliente novo direto pelo botão de baixar: cria (ou acha pelo nome) sem mostrar token
+                $nomeN = ([string]$b.Nome).Trim()
+                foreach ($c in $Clientes) { if ($c.Nome -eq $nomeN) { $cli = $c } }
+                if (-not $cli) {
+                    try { $nc = Criar-Cliente $nomeN } catch { Erro-Json $ctx 400 $_.Exception.Message; return }
+                    $cli = Achar-Cliente $nc.Id
+                }
+            }
+            if (-not $cli) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
+            $urlC = ([string]$b.Url).Trim().TrimEnd('/')
+            if (-not $urlC) { $urlC = ([string]$Cfg.UrlPublica).Trim().TrimEnd('/') }
+            if (-not (Url-Central-Valida $urlC)) { Erro-Json $ctx 400 'Endereço público da Central não configurado. Rode o Instalar-Central.cmd de novo (ele grava o endereço) ou ponha UrlPublica no config.json.'; return }
+            $so = [string]$b.So
+            $base = 'MaisDetect-' + (Nome-Pacote $cli.Nome)
+            try {
+                if ($so -eq 'linux') {
+                    $dados = Gerar-PacoteLinux $cli $urlC
+                    Responder $ctx 200 'application/x-sh' $dados @{ 'Content-Disposition' = "attachment; filename=`"$base-analise-linux.sh`""; 'X-Cliente-Id' = $cli.Id }
+                } else {
+                    $dados = Gerar-PacoteWindows $cli $urlC
+                    Responder $ctx 200 'application/octet-stream' $dados @{ 'Content-Disposition' = "attachment; filename=`"$base-analise-windows.cmd`""; 'X-Cliente-Id' = $cli.Id }
+                }
+            } catch { Log "[Erro] Gerando instalador: $($_.Exception.Message)"; Erro-Json $ctx 500 $_.Exception.Message }
+            return
+        }
+        '/api/clientes/revogar-instalador' {
+            if ($metodo -ne 'POST') { break }
+            $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
+            $cli = Achar-Cliente ([string]$b.Id)
+            if (-not $cli) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
+            try { Revogar-Instalador $cli ([string]$b.Instalador) } catch { Erro-Json $ctx 400 $_.Exception.Message; return }
+            Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
+            return
+        }
         '/api/clientes/remover-maquina' {
             if ($metodo -ne 'POST') { break }
             $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
             $cli = Achar-Cliente ([string]$b.Id)
             if (-not $cli) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
-            $nome = Nome-Arquivo-Maquina ([string]$b.Maquina)
-            $dirM = Join-Path (Dir-Cliente $cli.Id) 'maquinas'
-            foreach ($ext in @('.json', '.resumo.json')) {
-                $a = Join-Path $dirM ($nome + $ext)
-                if (Test-Path -LiteralPath $a) { Remove-Item -LiteralPath $a -Force }
+            $lista = @()
+            if ($b.PSObject.Properties['Maquinas'] -and $b.Maquinas) { $lista = @($b.Maquinas | ForEach-Object { [string]$_ }) }
+            else { $lista = @([string]$b.Maquina) }
+            foreach ($maqX in $lista) {
+                if (-not $maqX) { continue }
+                Excluir-Maquina $cli $maqX ([bool]$b.Historico)
             }
-            $Resumos.Remove("$($cli.Id)|$nome")
-            Log "Máquina removida do painel: $($cli.Nome) / $nome"
             Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
             return
         }
@@ -878,6 +1214,24 @@ function Atender($ctx) {
             $m = $q['mes']
             if (-not (Achar-Cliente $q['id']) -or -not (Mes-Valido $m)) { Erro-Json $ctx 400 'Cliente ou mês inválido.'; return }
             Responder $ctx 200 'text/html; charset=utf-8' (Html-Relatorio $q['id'] $m) $null
+            return
+        }
+        '/relatorio-maquina' {
+            $htm = Html-RelatorioMaquina $q['id'] ([string]$q['maq'])
+            if (-not $htm) { Erro-Json $ctx 404 'Máquina não encontrada.'; return }
+            Responder $ctx 200 'text/html; charset=utf-8' $htm $null
+            return
+        }
+        '/relatorio-maquina.pdf' {
+            $cli = Achar-Cliente $q['id']
+            $htm = Html-RelatorioMaquina $q['id'] ([string]$q['maq'])
+            if (-not $cli -or -not $htm) { Erro-Json $ctx 404 'Máquina não encontrada.'; return }
+            $nomeM = Nome-Arquivo-Maquina ([string]$q['maq'])
+            $dirR = Join-Path (Join-Path (Join-Path $Dados 'relatorios') $cli.Id) 'maquinas'
+            if (-not (Test-Path -LiteralPath $dirR)) { New-Item -ItemType Directory -Path $dirR -Force | Out-Null }
+            try { $pdf = Html-Para-Pdf $htm $dirR $nomeM } catch { Erro-Json $ctx 500 $_.Exception.Message; return }
+            $nomeDown = "MaisDetect-$($cli.Id)-$nomeM-$((Get-Date).ToString('yyyy-MM-dd')).pdf"
+            Responder $ctx 200 'application/pdf' ([IO.File]::ReadAllBytes($pdf)) @{ 'Content-Disposition' = "attachment; filename=`"$nomeDown`"" }
             return
         }
         '/relatorio.pdf' {
@@ -916,9 +1270,27 @@ Carregar-Resumos
 $prefixo = "http://$($Cfg.Endereco):$($Cfg.Porta)/"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($prefixo)
-try { $listener.Start() }
+# HTTPS direto pelo IP público (certificado ligado à porta pelo Instalar-Central: netsh http sslcert)
+if ([int]$Cfg.PortaHttps -gt 0) {
+    $prefixoHttps = "https://+:$([int]$Cfg.PortaHttps)/"
+    $listener.Prefixes.Add($prefixoHttps)
+    $prefixo = "$prefixo e $prefixoHttps"
+}
+$abriu = $false
+try { $listener.Start(); $abriu = $true }
 catch {
-    Log "[Erro] Não consegui abrir $prefixo : $($_.Exception.Message)"
+    if ([int]$Cfg.PortaHttps -gt 0) {
+        # Sem administrador (Iniciar-Central.cmd) a porta HTTPS pública não abre: segue só com o painel local
+        Log "[Aviso] Não consegui abrir $prefixoHttps ($($_.Exception.Message)). Seguindo só em http://$($Cfg.Endereco):$($Cfg.Porta)/ (rode como administrador ou pela tarefa do Instalar-Central para receber pela internet)."
+        try { $listener.Close() } catch {}
+        $listener = New-Object System.Net.HttpListener
+        $prefixo = "http://$($Cfg.Endereco):$($Cfg.Porta)/"
+        $listener.Prefixes.Add($prefixo)
+        try { $listener.Start(); $abriu = $true } catch {}
+    }
+}
+if (-not $abriu) {
+    Log "[Erro] Não consegui abrir $prefixo (a porta pode estar em uso)."
     Write-Host 'Se a porta já estiver em uso, outro servidor central pode estar rodando (tarefa agendada).' -ForegroundColor Yellow
     exit 1
 }

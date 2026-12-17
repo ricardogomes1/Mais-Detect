@@ -1,4 +1,4 @@
-# Mais Detect Central v0.1
+# Mais Detect Central v0.3.5
 
 Uma ferramenta **Mais Dados**.
 
@@ -8,7 +8,7 @@ Painel único com **todos os clientes e todas as máquinas**. Cada máquina com 
 
 - **PowerShell 5.1 puro, igual ao resto do Mais Detect.** Roda em qualquer Windows 10/11 ou Server 2016+, sem instalar Python, Node, banco de dados ou IIS. Você mantém uma linguagem só.
 - **Dados em arquivos JSON** em `C:\ProgramData\MaisDetectCentral`. Backup é copiar a pasta.
-- **HTTPS e acesso pela internet com o Cloudflare Tunnel (grátis).** O servidor só escuta em `localhost`, e o túnel publica um endereço `https://central.suaempresa.com.br` sem abrir porta no roteador, sem IP fixo e sem comprar certificado.
+- **HTTPS direto pelo IP público,** com certificado próprio criado na instalação e conferido pelos clientes de análise (pin SHA-256). Não precisa de domínio, túnel nem programa extra.
 - **PDF com o Microsoft Edge,** que já vem no Windows (modo headless), sem biblioteca extra.
 
 Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se preferir algo fora do escritório, uma VPS Windows pequena (2 GB de RAM) também serve. Para algumas centenas de máquinas isso é suficiente. Se crescer muito além disso, dá para migrar o mesmo formato de dados para um servidor mais robusto.
@@ -31,18 +31,37 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 2. Abra `http://localhost:8800` (atalho na Área de Trabalho) e entre com a senha.
 3. Clique em **Novo cliente**, informe o nome e **copie o token** (ele aparece uma vez só; se perder, gere outro na página do cliente).
 
-### 2. Publicar com HTTPS (Cloudflare Tunnel)
+### 2. Liberar o acesso pelo IP público (HTTPS na porta 8443)
 
-Precisa de um domínio na Cloudflare (pode ser um que você já tenha; o plano grátis basta).
+O `Instalar-Central.cmd` já deixa o Central atendendo em **https://IP-PUBLICO:8443**, sem instalar mais nada:
 
-1. No painel da Cloudflare: **Networking > Tunnels > Create a tunnel**, com o nome `mais-detect-central`.
-2. Escolha **Windows** e rode no servidor o comando de instalação que a Cloudflare mostra (ele instala o `cloudflared` como serviço).
-3. No túnel, abra a aba **Routes > Add route > Published application**: subdomínio `central`, o seu domínio, e em **Service URL** coloque `http://localhost:8800`.
-4. Teste no navegador: `https://central.suaempresa.com.br/saude` deve responder `ok`.
+- cria um certificado próprio (autoassinado, 20 anos) e liga ele na porta 8443;
+- abre a TCP 8443 de entrada no Firewall do Windows;
+- grava no `config.json` a impressão digital (SHA-256) do certificado. Ela vai dentro de cada cliente de análise gerado, e o cliente **confere essa impressão antes de enviar**: se alguém se colocar no meio com outro certificado, nada é enviado.
 
-Recomendado: em **Zero Trust > Access**, proteja o caminho `/` com login por e-mail (só você entra no painel) e deixe **liberados** `/api/coleta` e `/saude`, que são os caminhos usados pelas máquinas. O painel já tem senha, e o Access é uma segunda camada.
+O que falta fazer à mão, uma vez:
 
-### 3. Em cada máquina do cliente
+1. **Na nuvem:** libere a TCP 8443 de entrada. Na Oracle Cloud: *Networking > Virtual Cloud Networks > (sua VCN) > Security Lists > Default Security List > Add Ingress Rules*, Source CIDR `0.0.0.0/0` (ou só os IPs dos clientes, se forem fixos), IP Protocol TCP, Destination Port Range `8443`.
+2. **Teste de fora:** `https://IP-PUBLICO:8443/saude` deve responder `ok` com a versão da Central (o navegador avisa do certificado próprio; é esperado).
+
+Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem senha forte e bloqueio após 5 erros, mas fica exposto).
+
+Outra porta: `Instalar-Central.ps1 -PortaHttps 9443`. Sem HTTPS (só para testes locais): `-SemHttps`.
+
+### 3. Baixar o agente de análise e rodar na máquina do cliente
+
+Na tela inicial do painel, em **Baixar agente de análise**, escolha o cliente (ou **+ Novo cliente** e digite o nome) e clique em **Agente Windows** ou **Agente Linux**. O arquivo já vem com o endereço da Central (`UrlPublica`, gravado pelo `Instalar-Central.cmd`: `https://IP-PUBLICO-DA-CENTRAL:8443`) e com o acesso do cliente. Ninguém precisa digitar endereço nem token.
+
+- **Windows** (10, 11, Server 2012 a 2025): copie o `MaisDetect-<cliente>-analise-windows.cmd` para a máquina e dê dois cliques. Ele pede administrador, analisa a máquina e a rede, envia para a Central, mostra o resumo e apaga os arquivos temporários. O Windows pode mostrar o aviso do SmartScreen por ser um arquivo baixado: *Mais informações > Executar assim mesmo*.
+- **Linux**, só terminal: `sudo sh MaisDetect-<cliente>-analise-linux.sh`. Oracle Linux 8 e 9 usam o Python que já vem no sistema; no Oracle Linux 7 (só Python 2.7) ele instala o `python3` do repositório só durante a análise e remove no fim. Opções (não obrigatórias): `--faixas 10.0.0.0/24`, `--sem-rede`, `--json arquivo`.
+
+O agente **só lê**: não instala serviço nem tarefa, não liga proteção, não bloqueia IP, não fecha porta e não aplica correção. Na rede, só faz conexões de teste em redes privadas (até 4096 endereços).
+
+Cada arquivo baixado tem um **token próprio**, listado na página do cliente com o botão **Revogar**. As máquinas analisadas aparecem com a etiqueta **só análise** e nunca contam como "sem coletar". Clique na máquina para ver os problemas dela e a análise da rede.
+
+Para gerar os agentes, o Central precisa ser instalado a partir do **MaisDetect.zip completo** (o `Instalar-Central.cmd` copia `mais-detect` e `mais-detect-linux` para `C:\Program Files\MaisDetectCentral\pacote`). Para atualizar, rode o `Instalar-Central.cmd` do zip novo: ele para a Central antiga, copia os arquivos novos e sobe de novo. Outro endereço público: `Instalar-Central.ps1 -UrlPublica https://OUTRO-IP:8443`.
+
+### 3b. Ou configurar o envio à mão
 
 O Mais Detect já precisa estar instalado (`Instalar-MaisDetect.cmd`). Copie a pasta `agente` e rode como administrador:
 
@@ -52,7 +71,7 @@ Configurar-Envio.cmd https://central.suaempresa.com.br md_TOKEN_DO_CLIENTE
 
 O painel mostra esse comando pronto ao criar o cliente. Ele testa o envio na hora, e a máquina aparece no painel. Depois disso, envia a cada 5 minutos (só quando há coleta nova, e pelo menos a cada 30 minutos). Pelo RMM ou GPO, rode o mesmo comando em todas as máquinas do cliente.
 
-Para testar tudo num PC só, sem túnel: rode `Iniciar-Central.cmd`, crie um cliente e configure o envio com `http://localhost:8800` (endereço `http` só é aceito para localhost).
+Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e configure o envio com `http://localhost:8800` (endereço `http` só é aceito para localhost).
 
 ## O painel
 
@@ -61,6 +80,25 @@ Para testar tudo num PC só, sem túnel: rode `Iniciar-Central.cmd`, crie um cli
 - **Sem coletar:** máquina cuja última verificação tem mais de 60 minutos (ajuste `MinutosSemColeta` no `config.json`). Isso pega tanto máquina desligada quanto o Mais Detect parado.
 - **Monitor em segundo plano e alertas da proteção (agente 0.2):** na coluna Proteção aparece "monitor 24h" (ou "monitor parado" em vermelho), e o cliente e a máquina mostram os alertas da proteção das últimas 24 h (força bruta, ransomware). Alerta novo da proteção é enviado na hora, sem esperar a próxima coleta. Atualize o agente nas máquinas copiando o `agente\Enviar-Central.ps1` novo e rodando `Configurar-Envio.cmd` de novo.
 - **Remover máquina do painel:** para máquina formatada ou aposentada. O histórico mensal continua.
+
+## Máquinas separadas e relatório por máquina
+
+Na página do cliente, cada máquina tem a sua aba no topo (com a pontuação e a etiqueta **nova** nas primeiras 48 h). Clique nela para ver só aquela máquina: problemas, análise da rede e aparelhos encontrados, com os botões **Ver relatório desta máquina** e **Baixar PDF desta máquina** (os PDFs ficam em `C:\ProgramData\MaisDetectCentral\relatorios\<cliente>\maquinas`). **Todas as máquinas** volta para a visão do cliente.
+
+## Rede do cliente (o que cada aparelho respondeu)
+
+Na aba da máquina, "Análise da rede" mostra a faixa analisada, quantos endereços foram verificados e quantos aparelhos responderam (por ping, por portas TCP e por ARP). Em "Aparelhos na rede", clique em cada um para ver as portas e o que cada serviço respondeu (versão do SMB, RDP com ou sem NLA, banner, título da página web...) e as vulnerabilidades encontradas nele. Se ninguém respondeu, aparece um aviso explicando o motivo provável (máquina sozinha, rede de nuvem, firewall isolando as máquinas). Se a análise da rede nem rodou, aparece o motivo (por exemplo, o antivírus bloqueou o compilador do Windows).
+
+## Relatório com a rede inteira
+
+O relatório mensal do cliente tem a seção "Rede do cliente: vulnerabilidades de todas as máquinas encontradas": cada aparelho achado pelas análises (o mais recente de cada IP), com tipo, portas abertas, vulnerabilidades e como resolver. O relatório por máquina traz o mesmo, aparelho por aparelho.
+
+## Excluir resultados
+
+- **Uma ou várias máquinas:** na página do cliente, marque as máquinas na tabela e clique em **Excluir selecionadas**, ou use **Excluir** na linha. Na aba da máquina há **Excluir resultado desta máquina**.
+- A confirmação traz a opção **Apagar também do histórico e dos relatórios mensais** (vem marcada). Desmarcada, só some do painel e o histórico do mês continua.
+- Se a máquina rodar o agente de novo, ela volta a aparecer.
+- **Cliente inteiro:** na caixa "Cliente", **Excluir cliente e todos os resultados**. Pede para digitar o nome do cliente; apaga máquinas, histórico, relatórios e invalida os agentes baixados dele. Não dá para desfazer.
 
 ## Relatório mensal em PDF
 
@@ -97,7 +135,7 @@ C:\ProgramData\MaisDetectCentral\
 { "Porta": 8800, "Endereco": "localhost", "MinutosSemColeta": 60, "RelatorioAutomatico": true }
 ```
 
-`Endereco` = `localhost` é o recomendado (com o túnel). Só troque para `+` se for publicar de outro jeito, e nesse caso coloque HTTPS na frente.
+`Endereco` = `localhost` é o recomendado: o painel e a porta 8800 (http) ficam só no servidor, e a internet entra só pela porta HTTPS (8443).
 
 ## Suposições desta versão
 

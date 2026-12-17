@@ -35,10 +35,11 @@ param(
     [switch]$Instalar,            # instala como tarefa agendada (SYSTEM, ao iniciar o Windows)
     [switch]$Desinstalar,
     [switch]$Servico,             # uso interno: modo sem janela, iniciado pela tarefa agendada
-    [switch]$SemNavegador
+    [switch]$SemNavegador,
+    [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.10.1'
+$VersaoAgente = '0.12.1'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -47,6 +48,19 @@ if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
 $Pasta = Split-Path -Parent $Script
 
 $DirDados = Join-Path $env:ProgramData 'MaisDetect'
+# Cliente de análise: os dados ficam na pasta 'resultado' do pacote (nada em ProgramData, nada instalado)
+$AnaliseCentral = $null
+if ($Analise) {
+    $raizPacote = Split-Path -Parent $Pasta
+    $DirDados = Join-Path $raizPacote 'resultado'
+    $arqCliAnalise = Join-Path $raizPacote 'cliente.json'
+    if (Test-Path -LiteralPath $arqCliAnalise) {
+        try { $AnaliseCentral = [IO.File]::ReadAllText($arqCliAnalise, (New-Object Text.UTF8Encoding($false))) | ConvertFrom-Json } catch { $AnaliseCentral = $null }
+    }
+    if ($AnaliseCentral -and -not $Cliente) { $Cliente = [string]$AnaliseCentral.Cliente }
+    if ($Porta -le 0) { $Porta = 8789 }
+    $SemNavegador = $true   # roda sozinho: analisa, envia e sai (o resultado aparece na Central)
+}
 $ArqConfig = Join-Path $DirDados 'config.json'
 $ArqAlertas = Join-Path $DirDados 'alertas.json'
 $NomeTarefa = 'Mais Detect'
@@ -86,6 +100,7 @@ if (Test-Path $ArqConfig) {
     } catch { Write-Host "Configuração inválida em $ArqConfig, usando padrões." -ForegroundColor Yellow }
 }
 if ($Cliente) { $cfg.Cliente = $Cliente }
+if ($Analise) { $cfg.ProtecaoAutomatica = $false; $cfg.Central = '' }
 if ($Intervalo -gt 0) { $cfg.Intervalo = $Intervalo }
 if ($IntervaloCompleto -gt 0) { $cfg.IntervaloCompleto = $IntervaloCompleto }
 if ($Porta -gt 0) { $cfg.Porta = $Porta }
@@ -139,7 +154,15 @@ if ($Instalar) {
     $destDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
     $dest = Join-Path $destDir 'MaisDetect.ps1'
-    Copy-Item -LiteralPath $Script -Destination $dest -Force
+    # Para a versão que estiver rodando (tarefa e janelas abertas), senão ela segura a porta e o painel antigo continua aparecendo
+    Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+            Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.ps1*' -and "$($_.CommandLine)" -notlike '*-Analise*' -and "$($_.CommandLine)" -notlike '*-Instalar*' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
+    Start-Sleep -Seconds 2
+    if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
     $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
     if ((Test-Path -LiteralPath $redeOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $redeOrig -Destination (Join-Path $destDir 'MaisDetect.Rede.ps1') -Force }
     $protOrig = Find-ProtectDir
@@ -1544,7 +1567,7 @@ h3{font-size:15px;font-weight:650}
 a{color:var(--acc)}
 #rodape{border-top:1px solid var(--bd);padding-top:12px}
 @media (max-width:760px){header{padding:12px 14px}.tabs{position:static}}
-/* ===== Relatório exportado (PDF): mesmo visual do painel, segue o tema claro/escuro do Windows ===== */
+/* ===== Relatório exportado (PDF) v0.12.1: mesmo visual do painel, segue o tema claro/escuro do Windows ===== */
 @media print{
  @page{size:A4;margin:0}
  html,body,*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -1619,7 +1642,9 @@ const tag=s=>`<span class="tag ${esc(s)}">${esc(nomeSt[s]||s)}</span>`;
 const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
 const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
 let E=null,st=null,aba='achados',filtro='*',ultVista=null;
-const abas=[['achados','Achados'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']];
+const MODO_ANALISE=/*MD_ANALISE*/false;
+const abas=[['achados','Achados'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','bloqueio','alertas'].includes(a[0]));
+if(MODO_ANALISE){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('tabs');if(t){const d=document.createElement('div');d.className='aviso in';d.innerHTML='<b>Cliente de análise</b>Só leitura: o Mais Detect analisa esta máquina e a rede e manda o resultado para a Central. Nada é instalado nem alterado. Ao terminar, feche a janela preta.';t.parentNode.insertBefore(d,t)}})}
 
 function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
 
@@ -2361,12 +2386,25 @@ $('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$
 carregar();status();setInterval(status,2000);
 </script></body></html>
 '@
+if ($Analise) { $PainelHtml = $PainelHtml.Replace('/*MD_ANALISE*/false', 'true') }
 
 # ---------------------------------------------------------------- Servidor do painel
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($Url)
 try { $listener.Start() }
 catch {
+    $instalado = Join-Path (Join-Path $env:ProgramFiles 'MaisDetect') 'MaisDetect.ps1'
+    if (-not $Analise -and -not $Servico -and $EhAdmin -and (Test-Path -LiteralPath $instalado) -and ($Script -ne $instalado)) {
+        $verInst = ''
+        $mv = Select-String -LiteralPath $instalado -Pattern "^\`$VersaoAgente = '([^']+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($mv) { $verInst = $mv.Matches[0].Groups[1].Value }
+        if ($verInst -ne $VersaoAgente) {
+            # Uma versão antiga instalada segura a porta: atualiza a instalação para esta versão e abre o painel novo
+            Write-Host "Atualizando o Mais Detect instalado ($verInst para $VersaoAgente)..." -ForegroundColor Cyan
+            Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Instalar')
+            return
+        }
+    }
     Write-Host "A porta $($cfg.Porta) já está em uso. O Mais Detect provavelmente já está rodando (por exemplo, instalado como serviço)." -ForegroundColor Yellow
     Write-Host "Abrindo o painel: $Url"
     if (-not $SemNavegador -and -not $Servico) { Start-Process $Url }
@@ -2377,12 +2415,15 @@ catch {
 $ProtectOk = $false
 $ProtectErro = ''
 $ProtectDir = Find-ProtectDir
-if ($ProtectDir) {
+if ($Analise) {
+    $ProtectDir = $null
+    $ProtectErro = 'Cliente de análise: o Mais Detect só lê esta máquina e a rede, não altera nada.'
+} elseif ($ProtectDir) {
     try {
         Import-Module (Join-Path $ProtectDir 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
         $ProtectOk = $true
     } catch { $ProtectErro = "Não consegui carregar o módulo de correções: $($_.Exception.Message)" }
-} else {
+} elseif (-not $Analise) {
     $ProtectErro = 'Módulo de correções (pasta mais-detect-protect) não encontrado ao lado do Mais Detect.'
 }
 
@@ -2955,6 +2996,7 @@ function Invoke-SalvarBloqueioPainel($req) {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
+if ($Analise) { $sync.ForcarCompleto = $true; $opts.Intervalo = 600 }
 function Start-Motor {
     $ps = [powershell]::Create()
     [void]$ps.AddScript($Motor.ToString()).AddArgument($sync).AddArgument($opts)
@@ -2964,10 +3006,15 @@ $motorAtual = Start-Motor
 
 if (-not $Servico) {
     Clear-Host
+    if ($Analise) {
+        Write-Host "Mais Detect v$VersaoAgente - análise de '$($cfg.Cliente)' em $env:COMPUTERNAME" -ForegroundColor Cyan
+        Write-Host 'Analisando esta máquina e a rede. Leva alguns minutos; a janela mostra o resultado e fecha sozinha.' -ForegroundColor DarkGray
+    } else {
     Write-Host "Mais Detect v$VersaoAgente - monitorando '$($cfg.Cliente)' em $env:COMPUTERNAME" -ForegroundColor Cyan
     Write-Host "Painel: $Url" -ForegroundColor Cyan
     Write-Host "Deixe esta janela aberta. Para parar, feche a janela ou tecle Ctrl+C." -ForegroundColor DarkGray
-    Write-Host "Para rodar sempre em segundo plano, use Instalar-MaisDetect.cmd." -ForegroundColor DarkGray
+    }
+    if (-not $Analise) { Write-Host "Para rodar sempre em segundo plano, use Instalar-MaisDetect.cmd." -ForegroundColor DarkGray }
     Write-Host ''
     if (-not $SemNavegador) { Start-Process $Url }
 }
@@ -2982,6 +3029,229 @@ function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
     $ctx.Response.Close()
 }
 
+# ---------------------------------------------------------------- Cliente de análise (só leitura)
+# Começa a análise da rede sozinho e manda máquina + rede para o Mais Detect Central a cada resultado novo.
+$script:AnaliseAssinatura = ''
+$script:AnaliseEnvios = New-Object System.Collections.ArrayList
+$script:AnaliseRedeIniciada = $false
+$proxAnalise = (Get-Date).AddSeconds(25)
+
+function Start-AnaliseRede {
+    if (-not $RedeOk) { $script:AnaliseRedeErro = "$RedeErro"; $sync.Log.Enqueue("[Erro] Análise da rede: $RedeErro"); return }
+    if ($RedeSync.Rodando) { return }
+    $faixas = @(Get-RedeFaixasSugeridas)
+    if ($faixas.Count -eq 0) { $script:AnaliseRedeErro = 'Esta máquina não tem endereço de rede interna (privada): não há rede do cliente para verificar.'; $sync.Log.Enqueue('[Alerta] Análise da rede: não achei rede privada nesta máquina.'); return }
+    Write-Host ("Analisando a rede {0}: procurando máquinas (ping, portas TCP e ARP) e testando as vulnerabilidades de cada uma..." -f ($faixas -join ', ')) -ForegroundColor Cyan
+    if ($RedeSync.PS) { try { $RedeSync.PS.Dispose() } catch { } ; $RedeSync.PS = $null }
+    $RedeSync.Rodando = $true; $RedeSync.Erro = ''; $RedeSync.ErroAvisado = $false; $RedeSync.Cancelado = $false; $RedeSync.AvisoOui = ''; $RedeSync.Concluiu = ''
+    $RedeSync.Fase = 'Preparando'; $RedeSync.Etapa = 'Iniciando'; $RedeSync.Inicio = (Get-Date).ToString('s'); $RedeSync.Fim = ''
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($RedeMotor.ToString())
+    [void]$ps.AddArgument($RedeSync).AddArgument($RedeFonte).AddArgument($DirDados).AddArgument([string[]]$faixas).AddArgument([bool]$Analise).AddArgument("$($cfg.Cliente)").AddArgument($ArqRede).AddArgument($DirRedeHist)
+    $RedeSync.PS = $ps
+    $RedeSync.Handle = $ps.BeginInvoke()
+    $sync.Log.Enqueue(('[{0}] Análise da rede iniciada: {1}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), ($faixas -join ', ')))
+}
+
+if ($Analise -and $AnaliseCentral -and [string]$AnaliseCentral.Pin -and -not ('MaisDetectPin' -as [type])) {
+    # A Central usa certificado próprio: em vez da cadeia, confere a impressão digital (SHA-256) que veio no cliente.json.
+    # Só vale para o endereço da Central; o resto continua com a validação normal do Windows.
+    try {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+public static class MaisDetectPin {
+    static string host;
+    static string pin;
+    public static void Ativar(string h, string p) {
+        host = h.ToLowerInvariant();
+        pin = p.Replace(":", "").Replace(" ", "").ToUpperInvariant();
+        ServicePointManager.ServerCertificateValidationCallback = Validar;
+    }
+    static bool Validar(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors erros) {
+        HttpWebRequest req = sender as HttpWebRequest;
+        if (req != null && host != null && string.Equals(req.RequestUri.Host, host, StringComparison.OrdinalIgnoreCase)) {
+            if (cert == null) { return false; }
+            using (SHA256 sha = SHA256.Create()) {
+                string h = BitConverter.ToString(sha.ComputeHash(cert.GetRawCertData())).Replace("-", "");
+                return h == pin;
+            }
+        }
+        return erros == SslPolicyErrors.None;
+    }
+}
+'@
+        [MaisDetectPin]::Ativar(([Uri][string]$AnaliseCentral.Url).Host, [string]$AnaliseCentral.Pin)
+    } catch { Write-Host "Aviso: não consegui ativar a conferência do certificado da Central: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+
+function Send-AnaliseCentral {
+    if (-not $AnaliseCentral -or -not $AnaliseCentral.Url -or -not $AnaliseCentral.Token) { return }
+    $utf8 = New-Object Text.UTF8Encoding($false)
+    if (-not (Test-Path -LiteralPath $sync.ArqEstado)) { return }
+    $estadoTxt = [IO.File]::ReadAllText($sync.ArqEstado, $utf8).Trim([char]0xFEFF, ' ', "`r", "`n", "`t")
+    if (-not $estadoTxt.StartsWith('{')) { return }
+    $redeTxt = 'null'
+    $redeFim = ''
+    if (-not $RedeSync.Rodando -and (Test-Path -LiteralPath $ArqRede)) {
+        $redeTxt = [IO.File]::ReadAllText($ArqRede, $utf8).Trim([char]0xFEFF, ' ', "`r", "`n", "`t")
+        if (-not $redeTxt.StartsWith('{')) { $redeTxt = 'null' }
+        $redeFim = "$((Get-Item -LiteralPath $ArqRede).LastWriteTimeUtc.Ticks)"
+    }
+    if ($redeTxt -eq 'null') {
+        # a análise da rede falhou: a Central fica sabendo o motivo
+        $errR = "$($RedeSync.Erro)"
+        if (-not $errR) { $errR = "$($script:AnaliseRedeErro)" }
+        if ($errR) { $redeTxt = '{"Erro":' + (ConvertTo-Json -InputObject $errR -Compress) + ',"Faixas":[],"Dispositivos":[],"Achados":[],"Pontuacao":0}' }
+    }
+    $coleta = ''
+    $m = [regex]::Match($estadoTxt, '"DataColeta"\s*:\s*"([^"]+)"')
+    if ($m.Success) { $coleta = $m.Groups[1].Value }
+    $assin = "$coleta|$redeFim"
+    if ($assin -eq $script:AnaliseAssinatura) { return }
+    $script:AnaliseAssinatura = $assin
+    $coletaUtc = ''
+    try { $coletaUtc = ([datetime]::Parse($coleta, [Globalization.CultureInfo]::InvariantCulture)).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } catch {}
+    $extra = '"Modo":"Analise","Plataforma":"Windows","Enviador":"analise-' + $VersaoAgente + '","DataColetaUtc":"' + $coletaUtc + '","Rede":' + $redeTxt + ','
+    $corpo = '{' + $extra + $estadoTxt.Substring(1)
+    $bytes = $utf8.GetBytes($corpo)
+    $url = ([string]$AnaliseCentral.Url).TrimEnd('/') + '/api/coleta'
+    $tok = [string]$AnaliseCentral.Token
+    $envio = {
+        param($u, $t, [byte[]]$b, $sy)
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $cab = @{ Authorization = "Bearer $t" }
+            $r = Invoke-WebRequest -Uri $u -Method Post -Body $b -ContentType 'application/json; charset=utf-8' -Headers $cab -UseBasicParsing -TimeoutSec 120
+            $sy.Log.Enqueue(('[{0}] Resultado enviado para o Mais Detect Central ({1} KB, HTTP {2}).' -f (Get-Date -Format 'dd/MM HH:mm:ss'), [math]::Round($b.Length / 1KB), $r.StatusCode))
+            $sy.AnaliseEnvio = 'ok'
+        } catch {
+            $sy.Log.Enqueue("[Erro] Envio para o Mais Detect Central: $($_.Exception.Message)")
+            $sy.AnaliseEnvio = "erro: $($_.Exception.Message)"
+        }
+    }
+    foreach ($ant in @($script:AnaliseEnvios)) { if ($ant.Handle.IsCompleted) { try { $ant.PS.Dispose() } catch {} ; $script:AnaliseEnvios.Remove($ant) } }
+    $sync.AnaliseEnvio = 'enviando'
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($envio.ToString()).AddArgument($url).AddArgument($tok).AddArgument($bytes).AddArgument($sync)
+    $h = $ps.BeginInvoke()
+    [void]$script:AnaliseEnvios.Add(@{ PS = $ps; Handle = $h })
+}
+
+$script:AnaliseMaqOk = $false
+$script:AnaliseFase = ''
+$script:AnaliseTentativas = 0
+$script:AnaliseSair = $false
+$script:AnaliseEnviou = $false
+
+function Show-AnaliseResumo {
+    $utf8 = New-Object Text.UTF8Encoding($false)
+    Write-Host ''
+    Write-Host ('=' * 70) -ForegroundColor Cyan
+    try {
+        $e = [IO.File]::ReadAllText($sync.ArqEstado, $utf8) | ConvertFrom-Json
+        $cr = 0; $al = 0
+        if ($e.Resumo) { $cr = [int]$e.Resumo.Critico; $al = [int]$e.Resumo.Alerta }
+        Write-Host (" Esta máquina ($env:COMPUTERNAME): pontuação {0}  ({1} crítico(s), {2} alerta(s))" -f $e.Pontuacao, $cr, $al) -ForegroundColor White
+        foreach ($a in @($e.Achados | Where-Object { $_.Status -eq 'Critico' -or $_.Status -eq 'Alerta' } | Sort-Object { if ($_.Status -eq 'Critico') { 0 } else { 1 } } | Select-Object -First 20)) {
+            $cor = 'Yellow'
+            if ($a.Status -eq 'Critico') { $cor = 'Red' }
+            Write-Host ("   [{0}] {1}" -f $a.Status, $a.Item) -ForegroundColor $cor
+        }
+    } catch { Write-Host " Não consegui ler o resultado desta máquina: $($_.Exception.Message)" -ForegroundColor Yellow }
+    $errR = "$($RedeSync.Erro)"
+    if (-not $errR) { $errR = "$($script:AnaliseRedeErro)" }
+    if ($errR) {
+        Write-Host ''
+        Write-Host " Rede: a análise não rodou: $errR" -ForegroundColor Red
+    } elseif (Test-Path -LiteralPath $ArqRede) {
+        try {
+            $r = [IO.File]::ReadAllText($ArqRede, $utf8) | ConvertFrom-Json
+            $ds = @($r.Dispositivos)
+            Write-Host ''
+            Write-Host (" REDE: pontuação {0}" -f $r.Pontuacao) -ForegroundColor White
+            $fd = @($r.FaixasDescricao | Where-Object { $_ })
+            if ($fd.Count -eq 0) { $fd = @($r.Faixas) }
+            foreach ($f in $fd) { Write-Host "   faixa $f" -ForegroundColor Gray }
+            Write-Host ("   {0} endereço(s) verificados, {1} aparelho(s) responderam além desta máquina (ping {2}, portas TCP {3}, ARP {4}) em {5} s" -f $r.EnderecosVerificados, $r.Responderam, $r.PorPing, $r.PorPortas, $r.PorArp, $r.Segundos) -ForegroundColor Gray
+            foreach ($d in $ds) {
+                if ($d.EstaMaquina) { continue }
+                $cor = 'Gray'
+                if ($d.Pior -eq 'Critico') { $cor = 'Red' } elseif ($d.Pior -eq 'Alerta') { $cor = 'Yellow' }
+                $nome = "$($d.Nome)"
+                if (-not $nome) { $nome = "$($d.Fabricante)" }
+                $portas = (@($d.Portas) | ForEach-Object { "$_" }) -join ','
+                if (-not $portas) { $portas = 'nenhuma porta aberta' }
+                Write-Host ("   {0,-15} {1,-28} {2,-24} portas: {3}" -f $d.IP, ($nome + ''), ("$($d.Tipo) $($d.SO)").Trim(), $portas) -ForegroundColor $cor
+                foreach ($a in @($d.Achados | Where-Object { $_.Status -eq 'Critico' -or $_.Status -eq 'Alerta' })) {
+                    $c2 = 'Yellow'
+                    if ($a.Status -eq 'Critico') { $c2 = 'Red' }
+                    Write-Host ("       [{0}] {1}" -f $a.Status, $a.Titulo) -ForegroundColor $c2
+                }
+            }
+            foreach ($a in @($r.Achados | Where-Object { $_.Status -eq 'Critico' -or $_.Status -eq 'Alerta' } | Where-Object { $_.Codigo -in @('RedePlana', 'RiscoRelay') })) {
+                Write-Host ("   [{0}] {1}" -f $a.Status, $a.Titulo) -ForegroundColor Yellow
+            }
+            foreach ($av in @($r.Avisos)) { if ($av) { Write-Host "   Aviso: $av" -ForegroundColor DarkYellow } }
+        } catch {}
+    }
+    Write-Host ('=' * 70) -ForegroundColor Cyan
+    if ($script:AnaliseEnviou) { Write-Host " Resultado enviado para a Central ($($AnaliseCentral.Url))." -ForegroundColor Green }
+    elseif ($AnaliseCentral -and $AnaliseCentral.Url) { Write-Host " Não consegui enviar para a Central: $($sync.AnaliseEnvio)" -ForegroundColor Red }
+    else { Write-Host ' Sem Central configurada: o resultado ficou só nesta tela.' -ForegroundColor Yellow }
+}
+
+# Cliente de análise: verificação completa -> análise da rede -> envio -> resumo na tela -> sai
+function Step-Analise {
+    if (-not $script:AnaliseRedeIniciada) {
+        $script:AnaliseRedeIniciada = $true
+        try { Start-AnaliseRede } catch { $sync.Log.Enqueue("[Erro] Análise da rede: $($_.Exception.Message)") }
+    }
+    if (-not $script:AnaliseMaqOk) {
+        if ($sync.Completa -and $sync.UltimaVerificacao -and "$($sync.Status)" -ne 'Verificando') {
+            $script:AnaliseMaqOk = $true
+            if ($RedeSync.Rodando) { Write-Host 'Verificação desta máquina concluída. Terminando a análise da rede...' -ForegroundColor Cyan }
+        }
+        return
+    }
+    if ($RedeSync.Rodando) { return }
+    if ($script:AnaliseFase -eq '') {
+        if (-not $AnaliseCentral -or -not $AnaliseCentral.Url -or -not $AnaliseCentral.Token) { $script:AnaliseFase = 'fim' }
+        else {
+            $script:AnaliseTentativas++
+            $script:AnaliseAssinatura = ''
+            Write-Host 'Enviando o resultado para a Central...' -ForegroundColor Cyan
+            Send-AnaliseCentral
+            $script:AnaliseFase = 'enviando'
+            return
+        }
+    }
+    if ($script:AnaliseFase -eq 'enviando') {
+        $st = "$($sync.AnaliseEnvio)"
+        if ($st -eq 'ok') { $script:AnaliseEnviou = $true; $script:AnaliseFase = 'fim' }
+        elseif ($st -like 'erro*') {
+            if ($script:AnaliseTentativas -lt 3) { $script:AnaliseFase = ''; $sync.AnaliseEnvio = '' }
+            else { $script:AnaliseFase = 'fim' }
+        }
+        if ($script:AnaliseFase -ne 'fim') { return }
+    }
+    Show-Log
+    Show-AnaliseResumo
+    $script:AnaliseSair = $true
+}
+
+if ($Analise) {
+    Write-Host ''
+    Write-Host 'CLIENTE DE ANÁLISE: só leitura. Nada é instalado nem alterado nesta máquina.' -ForegroundColor Green
+    Write-Host "Resultados em $DirDados" -ForegroundColor DarkGray
+    if ($AnaliseCentral -and $AnaliseCentral.Url) { Write-Host "Enviando para o Mais Detect Central: $($AnaliseCentral.Url)" -ForegroundColor DarkGray }
+    else { Write-Host 'Sem cliente.json: o resultado fica só nesta pasta (não vai para a Central).' -ForegroundColor Yellow }
+    Write-Host ''
+}
+
 $proxGarantia = (Get-Date).AddSeconds(5)
 $proxSentinela = (Get-Date).AddSeconds(20)
 try {
@@ -2991,12 +3261,17 @@ try {
             Show-Log
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos
-            if ((Get-Date) -ge $proxGarantia) {
+            if ($Analise -and (Get-Date) -ge $proxAnalise) {
+                $proxAnalise = (Get-Date).AddSeconds(5)
+                try { Step-Analise } catch { $sync.Log.Enqueue("[Erro] Análise: $($_.Exception.Message)"); $script:AnaliseFase = 'fim' }
+                if ($script:AnaliseSair) { break }
+            }
+            if (-not $Analise -and (Get-Date) -ge $proxGarantia) {
                 $proxGarantia = (Get-Date).AddMinutes(30)
                 try { Invoke-GarantirProtecao } catch {}
             }
             # Monitor em segundo plano (Sentinela): religa se parou ou travou
-            if ((Get-Date) -ge $proxSentinela) {
+            if (-not $Analise -and (Get-Date) -ge $proxSentinela) {
                 $proxSentinela = (Get-Date).AddMinutes(2)
                 if ($ProtectOk -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) { try { Invoke-MDSentinelWatchdog | Out-Null } catch {} }
             }
@@ -3010,11 +3285,17 @@ try {
                 $motorAtual = Start-Motor
             }
         }
+        if ($script:AnaliseSair) { break }
         $ctx = $tarefa.GetAwaiter().GetResult()
         try {
             $req = $ctx.Request
             $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
             if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
+            # Cliente de análise: nenhuma rota que altera a máquina responde
+            if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
+                Send-Resposta $ctx 403 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Cliente de análise: nada é alterado nesta máquina."}'
+                continue
+            }
             switch ($req.Url.AbsolutePath) {
                 '/' { Send-Resposta $ctx 200 'text/html; charset=utf-8' $PainelHtml }
                 '/api/estado' {
@@ -3115,5 +3396,10 @@ try {
     if ($RedeOk) { try { Invoke-PararRedePainel | Out-Null } catch {} }
     try { $listener.Stop(); $listener.Close() } catch {}
     try { [void]$motorAtual.PS.BeginStop($null, $null) } catch {}
-    if (-not $Servico) { Write-Host 'Mais Detect parado.' -ForegroundColor Yellow }
+    if (-not $Servico -and -not $Analise) { Write-Host 'Mais Detect parado.' -ForegroundColor Yellow }
+}
+if ($Analise) {
+    $codigo = 0
+    if ($AnaliseCentral -and $AnaliseCentral.Url -and -not $script:AnaliseEnviou) { $codigo = 2 }
+    [Environment]::Exit($codigo)
 }

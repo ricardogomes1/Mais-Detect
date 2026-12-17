@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relatório de análise da máquina</title>
+<style>
+/* Sempre claro: é feito para imprimir e virar PDF */
+:root{--tx:#1d2330;--mut:#5d6779;--bd:#dfe3ea;--fundo:#f5f7fa;--critico:#c62828;--alerta:#c2410c;--ok:#15803d;--pri:#1f4fd1}
+@page{size:A4;margin:14mm 12mm}
+*{box-sizing:border-box}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff;color:var(--tx);font:12.5px/1.45 "Segoe UI",system-ui,sans-serif}
+.pagina{max-width:900px;margin:0 auto;padding:24px 16px}
+@media print{.pagina{padding:0}.naoimprime{display:none}}
+.topo{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--pri);padding-bottom:10px;gap:12px;flex-wrap:wrap}
+.marca{font-weight:700;color:var(--pri);font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+h1{margin:2px 0 0;font-size:22px}h2{font-size:15px;margin:22px 0 8px;break-after:avoid}
+.sub{color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+@media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{border:1px solid var(--bd);border-radius:8px;padding:10px 12px;background:var(--fundo)}
+.kpi .l{font-size:10.5px;text-transform:uppercase;color:var(--mut);letter-spacing:.04em}.kpi .n{font-size:24px;font-weight:700}.kpi .d{font-size:11px;color:var(--mut)}
+.resumo{margin:14px 0 0;padding:10px 14px;border-left:4px solid var(--pri);background:var(--fundo);border-radius:0 8px 8px 0}
+table{width:100%;border-collapse:collapse;break-inside:auto}tr{break-inside:avoid}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{font-size:10.5px;text-transform:uppercase;color:var(--mut);background:var(--fundo)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{display:inline-block;padding:0 7px;border-radius:99px;color:#fff;font-size:10.5px;font-weight:600}
+.Critico{background:var(--critico)}.Alerta{background:var(--alerta)}
+.up{color:var(--ok);font-weight:600}.down{color:var(--critico);font-weight:600}
+.chart{width:100%;height:auto;display:block;border:1px solid var(--bd);border-radius:8px}
+.vazio{color:var(--mut);font-style:italic}
+.rodape{margin-top:26px;padding-top:8px;border-top:1px solid var(--bd);color:var(--mut);font-size:10.5px}
+.bt{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--pri);background:var(--pri);color:#fff;cursor:pointer}
+:root{--tx:#14203d;--fundo:#f3f6fc;--pri:#1e44d8;--marca:#0a1659}
+.topo{border-bottom:0;padding-bottom:12px;background:linear-gradient(90deg,#0a1659,#1e44d8 60%,#19b8e6) bottom/100% 3px no-repeat}
+h1,h2{color:var(--marca)}.kpi{border-left:4px solid var(--pri)}
+.tag{border-radius:6px}
+.Info{background:#1e6fd9}.OK{background:var(--ok)}
+.prob{border:1px solid var(--bd);border-radius:8px;padding:8px 12px;margin:0 0 8px;break-inside:avoid}
+.prob b{color:var(--marca)}.prob .d{color:var(--mut);margin-top:2px}
+</style></head><body><div class="pagina" id="rel"></div>
+<script>
+const D=/*DADOS*/null;
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const arr=x=>x==null?[]:(Array.isArray(x)?x:[x]);
+const dth=d=>{if(!d)return '-';const t=new Date(d);return isNaN(t)?esc(d):t.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})};
+const cor=s=>s==null?'var(--mut)':s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
+const nomeSt={Critico:'Crítico',Alerta:'Alerta',Erro:'Erro',Info:'Info'};
+function lista(ps,titulo,det){
+ if(!ps.length)return `<p class="vazio">Nenhum problema crítico ou alerta.</p>`;
+ return ps.map(p=>`<div class="prob"><span class="tag ${esc(p.Status)}">${esc(nomeSt[p.Status]||p.Status)}</span> <b>${esc(titulo(p))}</b>${det(p)}</div>`).join('');
+}
+function render(){
+ if(!D||!D.Maquina){document.getElementById('rel').innerHTML='<p>Relatório sem dados.</p>';return}
+ const m=D.Maquina,r=m.Rede,peso={Critico:0,Alerta:1,Erro:2};
+ const ps=arr(m.Problemas).slice().sort((a,b)=>(peso[a.Status]??3)-(peso[b.Status]??3));
+ document.title=`Análise ${m.Maquina} - ${D.Cliente}`;
+ let h=`<div class="topo"><div style="display:flex;align-items:center;gap:14px"><img src="data:image/jpeg;base64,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" alt="Mais Dados" style="width:64px;height:64px;border-radius:10px"><div><div class="marca">Mais Dados · Mais Detect</div><h1>Relatório de análise da máquina</h1><div class="sub">${esc(D.Cliente)} · <b>${esc(m.Maquina)}</b></div></div></div>
+  <div class="sub" style="text-align:right">Análise de ${dth(m.DataColeta)}<br>Emitido em ${dth(D.GeradoEm)}</div></div>
+ <div class="kpis">
+  <div class="kpi"><div class="l">Pontuação da máquina</div><div class="n" style="color:${cor(m.Pontuacao)}">${m.Pontuacao}</div><div class="d">de 100</div></div>
+  <div class="kpi"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${m.Critico}</div></div>
+  <div class="kpi"><div class="l">Alertas</div><div class="n" style="color:var(--alerta)">${m.Alerta}</div></div>
+  <div class="kpi"><div class="l">Rede</div><div class="n" style="color:${cor(r?r.Pontuacao:null)}">${r?r.Pontuacao:'-'}</div><div class="d">${r&&!r.Erro?arr(r.Dispositivos).filter(d=>!d.EstaMaquina).length+' aparelho(s)':'não analisada'}</div></div>
+ </div>
+ <p class="sub" style="margin-top:12px">Sistema: ${esc(m.SO)} ${esc(m.VersaoSO)} · ${esc(m.Plataforma||'')} · agente ${esc(m.Agente)}${m.IpOrigem?' · enviado de '+esc(m.IpOrigem):''}</p>
+ <h2>Problemas desta máquina</h2>${lista(ps,p=>p.Item+(p.Categoria?' ('+p.Categoria+')':''),p=>`${p.Detalhe?`<div class="d">${esc(p.Detalhe)}</div>`:''}${p.Recomendacao?`<div class="d"><b>Como resolver:</b> ${esc(p.Recomendacao)}</div>`:''}`)}`;
+ if(r&&r.Erro){h+=`<h2>Análise da rede</h2><p class="sub">A análise da rede não rodou nesta máquina: ${esc(r.Erro)}</p>`}
+ else if(r){const ar=arr(r.Achados),ds=arr(r.Dispositivos),outros=ds.filter(d=>!d.EstaMaquina);
+  h+=`<h2>Análise da rede</h2><p class="sub"><b>Faixas:</b> ${esc((arr(r.FaixasDescricao).length?arr(r.FaixasDescricao):arr(r.Faixas)).join('  |  '))}</p><p class="sub">${r.EnderecosVerificados!=null?r.EnderecosVerificados+' endereço(s) verificados · ':''}${outros.length} aparelho(s) além desta máquina${r.PorPing!=null?` (ping ${r.PorPing}, portas TCP ${r.PorPortas}, ARP ${r.PorArp})`:''} · ${r.Critico} crítico(s), ${r.Alerta} alerta(s)${r.Cancelada?' · análise interrompida antes do fim':''}</p>
+  ${arr(r.Avisos).map(a=>`<p class="sub"><b>Aviso:</b> ${esc(a)}</p>`).join('')}
+  ${lista(ar,a=>a.Titulo,a=>{const hs=arr(a.Hosts);return `${a.Detalhe?`<div class="d">${esc(a.Detalhe)}</div>`:''}${hs.length?`<div class="d"><b>Onde:</b> ${esc(hs.join(', '))}</div>`:''}${a.Recomendacao?`<div class="d"><b>Como resolver:</b> ${esc(a.Recomendacao)}</div>`:''}`})}
+  ${ds.length?`<h2>Aparelhos encontrados na rede</h2><table><thead><tr><th>IP</th><th>Nome</th><th>Tipo</th><th>Portas abertas</th></tr></thead><tbody>${ds.map(d=>`<tr><td>${d.Pior==='Critico'||d.Pior==='Alerta'?`<span class="tag ${esc(d.Pior)}">!</span> `:''}<b>${esc(d.IP)}</b>${d.EstaMaquina?' (esta)':''}${d.Gateway?' (gateway)':''}</td><td>${esc(d.Nome||d.Fabricante||'')}${d.MAC?`<div class="d">${esc(d.MAC)}</div>`:''}</td><td>${esc(d.Tipo)}${d.SO?' · '+esc(d.SO):''}</td><td>${esc(d.Portas||'nenhuma')}</td></tr>`).join('')}</tbody></table>`:''}
+  ${ds.filter(d=>arr(d.Achados).length||arr(d.Servicos).length).map(d=>`<h3>${esc(d.IP)}${d.Nome?' · '+esc(d.Nome):''} <span class="sub" style="font-weight:400">${esc(d.Tipo)}${d.SO?' · '+esc(d.SO):''}</span></h3>
+   ${arr(d.Servicos).length?`<table><thead><tr><th>Porta</th><th>Serviço</th><th>O que respondeu</th></tr></thead><tbody>${arr(d.Servicos).map(x=>`<tr><td>${x.Porta}</td><td>${esc(x.Nome)}</td><td>${esc(x.Detalhe)}</td></tr>`).join('')}</tbody></table>`:''}
+   ${arr(d.Achados).length?lista(arr(d.Achados).slice().sort((x,y)=>({Critico:0,Alerta:1,Info:2}[x.Status]??3)-({Critico:0,Alerta:1,Info:2}[y.Status]??3)),a=>a.Titulo,a=>`${a.Detalhe?`<div class="d">${esc(a.Detalhe)}</div>`:''}${a.Recomendacao?`<div class="d"><b>Como resolver:</b> ${esc(a.Recomendacao)}</div>`:''}`):''}`).join('')}`}
+ h+=`<div class="rodape">Gerado pelo Mais Detect Central ${esc(D.Versao)}, uma ferramenta Mais Dados. Análise só de leitura: nada foi alterado na máquina nem na rede. A pontuação começa em 100: cada ponto crítico tira 10 (até 50) e cada alerta tira 2 (até 40).</div>
+ <p class="naoimprime" style="margin-top:16px"><button class="bt" onclick="window.print()">Imprimir ou salvar em PDF</button></p>`;
+ document.getElementById('rel').innerHTML=h;
+}
+render();
+</script>
+</body></html>

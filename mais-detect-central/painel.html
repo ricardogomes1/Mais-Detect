@@ -78,10 +78,24 @@ tbody tr:hover>td{background:var(--hover)}
 .tag.Critico{background:var(--critico-s);color:var(--critico)}.tag.Alerta{background:var(--alerta-s);color:var(--alerta)}.tag.Info{background:var(--info-s);color:var(--info)}
 .tag.OK{background:var(--ok-s);color:var(--ok)}.tag.Erro{background:var(--erro-s);color:var(--erro)}.tag.Cinza{background:var(--cinza-s);color:var(--mut)}
 .tag::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
-.msg.erro{background:var(--critico-s);color:var(--critico)}.msg.ok{background:var(--ok-s);color:var(--ok)}
+.msg.erro{background:var(--critico-s);color:var(--critico)}.msg.ok{background:var(--ok-s);color:var(--ok)}.msg.aviso{background:var(--alerta-s);color:var(--alerta)}
 .modal{background:rgba(5,10,35,.55);backdrop-filter:blur(2px)}.modal .box{box-shadow:0 20px 50px rgba(5,10,35,.35)}
 #login.box{border-top:4px solid var(--pri)}
 .box .chart{max-height:260px}
+.passos{display:grid;gap:6px;margin-top:12px;font-size:.92em}
+.agente select,.agente input{min-width:240px}
+button.grande{padding:10px 18px;font-size:1em}
+.aparelhos{display:flex;flex-direction:column;gap:8px}.apar{background:var(--card);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--sombra)}
+.apar>summary{cursor:pointer;padding:10px 14px;list-style:none}.apar>summary::-webkit-details-marker{display:none}.apar>summary::before{content:'▸';color:var(--mut);margin-right:8px}.apar[open]>summary::before{content:'▾'}
+.apar.Critico{border-left:4px solid var(--critico)}.apar.Alerta{border-left:4px solid var(--alerta)}.aparDet{padding:0 14px 12px}.aparDet table{margin:8px 0}
+.kv2{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:.9em;margin:4px 0 8px}.kv2 span:nth-child(odd){color:var(--mut)}
+button.per{color:var(--critico);border-color:var(--critico)}button.per:hover:not(:disabled){background:var(--critico);color:#fff}
+button.lixo{padding:4px 10px;font-size:.85em;color:var(--critico)}td.sel{width:1%;white-space:nowrap;cursor:default}
+.abasMaq{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}
+.abaM{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--tx);text-decoration:none;box-shadow:var(--sombra);font-size:.95em}
+.abaM:hover{background:var(--hover)}.abaM.ativa{background:var(--pri);border-color:var(--pri);color:#fff}
+.abaM .pt{width:9px;height:9px;border-radius:50%}.abaM .qt{opacity:.75}
+.nova{display:inline-block;padding:1px 7px;border-radius:6px;background:var(--acc2);color:#04263a;font-size:.78em;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 </style></head><body>
 <div class="wrap">
  <div id="login" class="box oculto">
@@ -134,6 +148,20 @@ function grafico(serie,alt){
 }
 
 // ---------- Visão geral ----------
+// ---------- Agentes de análise (um arquivo, já com o endereço da Central e o acesso do cliente) ----------
+async function baixarAgente(so,alvo,b,msg){
+ b.disabled=true;msg.innerHTML='Gerando o agente...';
+ try{const r=await fetch('/api/clientes/instalador',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-MaisDetect':'1'},body:JSON.stringify(Object.assign({So:so},alvo))});
+  if(r.status===401){mostrarLogin();return null}if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.Erro||('Erro '+r.status))}
+  const nome=((r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)||[])[1]||('MaisDetect-analise-'+so+(so==='linux'?'.sh':'.cmd'));
+  const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nome;document.body.appendChild(a);a.click();a.remove();
+  msg.innerHTML=`<span style="color:var(--ok)">Baixado: <b>${esc(nome)}</b></span>`;return r.headers.get('X-Cliente-Id')}
+ catch(err){msg.innerHTML=`<span style="color:var(--critico)">${esc(err.message)}</span>`;return null}finally{b.disabled=false}
+}
+const comoUsar=`<div class="passos"><div><b>Windows</b> (10, 11, Server 2012 a 2025): copie o <code>.cmd</code> para a máquina e dê <b>dois cliques</b>. Ele pede administrador, analisa, envia e mostra o resumo.</div>
+ <div><b>Linux</b> (Oracle Linux, RHEL, Ubuntu, Debian...): copie o <code>.sh</code> e rode <code>sudo sh MaisDetect-...-analise-linux.sh</code>. O resultado aparece no terminal.</div>
+ <div class="det">Só lê a máquina e a rede: não instala nada e não muda nada. O resultado aparece aqui em alguns minutos.</div></div>`;
+
 async function telaVisao(){
  const v=await api('/api/visao');const cs=arr(v.Clientes);
  $('#titulo').textContent='Mais Detect Central';$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
@@ -152,8 +180,14 @@ async function telaVisao(){
   <div class="card"><div class="l">Sem coletar</div><div class="n" style="color:${tot('SemColeta')?'var(--critico)':'var(--ok)'}">${tot('SemColeta')}</div><div class="det">há mais de ${v.MinutosSemColeta} min</div></div>
   <div class="card"><div class="l">IPs bloqueados agora</div><div class="n">${tot('BloqueiosAtivos')}</div></div>
  </div>
+ <h2>Baixar agente de análise</h2><div class="box agente"><div class="linha">
+  <label>Cliente<br><select id="gCli">${ativos.sort((a,b)=>a.Nome.localeCompare(b.Nome)).map(c=>`<option value="${esc(c.Id)}">${esc(c.Nome)}</option>`).join('')}<option value="">+ Novo cliente...</option></select></label>
+  <label id="gNovoL" class="${ativos.length?'oculto':''}">Nome do novo cliente<br><input id="gNovo" maxlength="80" placeholder="Ex.: Padaria Silva"></label>
+  <button class="pri grande" id="gWin">Agente Windows</button><button class="pri grande" id="gLin">Agente Linux</button></div>
+  <div id="gMsg" class="det" style="margin-top:8px"></div>${comoUsar}
+  <p class="det" style="margin-bottom:0">Envia para <b>${esc(v.UrlPublica||'(endereço público não configurado: rode o Instalar-Central.cmd)')}</b>.</p></div>
  <h2 class="linha" style="justify-content:space-between">Clientes <button class="pri" id="btNovo">Novo cliente</button></h2>`;
- if(!cs.length)h+=`<div class="box">Nenhum cliente ainda. Clique em <b>Novo cliente</b> para gerar o token e configurar as máquinas.</div>`;
+ if(!cs.length)h+=`<div class="box">Nenhum cliente ainda. Escolha <b>+ Novo cliente</b> acima, digite o nome e baixe o agente.</div>`;
  else{h+=`<div class="scroll"><table><thead><tr><th>Cliente</th><th class="num">Máquinas</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th class="num">Sem coletar</th><th class="num">Sem proteção</th><th class="num">IPs bloqueados</th><th>Última coleta</th></tr></thead><tbody>`;
   for(const c of ord){h+=`<tr class="clic" data-id="${esc(c.Id)}" style="${c.Ativo?'':'opacity:.55'}"><td><b>${esc(c.Nome)}</b>${c.Ativo?'':' <span class="tag Cinza">desativado</span>'}</td>
    <td class="num">${c.Maquinas}</td><td class="num" style="color:${cor(c.Media)};font-weight:700">${c.Media??'-'}</td>
@@ -164,38 +198,38 @@ async function telaVisao(){
  $('#conteudo').innerHTML=h;
  document.querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>{location.hash='#/cliente/'+encodeURIComponent(tr.dataset.id)});
  $('#btNovo').onclick=novoCliente;
+ const sel=$('#gCli');sel.onchange=()=>$('#gNovoL').classList.toggle('oculto',sel.value!=='');
+ const gerar=async(so,b)=>{let alvo={Id:sel.value};if(!sel.value){const n=$('#gNovo').value.trim();if(!n){$('#gMsg').innerHTML='<span style="color:var(--critico)">Digite o nome do novo cliente.</span>';$('#gNovo').focus();return}alvo={Nome:n}}
+  const id=await baixarAgente(so,alvo,b,$('#gMsg'));if(id&&!sel.value)setTimeout(rota,1500)};
+ $('#gWin').onclick=e=>gerar('windows',e.target);$('#gLin').onclick=e=>gerar('linux',e.target);
 }
 
-function mostrarToken(r,titulo){
- const url=location.origin;
- modal(`<h3 style="margin-top:0">${esc(titulo)}: ${esc(r.Nome)}</h3>
- <p>Token do cliente. <b>Copie agora</b>: ele não aparece de novo (dá para gerar outro depois).</p>
- <div class="token" id="tk">${esc(r.Token)}</div>
- <p style="margin-top:14px">Em cada máquina deste cliente, com o Mais Detect já instalado, rode como administrador:</p>
- <div class="token" id="cmd">Configurar-Envio.cmd ${esc(url)} ${esc(r.Token)}</div>
- <p class="det">Se o painel estiver aberto por http://localhost, troque o endereço pelo endereço público (https) do Cloudflare Tunnel.</p>
- <div class="linha" style="margin-top:12px"><button class="pri" id="cpTk">Copiar token</button><button id="cpCmd">Copiar comando</button><button id="fch">Fechar</button></div>`);
- const cp=(id,b)=>{navigator.clipboard.writeText($(id).textContent).then(()=>{b.textContent='Copiado'})};
- $('#cpTk').onclick=e=>cp('#tk',e.target);$('#cpCmd').onclick=e=>cp('#cmd',e.target);$('#fch').onclick=()=>{fecharModal();rota()};
+function mostrarAgentes(r){
+ modal(`<h3 style="margin-top:0">Cliente criado: ${esc(r.Nome)}</h3><p>Baixe o agente e rode na máquina do cliente. Ele já vem com tudo configurado.</p>
+ <div class="linha"><button class="pri grande" id="mWin">Agente Windows</button><button class="pri grande" id="mLin">Agente Linux</button><button id="fch">Fechar</button></div><div id="mMsg" class="det" style="margin-top:8px"></div>${comoUsar}`);
+ $('#mWin').onclick=e=>baixarAgente('windows',{Id:r.Id},e.target,$('#mMsg'));$('#mLin').onclick=e=>baixarAgente('linux',{Id:r.Id},e.target,$('#mMsg'));
+ $('#fch').onclick=()=>{fecharModal();rota()};
 }
 
 function novoCliente(){
  modal(`<h3 style="margin-top:0">Novo cliente</h3><form id="fNovo"><label>Nome do cliente<br><input id="nNome" maxlength="80" style="width:100%" placeholder="Ex.: Padaria Silva"></label>
- <div id="nMsg"></div><div class="linha" style="margin-top:12px"><button class="pri" type="submit">Criar e gerar token</button><button type="button" id="nCanc">Cancelar</button></div></form>`);
+ <div id="nMsg"></div><div class="linha" style="margin-top:12px"><button class="pri" type="submit">Criar cliente</button><button type="button" id="nCanc">Cancelar</button></div></form>`);
  $('#nNome').focus();$('#nCanc').onclick=fecharModal;
- $('#fNovo').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/clientes',{Nome:$('#nNome').value});mostrarToken(r,'Cliente criado')}catch(err){$('#nMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}};
+ $('#fNovo').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/clientes',{Nome:$('#nNome').value});mostrarAgentes(r)}catch(err){$('#nMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}};
 }
 
 // ---------- Cliente ----------
 let clienteAtual=null;
-async function telaCliente(id){
+async function telaCliente(id,maq){
  const c=await api('/api/cliente?id='+encodeURIComponent(id));clienteAtual=c;
  const ms=arr(c.Maquinas);const meses=arr(c.Meses);
- $('#titulo').innerHTML=`<a href="#/">Clientes</a> <span class="sub">/</span> ${esc(c.Nome)}`;$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
+ const sel=maq?ms.find(x=>x.Maquina===maq):null;
+ $('#titulo').innerHTML=`<a href="#/">Clientes</a> <span class="sub">/</span> ${sel?`<a href="#/cliente/${encodeURIComponent(c.Id)}">${esc(c.Nome)}</a> <span class="sub">/</span> ${esc(sel.Maquina)}`:esc(c.Nome)}`;$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
+ if(sel){telaMaquina(c,ms,sel);return}
  const media=ms.length?Math.round(ms.reduce((a,m)=>a+m.Pontuacao,0)/ms.length):null;
  const crit=ms.reduce((a,m)=>a+m.Critico,0),al=ms.reduce((a,m)=>a+m.Alerta,0),sem=ms.filter(m=>m.SemColeta).length;
  const bloqs=ms.flatMap(m=>arr(m.Bloqueios).map(b=>Object.assign({Maquina:m.Maquina},b)));
- let h=`<div class="cards">
+ let h=(ms.length?abasMaquinas(c,ms,null):'')+`<div class="cards">
   <div class="card"><div class="l">Máquinas</div><div class="n">${ms.length}</div></div>
   <div class="card"><div class="l">Pontuação média</div><div class="n" style="color:${cor(media)}">${media??'-'}</div></div>
   <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${crit}</div></div>
@@ -205,13 +239,13 @@ async function telaCliente(id){
  </div>
  <h2>Evolução da pontuação (30 dias)</h2><div class="box">${grafico(c.Serie)}</div>
  <h2>Máquinas</h2>`;
- if(!ms.length)h+=`<div class="box">Nenhuma máquina enviou coleta ainda. Rode <b>Configurar-Envio.cmd</b> nas máquinas do cliente com o token dele.</div>`;
- else{h+=`<div class="scroll"><table><thead><tr><th>Máquina</th><th>Sistema</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th>Proteção</th><th>Última coleta</th></tr></thead><tbody>`;
-  ms.forEach((m,i)=>{h+=`<tr class="clic" data-i="${i}"><td><b>${esc(m.Maquina)}</b><div class="det">agente ${esc(m.Agente||'?')}</div></td><td>${esc(m.SO)} <span class="det">${esc(m.VersaoSO)}</span></td>
+ if(!ms.length)h+=`<div class="box">Nenhuma máquina enviou resultado ainda. Baixe o agente em <b>Baixar agente de análise</b>, logo abaixo, e rode na máquina.</div>`;
+ else{h+=`<div class="scroll"><table><thead><tr><th style="width:30px"><input type="checkbox" id="selTodas" title="Selecionar todas"></th><th>Máquina</th><th>Sistema</th><th class="num">Pontuação</th><th class="num">Críticos</th><th class="num">Alertas</th><th>Proteção / rede</th><th>Última coleta</th><th></th></tr></thead><tbody>`;
+  ms.forEach((m,i)=>{h+=`<tr class="clic" data-i="${i}"><td class="sel"><input type="checkbox" class="selM" data-i="${i}"></td><td><b>${esc(m.Maquina)}</b>${ehNova(m)?' <span class="nova">nova</span>':''}<div class="det">${m.Modo==='Analise'?'análise ':''}${esc(m.Plataforma||'')} ${esc(m.Agente||'?')}</div></td><td>${esc(m.SO)} <span class="det">${esc(m.VersaoSO)}</span></td>
    <td class="num" style="color:${cor(m.Pontuacao)};font-weight:700">${m.Pontuacao}</td><td class="num">${m.Critico?`<span class="tag Critico">${m.Critico}</span>`:0}</td><td class="num">${m.Alerta?`<span class="tag Alerta">${m.Alerta}</span>`:0}</td>
-   <td>${m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${m.Sentinela?(m.Sentinela.Rodando?' <span class="tag OK">monitor 24h</span>':' <span class="tag Critico">monitor parado</span>'):''}${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
-   <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}</td></tr>`});
-  h+='</tbody></table></div>'}
+   <td>${m.Modo==='Analise'?`<span class="tag Cinza">só análise</span>${m.Rede?(m.Rede.Erro?' <span class="tag Erro">rede: não analisada</span>':` <span class="tag ${m.Rede.Critico?'Critico':(m.Rede.Alerta?'Alerta':'OK')}">rede ${m.Rede.Pontuacao} · ${arr(m.Rede.Dispositivos).filter(d=>!d.EstaMaquina).length} aparelho(s)</span>`):''}`:m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${m.Sentinela?(m.Sentinela.Rodando?' <span class="tag OK">monitor 24h</span>':' <span class="tag Critico">monitor parado</span>'):''}${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
+   <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}</td><td class="sel"><button class="lixo" data-x="${i}" title="Excluir resultado">Excluir</button></td></tr>`});
+  h+=`</tbody></table></div><div class="linha" style="margin-top:8px"><button class="per" id="exSel" disabled>Excluir selecionadas</button><span class="det">Marque as máquinas para excluir os resultados de várias de uma vez.</span></div>`}
  const alp=ms.flatMap(m=>arr(m.AlertasProtecao).map(a=>Object.assign({Maquina:m.Maquina},a))).sort((a,b)=>String(b.Quando).localeCompare(String(a.Quando)));
  if(alp.length){h+=`<h2>Alertas da proteção (24 h)</h2><div class="scroll"><table><thead><tr><th>Quando</th><th>Máquina</th><th>Tipo</th><th>Mensagem</th></tr></thead><tbody>`;
   alp.slice(0,50).forEach(a=>{h+=`<tr><td>${fmt(a.Quando)}</td><td>${esc(a.Maquina)}</td><td><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</span></td><td>${esc(a.Mensagem)}</td></tr>`});h+='</tbody></table></div>'}
@@ -221,12 +255,24 @@ async function telaCliente(id){
  const opts=meses.map(x=>`<option value="${esc(x.Mes)}">${esc(x.Mes.slice(5)+'/'+x.Mes.slice(0,4))}${x.Pdf?' (PDF pronto)':''}</option>`).join('');
  h+=`<h2>Relatório mensal</h2><div class="box">${meses.length?`<div class="linha"><select id="rMes">${opts}</select><button id="rVer">Ver relatório</button><button class="pri" id="rPdf">Baixar PDF</button><span id="rMsg" class="det"></span></div>
   <p class="det" style="margin-bottom:0">O PDF do mês anterior é gerado sozinho no dia 1 e fica em C:\\ProgramData\\MaisDetectCentral\\relatorios. O do mês atual é parcial, até hoje.</p>`:'<span class="det">Os relatórios aparecem aqui depois das primeiras coletas.</span>'}</div>`;
+ // Agentes de análise deste cliente (cada arquivo com token próprio, revogável)
+ const insts=arr(c.Instaladores);
+ h+=`<h2>Baixar agente de análise</h2><div class="box agente"><div class="linha"><button class="pri grande" id="iWin">Agente Windows</button><button class="pri grande" id="iLin">Agente Linux</button></div><div id="iMsg" class="det" style="margin-top:8px"></div>${comoUsar}
+  ${insts.length?`<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Agente baixado</th><th>Quando</th><th></th></tr></thead><tbody>${insts.slice().reverse().map(t=>`<tr><td>${esc(t.So)} <span class="det">…${esc(t.Final)}</span></td><td>${fmt(t.CriadoEm)}</td><td><button data-rev="${esc(t.Id)}">Revogar</button></td></tr>`).join('')}</tbody></table></div>
+  <p class="det" style="margin-bottom:0">Revogar faz aquele arquivo parar de conseguir enviar (use se ele vazar ou quando a análise acabou).</p>`:''}</div>`;
  // Administração do cliente
- h+=`<h2>Cliente</h2><div class="box"><div class="linha"><span class="pill">Token termina em <b>…${esc(c.TokenFinal)}</b> · criado em ${fmt(c.CriadoEm)}</span></div>
-  <div class="linha" style="margin-top:10px"><button id="aTok">Gerar novo token</button><button id="aAtv">${c.Ativo?'Desativar cliente':'Reativar cliente'}</button></div>
-  <p class="det" style="margin-bottom:0">Ao gerar novo token, o antigo para de funcionar e as máquinas precisam ser reconfiguradas. Cliente desativado não recebe coletas.</p></div>`;
+ h+=`<h2>Cliente</h2><div class="box"><div class="linha"><span class="pill">Cliente criado em ${fmt(c.CriadoEm)}</span></div>
+  <div class="linha" style="margin-top:10px"><button id="aAtv">${c.Ativo?'Desativar cliente':'Reativar cliente'}</button><button class="per" id="aExc">Excluir cliente e todos os resultados</button></div>
+  <p class="det" style="margin-bottom:0">Cliente desativado não recebe resultados.</p></div>`;
  $('#conteudo').innerHTML=h;
- document.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>verMaquina(ms[+tr.dataset.i]));
+ document.querySelectorAll('td.sel').forEach(td=>td.onclick=e=>e.stopPropagation());
+ const marcadas=()=>[...document.querySelectorAll('.selM:checked')].map(x=>ms[+x.dataset.i].Maquina);
+ const atualSel=()=>{const n=marcadas().length;const b=$('#exSel');if(b){b.disabled=!n;b.textContent=n?`Excluir selecionadas (${n})`:'Excluir selecionadas'}};
+ document.querySelectorAll('.selM').forEach(x=>x.onchange=atualSel);
+ if($('#selTodas'))$('#selTodas').onchange=e=>{document.querySelectorAll('.selM').forEach(x=>x.checked=e.target.checked);atualSel()};
+ document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>excluirMaquinas(c,[ms[+b.dataset.x].Maquina]));
+ if($('#exSel'))$('#exSel').onclick=()=>excluirMaquinas(c,marcadas());
+ document.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{location.hash='#/cliente/'+encodeURIComponent(c.Id)+'/maquina/'+encodeURIComponent(ms[+tr.dataset.i].Maquina)});
  if(meses.length){
   const url=p=>`${p}?id=${encodeURIComponent(c.Id)}&mes=${encodeURIComponent($('#rMes').value)}`;
   $('#rVer').onclick=()=>window.open(url('/relatorio'),'_blank','noopener');
@@ -235,33 +281,89 @@ async function telaCliente(id){
     const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=`MaisDetect-${c.Id}-${$('#rMes').value}.pdf`;document.body.appendChild(a);a.click();a.remove();$('#rMsg').textContent=''}
    catch(err){$('#rMsg').innerHTML=`<span style="color:var(--critico)">${esc(err.message)}</span>`}finally{b.disabled=false}};
  }
- $('#aTok').onclick=async()=>{if(!confirm('Gerar um novo token? O token atual para de funcionar e todas as máquinas deste cliente precisarão ser reconfiguradas.'))return;
-  try{const r=await api('/api/clientes/token',{Id:c.Id});mostrarToken(r,'Novo token')}catch(err){alert(err.message)}};
+ $('#iWin').onclick=e=>baixarAgente('windows',{Id:c.Id},e.target,$('#iMsg')).then(id=>{if(id)setTimeout(rota,1500)});$('#iLin').onclick=e=>baixarAgente('linux',{Id:c.Id},e.target,$('#iMsg')).then(id=>{if(id)setTimeout(rota,1500)});
+ document.querySelectorAll('[data-rev]').forEach(b=>b.onclick=async()=>{if(!confirm('Revogar este arquivo? Ele para de conseguir enviar resultados para a Central.'))return;try{await api('/api/clientes/revogar-instalador',{Id:c.Id,Instalador:b.dataset.rev});rota()}catch(err){alert(err.message)}});
+ $('#aExc').onclick=()=>excluirCliente(c);
  $('#aAtv').onclick=async()=>{if(c.Ativo&&!confirm('Desativar este cliente? As máquinas dele deixam de ser aceitas até reativar.'))return;
   try{await api('/api/clientes/ativo',{Id:c.Id,Ativo:!c.Ativo});rota()}catch(err){alert(err.message)}};
 }
 
-function verMaquina(m){
+const ehNova=m=>{const d=new Date(m.PrimeiraVez||m.RecebidoEm);return !isNaN(d)&&(Date.now()-d)<48*3600e3};
+function htmlMaquina(m){
  const ps=arr(m.Problemas).slice().sort((a,b)=>({Critico:0,Alerta:1,Erro:2}[a.Status]-{Critico:0,Alerta:1,Erro:2}[b.Status]));
- let h=`<div class="linha" style="justify-content:space-between"><h3 style="margin:0">${esc(m.Maquina)} <span style="color:${cor(m.Pontuacao)}">${m.Pontuacao}</span></h3><button id="fch">Fechar</button></div>
- <p class="det">${esc(m.SO)} ${esc(m.VersaoSO)} · agente ${esc(m.Agente)} · coleta ${fmt(m.DataColeta)} · recebida ${fmt(m.RecebidoEm)} de ${esc(m.IpOrigem)}${m.ClienteInformado?` · nome local "${esc(m.ClienteInformado)}"`:''}</p>`;
+ let h=`<p class="det">${m.Modo==='Analise'?'<span class="tag Cinza">análise</span> ':''}${esc(m.SO)} ${esc(m.VersaoSO)} · agente ${esc(m.Agente)} · análise de ${fmt(m.DataColeta)} · recebida de ${esc(m.IpOrigem)}${m.PrimeiraVez?` · aparece aqui desde ${fmt(m.PrimeiraVez)}`:''}</p><h2>Problemas desta máquina</h2>`;
  if(!ps.length)h+='<div class="msg ok">Nenhum problema crítico ou alerta nesta máquina.</div>';
- else{h+='<ul class="problemas">';ps.forEach(p=>{h+=`<li><span class="tag ${esc(p.Status)}">${esc(p.Status)}</span> <b>${esc(p.Item)}</b> <span class="det">${esc(p.Categoria)}</span><div class="det">${esc(p.Detalhe)}</div>${p.Recomendacao?`<div class="det">Como resolver: ${esc(p.Recomendacao)}</div>`:''}</li>`});h+='</ul>'}
+ else{h+='<div class="box"><ul class="problemas">';ps.forEach(p=>{h+=`<li><span class="tag ${esc(p.Status)}">${esc(p.Status)}</span> <b>${esc(p.Item)}</b> <span class="det">${esc(p.Categoria)}</span><div class="det">${esc(p.Detalhe)}</div>${p.Recomendacao?`<div class="det">Como resolver: ${esc(p.Recomendacao)}</div>`:''}</li>`});h+='</ul></div>'}
+ if(m.Rede){const r=m.Rede,ds=arr(r.Dispositivos),ar=arr(r.Achados);
+  if(r.Erro){h+=`<h2>Análise da rede</h2><div class="msg erro">A análise da rede não rodou nesta máquina: ${esc(r.Erro)}</div>`}
+  else{
+  const outros=ds.filter(d=>!d.EstaMaquina);
+  h+=`<h2>Análise da rede <span style="color:${cor(r.Pontuacao)}">${r.Pontuacao}</span></h2><p class="det">${(arr(r.FaixasDescricao).length?arr(r.FaixasDescricao):arr(r.Faixas)).length>1?'Faixas analisadas, cada placa separada':'Faixa analisada'}: <b>${esc((arr(r.FaixasDescricao).length?arr(r.FaixasDescricao):arr(r.Faixas)).join('  |  '))}</b> · ${r.EnderecosVerificados!=null?r.EnderecosVerificados+' endereço(s) verificados · ':''}<b>${outros.length} aparelho(s)</b> além desta máquina${r.PorPing!=null?` (ping ${r.PorPing}, portas TCP ${r.PorPortas}, ARP ${r.PorArp})`:''} · ${r.Critico} crítico(s), ${r.Alerta} alerta(s) · ${fmt(r.Fim||r.Inicio)}${r.Segundos?` · ${Math.round(r.Segundos)} s`:''}${r.Cancelada?' · <b>cancelada antes do fim</b>':''}</p>`;
+  arr(r.Avisos).forEach(a=>{h+=`<div class="msg aviso">${esc(a)}</div>`});
+  if(ar.length){h+='<div class="box"><ul class="problemas">';ar.forEach(a=>{const hs=arr(a.Hosts);h+=`<li><span class="tag ${esc(a.Status)}">${esc(a.Status)}</span> <b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div>${hs.length?`<div class="det">Onde: ${esc(hs.slice(0,30).join(', '))}${hs.length>30?` e mais ${hs.length-30}`:''}</div>`:''}${a.Recomendacao?`<div class="det">Como resolver: ${esc(a.Recomendacao)}</div>`:''}</li>`});h+='</ul></div>'}
+  else h+='<div class="msg ok">Nenhum problema encontrado na rede.</div>';
+  if(ds.length){
+   const peso={Critico:0,Alerta:1,Info:2,OK:3};
+   const ord=ds.slice().sort((a,b)=>(a.EstaMaquina-b.EstaMaquina)||((peso[a.Pior]??3)-(peso[b.Pior]??3)));
+   h+=`<h2>Aparelhos na rede <span class="det" style="font-weight:400">clique para ver o que cada um respondeu</span></h2><div class="aparelhos">${ord.map(d=>{const ac=arr(d.Achados).slice().sort((x,y)=>(peso[x.Status]??3)-(peso[y.Status]??3)),sv=arr(d.Servicos).slice().sort((x,y)=>x.Porta-y.Porta),grave=ac.filter(a=>a.Status==='Critico'||a.Status==='Alerta');
+    return `<details class="apar ${esc(d.Pior||'OK')}"><summary><span class="tag ${esc(grave.length?d.Pior:'OK')}">${grave.length?grave.length+' problema(s)':'sem problemas'}</span> <b>${esc(d.IP)}</b> ${esc(d.Nome||d.Fabricante||'')}${d.EstaMaquina?' <span class="det">(esta máquina)</span>':''}${d.Gateway?' <span class="det">(gateway)</span>':''} <span class="det">${esc(d.Tipo)}${d.SO?' · '+esc(d.SO):''} · portas: ${esc(d.Portas||'nenhuma aberta')}</span></summary>
+    <div class="aparDet"><div class="kv2">${d.MAC?`<span>MAC</span><span>${esc(d.MAC)}${d.Fabricante?' · '+esc(d.Fabricante):''}</span>`:''}${d.Dominio?`<span>Domínio</span><span>${esc(d.Dominio)}</span>`:''}<span>Responde ping</span><span>${d.RespondePing?'sim':'não'}</span></div>
+    ${sv.length?`<table><thead><tr><th>Porta</th><th>Serviço</th><th>O que respondeu</th></tr></thead><tbody>${sv.map(x=>`<tr><td>${x.Porta}</td><td>${esc(x.Nome)}</td><td class="det">${esc(x.Detalhe)}</td></tr>`).join('')}</tbody></table>`:'<p class="det">Nenhuma porta aberta: o aparelho respondeu, mas não oferece serviços na rede.</p>'}
+    ${ac.length?`<ul class="problemas">${ac.map(a=>`<li><span class="tag ${esc(a.Status)}">${esc(a.Status)}</span> <b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div>${a.Recomendacao?`<div class="det">Como resolver: ${esc(a.Recomendacao)}</div>`:''}</li>`).join('')}</ul>`:''}</div></details>`}).join('')}</div>`}}}
  if(m.Sentinela)h+=`<p class="det">Monitor em segundo plano: ${m.Sentinela.Rodando?'<span class="tag OK">rodando</span>':'<span class="tag Critico">parado</span>'} · último sinal ${fmt(m.Sentinela.Pulso)}${m.Sentinela.UltimaDeteccao?' · última detecção: '+esc(m.Sentinela.UltimaDeteccao):''}</p>`;
  const alm=arr(m.AlertasProtecao);
- if(alm.length){h+='<h3>Alertas da proteção (24 h)</h3><ul class="problemas">';alm.slice().reverse().forEach(a=>{h+=`<li><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Gravidade)}</span> <b>${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</b> <span class="det">${fmt(a.Quando)}</span><div class="det">${esc(a.Mensagem)}</div></li>`});h+='</ul>'}
- h+=`<div class="linha" style="margin-top:16px"><button id="rmMaq">Remover máquina do painel</button><span class="det">Use quando a máquina foi formatada ou desligada de vez. O histórico mensal continua.</span></div>`;
- modal(h);$('#fch').onclick=fecharModal;
- $('#rmMaq').onclick=async()=>{if(!confirm(`Remover ${m.Maquina} do painel? Se ela voltar a enviar coletas, reaparece.`))return;
-  try{await api('/api/clientes/remover-maquina',{Id:clienteAtual.Id,Maquina:m.Maquina});fecharModal();rota()}catch(err){alert(err.message)}};
+ if(alm.length){h+='<h2>Alertas da proteção (24 h)</h2><div class="box"><ul class="problemas">';alm.slice().reverse().forEach(a=>{h+=`<li><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Gravidade)}</span> <b>${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</b> <span class="det">${fmt(a.Quando)}</span><div class="det">${esc(a.Mensagem)}</div></li>`});h+='</ul></div>'}
+ return h;
+}
+function abasMaquinas(c,ms,atual){
+ const ord=ms.slice().sort((a,b)=>String(b.PrimeiraVez||b.RecebidoEm||'').localeCompare(String(a.PrimeiraVez||a.RecebidoEm||'')));
+ const base='#/cliente/'+encodeURIComponent(c.Id);
+ return `<div class="abasMaq"><a class="abaM${atual?'':' ativa'}" href="${base}">Todas as máquinas <span class="qt">${ms.length}</span></a>${ord.map(m=>`<a class="abaM${atual&&atual.Maquina===m.Maquina?' ativa':''}" href="${base}/maquina/${encodeURIComponent(m.Maquina)}"><span class="pt" style="background:${cor(m.Pontuacao)}"></span>${esc(m.Maquina)} <b>${m.Pontuacao}</b>${ehNova(m)?' <span class="nova">nova</span>':''}</a>`).join('')}</div>`;
+}
+function excluirMaquinas(c,lista){
+ if(!lista.length)return;
+ modal(`<h3 style="margin-top:0">Excluir ${lista.length===1?'o resultado de '+esc(lista[0]):lista.length+' máquinas'}?</h3>
+ <p>${lista.length>1?esc(lista.join(', '))+'<br>':''}A análise ${lista.length>1?'dessas máquinas':'desta máquina'} sai do painel. Se ${lista.length>1?'elas rodarem':'ela rodar'} o agente de novo, ${lista.length>1?'voltam':'volta'} a aparecer.</p>
+ <label class="linha" style="gap:8px"><input type="checkbox" id="exHist" checked> Apagar também do histórico e dos relatórios mensais</label>
+ <div id="exMsg"></div><div class="linha" style="margin-top:14px"><button class="per" id="exOk">Excluir</button><button id="exCanc">Cancelar</button></div>`);
+ $('#exCanc').onclick=fecharModal;
+ $('#exOk').onclick=async e=>{e.target.disabled=true;try{await api('/api/clientes/remover-maquina',{Id:c.Id,Maquinas:lista,Historico:$('#exHist').checked});fecharModal();
+  if(location.hash.includes('/maquina/'))location.hash='#/cliente/'+encodeURIComponent(c.Id);else rota()}catch(err){$('#exMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`;e.target.disabled=false}};
+}
+function excluirCliente(c){
+ modal(`<h3 style="margin-top:0">Excluir o cliente ${esc(c.Nome)}?</h3><p>Apaga o cliente, todas as máquinas, o histórico e os relatórios dele. Os agentes já baixados deste cliente param de funcionar. <b>Não dá para desfazer.</b></p>
+ <label>Digite o nome do cliente para confirmar<br><input id="exNome" style="width:100%" autocomplete="off" placeholder="${esc(c.Nome)}"></label>
+ <div id="exMsg"></div><div class="linha" style="margin-top:14px"><button class="per" id="exOk" disabled>Excluir cliente</button><button id="exCanc">Cancelar</button></div>`);
+ $('#exCanc').onclick=fecharModal;$('#exNome').focus();
+ $('#exNome').oninput=e=>{$('#exOk').disabled=e.target.value!==c.Nome};
+ $('#exOk').onclick=async e=>{e.target.disabled=true;try{await api('/api/clientes/excluir',{Id:c.Id,Confirmar:$('#exNome').value});fecharModal();location.hash='#/'}catch(err){$('#exMsg').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`;e.target.disabled=false}};
+}
+function telaMaquina(c,ms,m){
+ const ur=p=>`${p}?id=${encodeURIComponent(c.Id)}&maq=${encodeURIComponent(m.Maquina)}`;
+ let h=abasMaquinas(c,ms,m)+`<div class="cards">
+  <div class="card"><div class="l">Pontuação da máquina</div><div class="n" style="color:${cor(m.Pontuacao)}">${m.Pontuacao}</div></div>
+  <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${m.Critico}</div></div>
+  <div class="card"><div class="l">Alertas</div><div class="n" style="color:var(--alerta)">${m.Alerta}</div></div>
+  <div class="card"><div class="l">Rede</div><div class="n" style="color:${cor(m.Rede?m.Rede.Pontuacao:null)}">${m.Rede?m.Rede.Pontuacao:'-'}</div><div class="det">${m.Rede&&!m.Rede.Erro?arr(m.Rede.Dispositivos).filter(d=>!d.EstaMaquina).length+' aparelho(s) na rede':'não analisada'}</div></div>
+ </div>
+ <div class="linha" style="margin-top:14px"><button class="pri" id="mRel">Ver relatório desta máquina</button><button class="pri" id="mPdf">Baixar PDF desta máquina</button><span id="mMsg2" class="det"></span></div>`+htmlMaquina(m)+
+ `<div class="linha" style="margin-top:16px"><button class="per" id="rmMaq">Excluir resultado desta máquina</button></div>`;
+ $('#conteudo').innerHTML=h;
+ $('#mRel').onclick=()=>window.open(ur('/relatorio-maquina'),'_blank','noopener');
+ $('#mPdf').onclick=async e=>{const b=e.target;b.disabled=true;$('#mMsg2').textContent='Gerando o PDF...';
+  try{const r=await fetch(ur('/relatorio-maquina.pdf'),{credentials:'same-origin'});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.Erro||('Erro '+r.status))}
+   const nome=((r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)||[])[1]||'MaisDetect-maquina.pdf';
+   const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nome;document.body.appendChild(a);a.click();a.remove();$('#mMsg2').textContent=''}
+  catch(err){$('#mMsg2').innerHTML=`<span style="color:var(--critico)">${esc(err.message)}</span>`}finally{b.disabled=false}};
+ $('#rmMaq').onclick=()=>excluirMaquinas(c,[m.Maquina]);
 }
 
 // ---------- Rotas ----------
 async function rota(){
  const h=location.hash||'#/';
  try{
-  const m=h.match(/^#\/cliente\/(.+)$/);
-  if(m)await telaCliente(decodeURIComponent(m[1]));else await telaVisao();
+  const m=h.match(/^#\/cliente\/([^/]+)(?:\/maquina\/(.+))?$/);
+  if(m)await telaCliente(decodeURIComponent(m[1]),m[2]?decodeURIComponent(m[2]):'');else await telaVisao();
   $('#login').classList.add('oculto');$('#app').classList.remove('oculto');
  }catch(err){if(err.message!=='Faça login.')$('#conteudo').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}
 }
