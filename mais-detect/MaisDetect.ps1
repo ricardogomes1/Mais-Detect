@@ -1544,19 +1544,45 @@ h3{font-size:15px;font-weight:650}
 a{color:var(--acc)}
 #rodape{border-top:1px solid var(--bd);padding-top:12px}
 @media (max-width:760px){header{padding:12px 14px}.tabs{position:static}}
-@media print{:root{--critico:#d92d20;--alerta:#dc6803;--info:#1e6fd9;--ok:#12a150;--erro:#7a5af8;--critico-s:#fdecea;--alerta-s:#fef3e2;--info-s:#e8f1fd;--ok-s:#e4f6ec;--erro-s:#f0ecfe;--acc:#1e44d8}
- #impressao .empresa{color:#1e44d8}#impressao .cab{border-bottom:3px solid #1e44d8}#impressao h1{color:#0a1659}#impressao h2{color:#0a1659}
- #impressao th{background:#f3f6fc;-webkit-print-color-adjust:exact;print-color-adjust:exact}
- .resumo div{border-left:4px solid #1e44d8!important;background:#f6f8fc;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+/* ===== Relatório exportado (PDF): mesmo visual do painel, segue o tema claro/escuro do Windows ===== */
 @media print{
- :root{--bg:#fff;--card:#fff;--tx:#111;--mut:#555;--bd:#ccc}
- body{background:#fff;color:#111;font-size:10.5pt}
- .wrap{display:none}#impressao{display:block}
- #impressao h1{font-size:18pt;margin:0 0 4px}#impressao h2{font-size:13pt;margin:18px 0 6px;break-after:avoid}
- #impressao table{border:1px solid #ccc;border-radius:0}#impressao th,#impressao td{padding:5px 8px}
- #impressao tr{break-inside:avoid}
- .tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}
- .resumo{display:flex;gap:18px;margin:10px 0;flex-wrap:wrap}.resumo div{border:1px solid #ccc;padding:8px 12px;border-radius:6px}.resumo b{font-size:16pt;display:block}
+ @page{size:A4;margin:0}
+ html,body,*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ html,body{background:var(--bg)!important;color:var(--tx)}
+ body{font-size:9.6pt;line-height:1.42}
+ .wrap{display:none}#impressao{display:block;padding:11mm 10mm;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+ #impressao .cab{position:relative;display:flex;align-items:center;gap:16px;margin:0 0 12px;padding:16px 20px 18px;border:0;border-radius:14px;overflow:hidden;color:#fff;
+  background:radial-gradient(circle at 92% 0%,rgba(34,195,240,.35),transparent 45%),linear-gradient(120deg,#0a1659 0%,#132a9c 60%,#1e44d8 100%)}
+ #impressao .cab::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#1e44d8,#19b8e6)}
+ #impressao .cab img{width:58px;height:58px;border-radius:12px;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+ #impressao .cab .t{flex:1;min-width:0}
+ #impressao .empresa{color:#8fe3fa;font-size:8.5pt;letter-spacing:.14em}
+ #impressao h1{color:#fff;font-size:19pt;margin:1px 0 3px;font-weight:700;letter-spacing:-.01em}
+ #impressao .meta{color:#cdd7f7;font-size:8.8pt}#impressao .meta b{color:#fff}
+ #impressao .nota{flex:none;text-align:center;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:8px 16px}
+ #impressao .nota span{display:block;font-size:7.5pt;text-transform:uppercase;letter-spacing:.1em;color:#cdd7f7}
+ #impressao .nota b{display:block;font-size:26pt;line-height:1.05;color:#fff}
+ #impressao .nota i{font-style:normal;font-size:8pt;color:#cdd7f7}
+ #impressao .resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;margin:0 0 6px}
+ #impressao .resumo div{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--k,var(--acc));border-radius:10px;padding:8px 12px;font-size:7.8pt;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);break-inside:avoid}
+ #impressao .resumo b{display:block;font-size:17pt;line-height:1.2;letter-spacing:0;text-transform:none;color:var(--k,var(--tx))}
+ #impressao h2{font-size:12pt;color:var(--tx);margin:18px 0 8px;padding-left:10px;border-left:4px solid var(--acc2);break-after:avoid;font-weight:650}
+ #impressao p{margin:6px 0}
+ #impressao .det{color:var(--mut);font-size:8.8pt}
+ #impressao table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--bd);border-radius:10px;margin:0 0 4px}
+ #impressao th{background:var(--th);color:var(--mut);font-size:7.6pt;letter-spacing:.07em;text-transform:uppercase;font-weight:650;padding:7px 9px;border-bottom:1px solid var(--bd)}
+ #impressao th:first-child{border-top-left-radius:10px}#impressao th:last-child{border-top-right-radius:10px}
+ #impressao td{padding:6px 9px;border-bottom:1px solid var(--bd);vertical-align:top}
+ #impressao tbody tr:last-child>td{border-bottom:0}
+ #impressao tbody tr:last-child>td:first-child{border-bottom-left-radius:10px}#impressao tbody tr:last-child>td:last-child{border-bottom-right-radius:10px}
+ #impressao tbody tr:nth-child(even)>td{background:var(--hv)}
+ #impressao tbody tr:hover>td{background:inherit}
+ #impressao tr{break-inside:avoid}#impressao thead{display:table-header-group}
+ #impressao td b{color:var(--tx)}
+ #impressao .tag{font-size:7.8pt;padding:1px 7px}
+ #impressao .aviso-rel{background:var(--alerta-s);border:1px solid var(--bd);border-left:4px solid var(--alerta);border-radius:10px;padding:8px 12px;margin:8px 0}
+ #impressao .rod{margin-top:22px;padding-top:8px;border-top:1px solid var(--bd);color:var(--mut);font-size:8pt;display:flex;justify-content:space-between;gap:12px}
+ #impressao .rod b{color:var(--acc)}
 }
 </style></head><body><div class="wrap">
 <header>
@@ -2180,16 +2206,15 @@ function exportarRedePdf(){
  const t=(cab,l)=>l.length?`<table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${l.join('')}</tbody></table>`:'<p class="det">Nada a relatar.</p>';
  const cnt=s=>ach.filter(a=>a.Status===s).length;
  const tipos={};ds.forEach(d=>{tipos[d.Tipo]=(tipos[d.Tipo]||0)+1});
- let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div><div class="empresa">Mais Dados</div><h1>Análise do ambiente de rede</h1></div></div>
- <div class="det">Cliente <b>${esc(R.Cliente||'')}</b> · Redes ${esc(arr(R.Faixas).join(', '))} · Análise de ${fmt(R.Fim)} feita a partir de ${esc(R.Maquina)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div>
- <div class="resumo"><div>Pontuação da rede<b>${esc(R.Pontuacao)}</b></div><div>Dispositivos<b>${ds.length}</b></div><div>Críticas<b>${cnt('Critico')}</b></div><div>Alertas<b>${cnt('Alerta')}</b></div><div>Informativas<b>${cnt('Info')}</b></div></div>
- ${R.Cancelada?'<p><b>Atenção: a análise foi interrompida antes do fim; o resultado está incompleto.</b></p>':''}
+ let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div class="t"><div class="empresa">Mais Dados · Mais Detect</div><h1>Análise do ambiente de rede</h1><div class="meta">Cliente <b>${esc(R.Cliente||'')}</b> · Redes ${esc(arr(R.Faixas).join(', '))}<br>Análise de ${fmt(R.Fim)} feita a partir de ${esc(R.Maquina)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div></div><div class="nota"><span>Pontuação</span><b>${esc(R.Pontuacao)}</b><i>de 100</i></div></div>
+ <div class="resumo"><div style="--k:var(--acc)">Dispositivos<b>${ds.length}</b></div><div style="--k:var(--critico)">Críticas<b>${cnt('Critico')}</b></div><div style="--k:var(--alerta)">Alertas<b>${cnt('Alerta')}</b></div><div style="--k:var(--info)">Informativas<b>${cnt('Info')}</b></div><div style="--k:var(--ok)">Endereços verificados<b>${esc(R.EnderecosVerificados??'-')}</b></div></div>
+ ${R.Cancelada?'<div class="aviso-rel"><b>Atenção:</b> a análise foi interrompida antes do fim; o resultado está incompleto.</div>':''}
  <h2>Vulnerabilidades encontradas</h2>`+t(['Status','Vulnerabilidade','Dispositivos','Recomendação'],ach.map(a=>`<tr><td>${tag(a.Status)}</td><td><b>${esc(a.Titulo)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${arr(a.Hosts).map(esc).join('<br>')}</td><td class="det">${esc(a.Recomendacao)}</td></tr>`))+
  `<h2>Dispositivos encontrados (${ds.length})</h2><p class="det">${Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>`+
  t(['IP','Nome','Tipo','Sistema / fabricante','Portas abertas','Status'],ds.map(d=>`<tr><td>${esc(d.IP)}</td><td>${esc(d.Nome||'-')}${d.Dominio?'<div class="det">'+esc(d.Dominio)+'</div>':''}</td><td>${esc(d.Tipo)}</td><td class="det">${[d.SO,d.Fabricante].filter(Boolean).map(esc).join('<br>')||'-'}</td><td class="det">${arr(d.Portas).join(', ')||'-'}</td><td>${arr(d.Achados).length?tag(d.Pior):'-'}</td></tr>`))+
  `<h2>Como a análise foi feita</h2><p class="det">A partir de uma máquina da rede do cliente, o Mais Detect procurou os aparelhos ligados (ping, portas comuns e tabela ARP), verificou ${esc(R.EnderecosVerificados)} endereços e as portas mais usadas de cada aparelho, e identificou os serviços (SMB, Área de Trabalho Remota, web, SNMP, bancos de dados, acesso remoto e outros). A análise só lê: nada foi alterado nos aparelhos, nenhuma senha foi testada além dos acessos anônimos ou padrão (FTP anônimo e SNMP "public"), e nenhuma falha foi explorada. Pontuação = 100 − 10 por ocorrência crítica (até 50) − 2 por alerta (até 40).</p>`+
  (arr(R.Avisos).length?`<p class="det">${arr(R.Avisos).map(esc).join('<br>')}</p>`:'')+
- `<p class="det" style="margin-top:20px">Mais Detect · Análise de rede v${esc(R.Versao)} · Mais Dados</p>`;
+ `<div class="rod"><span>Análise só de leitura: nada foi alterado nos aparelhos da rede.</span><span><b>Mais Detect</b> · Análise de rede v${esc(R.Versao)} · Mais Dados</span></div>`;
  $('#impressao').innerHTML=h;
  const tit=document.title,dt=new Date();
  document.title=`MaisDetect_Rede_${R.Cliente||''}_${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`.replace(/[^\w.-]+/g,'-');
@@ -2274,8 +2299,8 @@ function exportarPdf(){
  const ach=arr(R.Achados).slice().sort((a,b)=>(ordem[a.Status]-ordem[b.Status])||a.Categoria.localeCompare(b.Categoria));
  const up=infoUpdates(R),d=arr(I.SoftwaresDesatualizados),ev=arr(E.Eventos).slice(-30).reverse();
  const t=(cab,l)=>l.length?`<table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${l.join('')}</tbody></table>`:'<p class="det">Nada a relatar.</p>';
- let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div><div class="empresa">Mais Dados</div><h1>Relatório Mais Detect</h1></div></div><div class="det">Cliente <b>${esc(R.Cliente)}</b> · Máquina <b>${esc(R.Maquina)}</b> · ${esc(S.SO||'')} ${esc(S.Versao||'')} · Verificação de ${fmt(R.DataColeta)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div>
- <div class="resumo"><div>Pontuação<b>${R.Pontuacao}</b></div><div>Críticos<b>${R.Resumo.Critico}</b></div><div>Alertas<b>${R.Resumo.Alerta}</b></div><div>Informativos<b>${R.Resumo.Info}</b></div><div>OK<b>${R.Resumo.OK}</b></div></div>
+ let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div class="t"><div class="empresa">Mais Dados · Mais Detect</div><h1>Relatório de segurança da máquina</h1><div class="meta">Cliente <b>${esc(R.Cliente)}</b> · Máquina <b>${esc(R.Maquina)}</b> · ${esc(S.SO||'')} ${esc(S.Versao||'')}<br>Verificação de ${fmt(R.DataColeta)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div></div><div class="nota"><span>Pontuação</span><b>${R.Pontuacao}</b><i>de 100</i></div></div>
+ <div class="resumo"><div style="--k:var(--critico)">Críticos<b>${R.Resumo.Critico}</b></div><div style="--k:var(--alerta)">Alertas<b>${R.Resumo.Alerta}</b></div><div style="--k:var(--info)">Informativos<b>${R.Resumo.Info}</b></div><div style="--k:var(--ok)">OK<b>${R.Resumo.OK}</b></div><div style="--k:${corScore(R.Pontuacao)}">Situação<b style="font-size:12pt;padding-top:5px">${R.Pontuacao>=80?'Boa':R.Pontuacao>=50?'Atenção':'Crítica'}</b></div></div>
  <h2>Achados</h2>`+t(['Status','Categoria','Achado','Recomendação'],ach.map(a=>`<tr><td>${tag(a.Status)}</td><td>${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`))+
  `<h2>Atualizações do Windows</h2><p><b>${up.t}.</b> <span class="det">${up.d}</span></p>`+
  (arr(I.AtualizacoesPendentes).length?t(['Atualização','Severidade','KB'],arr(I.AtualizacoesPendentes).map(u=>`<tr><td>${esc(u.Titulo)}</td><td>${esc(u.Severidade)}</td><td>${esc(u.KB)}</td></tr>`)):'')+
@@ -2284,7 +2309,7 @@ function exportarPdf(){
  (()=>{const H=I.Hardware,dk=arr(I.Discos);let x=`<h2>Inventário</h2>`;if(H)x+=`<p>${esc(H.Fabricante)} ${esc(H.Modelo)} · série <b>${esc(H.NumeroSerie||'-')}</b> · ${esc(H.Tipo)} · ${esc(H.Processador)} · ${esc(H.MemoriaGB)} GB de memória · TPM: ${esc(H.TPM)}</p>`;return x+t(['Unidade','Livre','Tamanho'],dk.map(d=>`<tr><td>${esc(d.Unidade)}</td><td>${esc(d.LivreGB)} GB (${esc(d.PctLivre)}%)</td><td>${esc(d.TamanhoGB)} GB</td></tr>`))})()+
  `<h2>Eventos recentes</h2>`+t(['Quando','Status','Tipo','Detalhe'],ev.map(e=>`<tr><td>${fmt(e.Data)}</td><td>${tag(e.Status)}</td><td>${esc(e.Tipo)}</td><td class="det">${esc(e.Mensagem)}</td></tr>`));
  if(corr&&corr.Disponivel)h+=`<h2>Correções aplicadas</h2>`+t(['Quando','Ação','Por'],arr(corr.Acoes).map(a=>`<tr><td>${fmt(a.CriadoEm)}</td><td>${esc(a.Alvo)}</td><td>${esc(a.Usuario)}</td></tr>`));
- h+=`<p class="det" style="margin-top:20px">Mais Detect v${esc(R.Agente)} · Mais Dados · Pontuação = 100 − 10 por crítico (até 50) − 2 por alerta (até 40)</p>`;
+ h+=`<div class="rod"><span>Pontuação = 100 − 10 por crítico (até 50) − 2 por alerta (até 40)</span><span><b>Mais Detect</b> v${esc(R.Agente)} · Mais Dados</span></div>`;
  $('#impressao').innerHTML=h;
  const tit=document.title,dt=new Date();
  document.title=`MaisDetect_${R.Cliente}_${R.Maquina}_${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`.replace(/[^\w.-]+/g,'-');
