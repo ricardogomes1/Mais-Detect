@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.12.1'
+$VersaoAgente = '0.12.2'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -111,6 +111,11 @@ if (-not $cfg.Cliente -and -not $Servico -and -not $Desinstalar) {
 if (-not $cfg.Cliente) { $cfg.Cliente = 'SemCliente' }
 $cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8
 $Url = "http://localhost:$($cfg.Porta)/"
+
+# Senha para abrir o painel: só o hash fica aqui (PBKDF2-SHA1, 200.000 rodadas, salt aleatório). A senha não fica em nenhum arquivo.
+$SenhaPainelSalt = 'O5kXALh3P72/o6qzFYsKUg=='
+$SenhaPainelHash = 'veOdJwFQyKlkXvZjziMm+JY21wVg3q2K/CzMQP+fW+A='
+$NomeCookiePainel = "md_sessao_$($cfg.Porta)"
 
 # Módulo de correções (Mais Detect Protect): junto do script, na pasta irmã do zip, ou instalado
 function Find-ProtectDir {
@@ -1615,6 +1620,7 @@ a{color:var(--acc)}
   <button id="bRapida">Verificar agora</button>
   <button id="bCompleta" class="pri">Verificação completa</button>
   <button id="bPdf">Exportar PDF</button>
+  <button id="bSair" title="Fechar o painel e pedir a senha de novo">Sair</button>
  </div>
 </header>
 <div class="topo">
@@ -1633,6 +1639,8 @@ a{color:var(--acc)}
 </div>
 <div id="impressao"></div>
 <script>
+// Sessão expirada ou painel reiniciado: volta para a tela de senha
+(()=>{const f0=window.fetch.bind(window);window.fetch=async(...a)=>{const r=await f0(...a);if(r.status===401&&!String(a[0]).includes('/api/login'))location.reload();return r}})();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const arr=x=>Array.isArray(x)?x:(x==null?[]:[x]);
@@ -2383,10 +2391,98 @@ async function status(){
 }
 async function pedir(completo){await fetch('/api/verificar'+(completo?'?completo=1':''),{method:'POST',headers:{'X-MaisDetect':'1'}});status()}
 $('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$('#bPdf').onclick=exportarPdf;
+$('#bSair').onclick=async()=>{try{await fetch('/api/sair',{method:'POST',headers:{'X-MaisDetect':'1'}})}catch(e){}location.reload()};
 carregar();status();setInterval(status,2000);
 </script></body></html>
 '@
 if ($Analise) { $PainelHtml = $PainelHtml.Replace('/*MD_ANALISE*/false', 'true') }
+
+# ---------------------------------------------------------------- Tela de senha do painel
+$LoginHtml = @'
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mais Detect · Entrar</title>
+<style>
+:root{--bg:#f1f4fa;--card:#fff;--tx:#14203d;--mut:#5d6b87;--bd:#dfe5f0;--acc:#1e44d8;--acc2:#19b8e6;--critico:#d92d20;--critico-s:#fdecea}
+@media (prefers-color-scheme:dark){:root{--bg:#070c1c;--card:#0f1730;--tx:#e7ecf7;--mut:#93a0bd;--bd:#1f2b4d;--acc:#3d68ff;--acc2:#22c3f0;--critico:#f97066;--critico-s:rgba(249,112,102,.14)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--tx);
+ background:radial-gradient(circle at 85% 10%,rgba(34,195,240,.22),transparent 40%),radial-gradient(circle at 10% 90%,rgba(30,68,216,.18),transparent 45%),var(--bg)}
+.caixa{width:100%;max-width:380px;background:var(--card);border:1px solid var(--bd);border-radius:18px;overflow:hidden;box-shadow:0 10px 40px rgba(10,22,89,.18)}
+.topo{position:relative;padding:26px 26px 22px;text-align:center;color:#fff;background:radial-gradient(circle at 90% 0%,rgba(34,195,240,.35),transparent 50%),linear-gradient(120deg,#0a1659,#132a9c 60%,#1e44d8)}
+.topo::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#1e44d8,#19b8e6)}
+.topo img{width:64px;height:64px;border-radius:14px;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+.empresa{margin-top:10px;color:#8fe3fa;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+h1{margin:2px 0 0;font-size:22px}
+form{padding:24px 26px 26px}
+label{display:block;font-weight:600;margin-bottom:6px}
+.campo{position:relative}
+input{width:100%;padding:11px 44px 11px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px}
+input:focus{outline:2px solid var(--acc);outline-offset:-1px;border-color:var(--acc)}
+.ver{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--mut);cursor:pointer;font:inherit;font-size:12px;padding:6px}
+button.entrar{width:100%;margin-top:16px;padding:11px;border:0;border-radius:10px;background:linear-gradient(90deg,#1e44d8,#19b8e6);color:#fff;font:inherit;font-weight:650;font-size:15px;cursor:pointer}
+button.entrar:disabled{opacity:.6;cursor:default}
+.erro{display:none;margin-top:14px;padding:9px 12px;border-radius:10px;background:var(--critico-s);color:var(--critico);border-left:4px solid var(--critico)}
+.sub{margin-top:16px;color:var(--mut);font-size:12px;text-align:center}
+</style></head><body>
+<div class="caixa">
+ <div class="topo"><img src="/*LOGO*/" alt="Mais Dados"><div class="empresa">Mais Dados</div><h1>Mais Detect</h1></div>
+ <form id="f" autocomplete="off">
+  <label for="s">Senha</label>
+  <div class="campo"><input id="s" type="password" autofocus required><button type="button" class="ver" id="ver">Mostrar</button></div>
+  <button class="entrar" id="b" type="submit">Entrar</button>
+  <div class="erro" id="e"></div>
+  <div class="sub">Painel protegido. Digite a senha para abrir.</div>
+ </form>
+</div>
+<script>
+const s=document.getElementById('s'),b=document.getElementById('b'),e=document.getElementById('e');
+document.getElementById('ver').onclick=function(){const v=s.type==='password';s.type=v?'text':'password';this.textContent=v?'Ocultar':'Mostrar';s.focus()};
+document.getElementById('f').onsubmit=async ev=>{
+ ev.preventDefault();b.disabled=true;e.style.display='none';
+ let r;try{r=await (await fetch('/api/login',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Senha:s.value})})).json()}catch(x){r={Ok:false,Mensagem:'Sem resposta do Mais Detect.'}}
+ if(r.Ok){location.reload();return}
+ e.textContent=r.Mensagem||'Senha incorreta.';e.style.display='block';b.disabled=false;s.select();
+};
+</script></body></html>
+'@
+$mLogo = [regex]::Match($PainelHtml, 'data:image/jpeg;base64,[A-Za-z0-9+/=]+')
+if ($mLogo.Success) { $LoginHtml = $LoginHtml.Replace('/*LOGO*/', $mLogo.Value) }
+
+$script:SessoesPainel = @{}
+$script:FalhasLogin = 0
+$script:LoginBloqueadoAte = [datetime]::MinValue
+
+function Test-SenhaPainel([string]$senha) {
+    if (-not $senha) { return $false }
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $senha, ([Convert]::FromBase64String($SenhaPainelSalt)), 200000
+    $calc = $kdf.GetBytes(32)
+    $kdf.Dispose()
+    $esperado = [Convert]::FromBase64String($SenhaPainelHash)
+    $dif = 0
+    for ($i = 0; $i -lt $esperado.Length; $i++) { $dif = $dif -bor ($calc[$i] -bxor $esperado[$i]) }
+    return ($dif -eq 0)
+}
+
+function Test-SessaoPainel($req) {
+    $c = $req.Cookies[$NomeCookiePainel]
+    if (-not $c -or -not $c.Value) { return $false }
+    $chave = [string]$c.Value
+    if (-not $script:SessoesPainel.ContainsKey($chave)) { return $false }
+    if ((Get-Date) -gt $script:SessoesPainel[$chave]) { $script:SessoesPainel.Remove($chave); return $false }
+    $script:SessoesPainel[$chave] = (Get-Date).AddHours(8)   # expira após 8 h sem usar o painel
+    return $true
+}
+
+function New-SessaoPainel {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $tok = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+    $script:SessoesPainel[$tok] = (Get-Date).AddHours(8)
+    return $tok
+}
 
 # ---------------------------------------------------------------- Servidor do painel
 $listener = New-Object System.Net.HttpListener
@@ -3291,6 +3387,43 @@ try {
             $req = $ctx.Request
             $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
             if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
+            # Senha do painel: sem sessão válida, só a tela de senha e o login respondem
+            $rota = $req.Url.AbsolutePath
+            if ($rota -eq '/api/login') {
+                if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
+                $agora = Get-Date
+                if ($agora -lt $script:LoginBloqueadoAte) {
+                    $seg = [int][Math]::Ceiling(($script:LoginBloqueadoAte - $agora).TotalSeconds)
+                    Send-Resposta $ctx 429 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ Ok = $false; Mensagem = "Muitas tentativas erradas. Aguarde $seg segundos." }))
+                    continue
+                }
+                $senhaDig = ''
+                try { $cl = Read-Corpo $req; if ($cl -and $cl.Senha) { $senhaDig = [string]$cl.Senha } } catch {}
+                if (Test-SenhaPainel $senhaDig) {
+                    $script:FalhasLogin = 0
+                    $tok = New-SessaoPainel
+                    $ctx.Response.Headers.Add('Set-Cookie', "$NomeCookiePainel=$tok; Path=/; HttpOnly; SameSite=Strict")
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' '{"Ok":true}'
+                } else {
+                    $script:FalhasLogin++
+                    $msgL = 'Senha incorreta.'
+                    if ($script:FalhasLogin -ge 5) { $script:FalhasLogin = 0; $script:LoginBloqueadoAte = $agora.AddSeconds(60); $msgL = 'Senha incorreta. Muitas tentativas: aguarde 60 segundos.' }
+                    Send-Resposta $ctx 401 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ Ok = $false; Mensagem = $msgL }))
+                }
+                continue
+            }
+            if ($rota -eq '/api/sair') {
+                $cs = $req.Cookies[$NomeCookiePainel]
+                if ($cs -and $cs.Value -and $script:SessoesPainel.ContainsKey([string]$cs.Value)) { $script:SessoesPainel.Remove([string]$cs.Value) }
+                $ctx.Response.Headers.Add('Set-Cookie', "$NomeCookiePainel=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
+                Send-Resposta $ctx 200 'application/json; charset=utf-8' '{"Ok":true}'
+                continue
+            }
+            if (-not (Test-SessaoPainel $req)) {
+                if ($rota -eq '/') { Send-Resposta $ctx 200 'text/html; charset=utf-8' $LoginHtml }
+                else { Send-Resposta $ctx 401 'application/json; charset=utf-8' '{"Ok":false,"Login":true,"Mensagem":"Digite a senha do painel."}' }
+                continue
+            }
             # Cliente de análise: nenhuma rota que altera a máquina responde
             if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
                 Send-Resposta $ctx 403 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Cliente de análise: nada é alterado nesta máquina."}'
