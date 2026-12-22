@@ -1,6 +1,6 @@
 ﻿@{
     RootModule        = 'MaisDetect.Protect.psm1'
-    ModuleVersion     = '0.8.4'
+    ModuleVersion     = '0.9.0'
     GUID              = '6b1f3e0a-6a7c-4d8e-9b0e-2f6a4c1d9e21'
     Author            = 'Mais Dados'
     CompanyName       = 'Mais Dados'
@@ -12,7 +12,7 @@
         'Get-MDExposedPort', 'Block-MDPort', 'Invoke-MDPortPolicy', 'Invoke-MDPortWatch',
         'Get-MDFailedLogon', 'Block-MDRemoteIP', 'Invoke-MDBruteForceProtection', 'Remove-MDExpiredBlock', 'Sync-MDIpBlockRules', 'Install-MDAutoProtection',
         'Get-MDHardeningStatus', 'Set-MDHardening',
-        'Get-MDAction', 'Undo-MDAction',
+        'Get-MDAction', 'Undo-MDAction', 'Get-MDRemovalStatus', 'Invoke-MDThreatRemoval', 'Get-MDRemovalDecision', 'Invoke-MDEncryptedFileScan', 'Remove-MDExpiredQuarantine',
         'Export-MDReport', 'Test-MDIpInRange',
         'Get-MDProtectionStatus', 'Get-MDSuggestedAllowlist', 'Install-MDProtection', 'Uninstall-MDProtection', 'Unblock-MDIP',
         'Get-MDProtectAlert', 'Update-MDThreatList', 'Get-MDThreatListStatus',

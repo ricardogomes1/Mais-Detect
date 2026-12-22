@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.13.0'
+$VersaoAgente = '0.14.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2023,11 +2023,11 @@ function viewProt(C){
    <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="3" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
    <label>Verificar a cada <select id="fInt" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)">${[1,5,10,15].map(n=>`<option ${+f.Intervalo===n?'selected':''}>${n}</option>`).join('')}</select> minuto(s) <span class="det">(o bloqueio também acontece na hora, a cada senha errada)</span></label>
    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fListas" ${f.Listas?'checked':''}> <span>Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)</span></label>
-   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware e criptografia em massa: confere os arquivos alterados, cria arquivos-isca e, com sinal de ataque, suspende o processo e isola a máquina na rede</span></label>
-   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fMiner" ${f.Miner?'checked':''}> <span>Vigiar mineração de criptomoeda: com programa de mineração ou conexão a pool, suspende o processo e bloqueia a saída dele no firewall; CPU alta escondida só alerta</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fRansom" ${f.Ransom?'checked':''}> <span>Vigiar ransomware e criptografia em massa: confere os arquivos alterados, cria arquivos-isca e, com sinal de ataque, isola a máquina na rede e fecha e exclui sozinho o programa que está cifrando (na dúvida, só suspende)</span></label>
+   <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fMiner" ${f.Miner?'checked':''}> <span>Vigiar mineração de criptomoeda: minerador encontrado é fechado e excluído sozinho, junto com o serviço ou a tarefa que o inicia; suspeita sem confirmação só suspende ou alerta</span></label>
   </div>`;
   if(protConfirmar==='instalar'){
-   h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o processo suspeito é suspenso e a máquina fica isolada na rede até você desfazer aqui.':''} Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
+   h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o programa suspeito é fechado e excluído (ou suspenso, na dúvida) e a máquina fica isolada na rede até você desfazer aqui.':''}${f.Miner?' Minerador de criptomoeda é fechado e excluído sem perguntar.':''} O que for excluído fica guardado por alguns dias para restaurar em caso de engano. Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
    <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prConf" ${protOcupado?'disabled':''}>${protOcupado?'Instalando...':'Sim, instalar'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
   }else{
    h+=`<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prInst" ${idOk&&prot.Suportado?'':'disabled'}>${inst?'Salvar alterações':'Instalar proteção'}</button><button id="prDesc" ${protDescOcupado?'disabled':''}>${protDescOcupado?'Procurando IPs...':'Descobrir IPs que acessam esta máquina'}</button>${inst?'<button id="prVoltar">Cancelar</button>':''}</div>`;
@@ -2069,8 +2069,16 @@ function viewProt(C){
   const MN=S.Mineracao;
   if(MN){
    const ma=arr(MN.RespostasAtivas);
-   if(ma.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Mineração de criptomoeda bloqueada</b><span class="det">Um programa de mineração foi suspenso e/ou teve a saída bloqueada. Confira a máquina (antivírus, quem instalou) antes de desfazer. "Desfazer" retoma o processo ou tira o bloqueio do firewall.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ma.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='BloqueioMineracao'?'Saída bloqueada':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
-   h+=`<h3>Vigia de mineração</h3><div class="box"><div class="kv"><div>Situação</div><div>${MN.Ativo?'Ligada':'Desligada'}</div><div>Resposta automática</div><div>${MN.SuspenderProcesso||MN.BloquearPool?[MN.SuspenderProcesso?'suspende o processo':'',MN.BloquearPool?'bloqueia a saída no firewall':''].filter(Boolean).join(' e '):'só alerta'}</div><div>CPU alta escondida</div><div>acima de ${esc(MN.CpuLimite)}% por ${esc(MN.CpuMinutos)} min (só alerta)</div><div>Programas liberados</div><div>${esc(arr(MN.ProcessosPermitidos).join(', ')||'nenhum')}</div><div>Último alerta</div><div>${MN.UltimoAlerta?esc((MN.UltimoAlerta.Mensagem||'')+' ('+fmt(MN.UltimoAlerta.Quando)+')'):'nenhum'}</div></div></div>`;
+   if(ma.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Mineração de criptomoeda bloqueada</b><span class="det">Um programa suspeito de mineração foi suspenso e/ou teve a saída bloqueada. Confira a máquina (antivírus, quem instalou) antes de desfazer. "Desfazer" retoma o processo ou tira o bloqueio do firewall.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ma.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='BloqueioMineracao'?'Saída bloqueada':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
+   h+=`<h3>Vigia de mineração</h3><div class="box"><div class="kv"><div>Situação</div><div>${MN.Ativo?'Ligada':'Desligada'}</div><div>Resposta automática</div><div>${S.Remocao&&S.Remocao.Ativo?'fecha e exclui o minerador; na dúvida, ':''}${MN.SuspenderProcesso||MN.BloquearPool?[MN.SuspenderProcesso?'suspende o processo':'',MN.BloquearPool?'bloqueia a saída no firewall':''].filter(Boolean).join(' e '):'só alerta'}</div><div>CPU alta escondida</div><div>acima de ${esc(MN.CpuLimite)}% por ${esc(MN.CpuMinutos)} min (só alerta)</div><div>Programas liberados</div><div>${esc(arr(MN.ProcessosPermitidos).join(', ')||'nenhum')}</div><div>Último alerta</div><div>${MN.UltimoAlerta?esc((MN.UltimoAlerta.Mensagem||'')+' ('+fmt(MN.UltimoAlerta.Quando)+')'):'nenhum'}</div></div></div>`;
+  }
+  const RM=S.Remocao;
+  if(RM){
+   const ri=arr(RM.Itens),vc=RM.ArquivosCifrados;
+   h+=`<h3>Removidos automaticamente (${ri.length})</h3><p class="sub">${RM.Ativo?'Ransomware e mineradores confirmados são fechados e excluídos sem perguntar.':'A remoção automática está desligada na política.'}${RM.GuardarCopiaDias>0?` Uma cópia que não executa fica trancada por ${esc(RM.GuardarCopiaDias)} dias. Restaure só se tiver certeza de que foi engano.`:' Os arquivos são apagados de vez, sem cópia.'}</p>`;
+   if(ri.length)h+=tabela(['Quando','Tipo','Programa','Motivo','Guardado até',''],ri.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td class="nw">${x.Categoria==='Ransomware'?'Ransomware':'Mineração'}</td><td style="overflow-wrap:anywhere"><b>${esc(x.Alvo)}</b>${x.Itens?`<br><span class="det">e ${esc(x.Itens)} serviço, tarefa ou inicialização</span>`:''}</td><td class="det" style="overflow-wrap:anywhere">${esc(x.Motivo)}</td><td class="nw">${x.ExpiraEm?fmt(x.ExpiraEm):'-'}</td><td><button data-q="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar: restaurar':'Restaurar'}</button></td></tr>`));
+   if(vc&&(vc.Total>0||arr(vc.Bilhetes).length))h+=`<div class="aviso er" style="margin-top:14px"><b>${esc(vc.Total)} arquivo(s) cifrado(s) por ransomware no disco</b><span class="det">Extensões: ${esc(arr(vc.Extensoes).join(', ')||'-')}. Bilhetes de resgate: ${esc(arr(vc.Bilhetes).length)}. Os arquivos não são apagados, porque sem eles não há como recuperar os dados. Verificado em ${fmt(vc.GeradoEm)}.</span></div><details style="margin-top:10px"><summary>Ver exemplos</summary><p class="det" style="overflow-wrap:anywhere">${arr(vc.Exemplos).concat(arr(vc.Bilhetes)).map(esc).join('<br>')}</p></details>`;
+   else if(vc)h+=`<p class="det">Busca diária por arquivos já cifrados: nenhum em ${esc(vc.Verificados)} arquivos${vc.Completa===false?' (busca parcial, limite de 4 minutos)':''}, ${fmt(vc.GeradoEm)}.</p>`;
   }
   const SN=S.Sentinela;
   if(SN){
@@ -2101,6 +2109,7 @@ function viewProt(C){
  ['fListas','fRansom','fMiner'].forEach(id=>{const e=g(id);if(e)e.onchange=lerForm});
  const bl2=g('prListas');if(bl2)bl2.onclick=atualizarListas;
  C.querySelectorAll('button[data-r]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.r){desfazerId=x.dataset.r;render();return}desfazerResposta(x.dataset.r)});
+ C.querySelectorAll('button[data-q]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.q){desfazerId=x.dataset.q;render();return}desfazerResposta(x.dataset.q,true)});
  const bi=g('prInst');if(bi)bi.onclick=()=>{lerForm();protConfirmar='instalar';protMsg='';render()};
  const bv=g('prVoltar');if(bv)bv.onclick=()=>{protEditar=false;protForm=null;protDesc=null;render()};
  const bd=g('prDesc');if(bd)bd.onclick=()=>{lerForm();descobrirIps()};
@@ -2170,9 +2179,9 @@ async function atualizarListas(){
  protMsg=r.Ok?'<div class="aviso ok"><b>Listas atualizadas</b></div>':`<div class="aviso er"><b>Não foi possível atualizar as listas</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  prot=null;carregarProt();render();
 }
-async function desfazerResposta(id){
+async function desfazerResposta(id,restaurar){
  const r=await postJson('/api/desfazer',{Id:id});
- protMsg=r.Ok?'<div class="aviso ok"><b>Resposta desfeita</b><span class="det">O processo foi retomado ou a máquina voltou à rede.</span></div>':`<div class="aviso er"><b>Não foi possível desfazer</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ protMsg=r.Ok?'<div class="aviso ok"><b>'+(restaurar?'Programa restaurado':'Resposta desfeita')+'</b><span class="det">'+(restaurar?'O arquivo voltou para o lugar e não será removido de novo.':'O processo foi retomado ou a máquina voltou à rede.')+'</span></div>':`<div class="aviso er"><b>Não foi possível desfazer</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  desfazerId='';prot=null;carregarProt();render();
 }
 async function desbloquearIp(id){

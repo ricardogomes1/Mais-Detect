@@ -612,3 +612,176 @@ Describe 'Mineração' {
         }
     }
 }
+
+Describe 'Nomes de arquivos de ransomware' {
+    It 'reconhece famílias conhecidas pelo nome e ignora arquivos comuns' {
+        InModuleScope MaisDetect.Protect {
+            foreach ($n in 'contrato.docx.akira', 'nota.pdf.lockbit', 'x.xlsx.PLAY', 'foto.jpg.medusa', 'a.docx.id-1A2B3C4D.[fulano@mail.com].xyzw', 'b.xlsx.[ajuda@proton.me].qpk') { Test-MDRansomFileName -Nome $n | Should -BeTrue -Because $n }
+            foreach ($n in 'contrato.docx', 'backup.sql.zip', 'notas.txt.bak', 'pagina.html.css', 'config.json.old', 'relatorio.v2.docx', 'a.akira', 'planilha.xlsx.axx', 'carta.docx.enc', 'foto.jpg.bin', 'email fulano@mail.com.pdf', 'dados.csv.backup') { Test-MDRansomFileName -Nome $n | Should -BeFalse -Because $n }
+            Test-MDRansomFileName -Nome 'carta.docx.locked' -Generica | Should -BeTrue
+            $script:MDRansomExt.Count | Should -BeGreaterThan 700
+            foreach ($e in '.zip', '.exe', '.dll', '.docx', '.pdf', '.txt', '.bak', '.java', '.css', '.mp3', '.bin', '.rmd', '.cnc') { $script:MDRansomExt.Contains($e) | Should -BeFalse -Because $e }
+            foreach ($n in 'akira_readme.txt', 'README-RECOVER-abc123.txt', '!!!READ_ME_MEDUSA!!!.txt', 'README-GENTLEMEN.txt', 'Restore-My-Files.txt', 'HOW_TO_DECRYPT.txt') { $n -match $script:MDRansomNoteKnown | Should -BeTrue -Because $n }
+            foreach ($n in 'README.txt', 'readme.md', 'leia-me.txt', 'instrucoes.txt') { $n -match $script:MDRansomNoteKnown | Should -BeFalse -Because $n }
+        }
+    }
+    It '3 arquivos renomeados para extensão conhecida pedem resposta; 2 não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Get-MDDefaultPolicy; $st = New-MDRansomwareState; $tk = (Get-Date).Ticks.ToString()
+            foreach ($i in 1..2) { Read-MDFileEvent -Evento @('Renamed', "C:\d\a$i.docx.akira", "C:\d\a$i.docx", $tk) -Estado $st -Policy $pol -Iscas @() | Out-Null }
+            Get-MDRansomwareDecision -Estado $st -Policy $pol | Should -BeNullOrEmpty
+            Read-MDFileEvent -Evento @('Renamed', 'C:\d\a3.docx.akira', 'C:\d\a3.docx', $tk) -Estado $st -Policy $pol -Iscas @() | Out-Null
+            (Get-MDRansomwareDecision -Estado $st -Policy $pol).Responder | Should -BeTrue
+        }
+    }
+    It 'varredura acha arquivos já cifrados e não apaga nada' {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
+        $d = Join-Path $TestDrive 'dados'; New-Item -ItemType Directory "$d/sub" -Force | Out-Null
+        foreach ($n in 'a.docx.akira', 'b.docx', 'sub/c.pdf.lockbit', 'sub/akira_readme.txt') { Set-Content "$d/$n" 'x' }
+        $r = Invoke-MDEncryptedFileScan -Pastas $d -Forcar
+        $r.Total | Should -Be 2
+        @($r.Bilhetes).Count | Should -Be 1
+        @(Get-ChildItem $d -Recurse -File).Count | Should -Be 4
+    }
+}
+
+Describe 'Remoção automática' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
+        $script:dir = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $script:dir | Out-Null
+        Mock -ModuleName MaisDetect.Protect Write-EventLog { }
+        Mock -ModuleName MaisDetect.Protect New-EventLog { }
+        Mock -ModuleName MaisDetect.Protect New-NetFirewallRule { }
+        Mock -ModuleName MaisDetect.Protect Get-MDPersistItem { }
+        Mock -ModuleName MaisDetect.Protect Get-CimInstance { }
+        Mock -ModuleName MaisDetect.Protect Suspend-MDProcess { }
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Invalida' }
+        Mock -ModuleName MaisDetect.Protect Test-MDUserWritablePath { $true }
+    }
+    It 'minerador conhecido: fecha, exclui, guarda cópia embaralhada e restaura' {
+        $exe = Join-Path $script:dir 'xmrig.exe'
+        [IO.File]::WriteAllBytes($exe, [byte[]](77, 90) + [byte[]](1..200))
+        $antes = (Get-FileHash $exe).Hash
+        $d = [pscustomobject]@{ Pid = 0; Nome = 'xmrig.exe'; Caminho = $exe; Motivo = 'teste'; Forte = $true; Ips = @(); Cpu = 90; Prova = 'Nome' }
+        Invoke-MDMiningResponse -Deteccao $d -Confirm:$false | Should -BeTrue
+        Test-Path $exe | Should -BeFalse
+        $q = @(Get-MDAction | Where-Object Tipo -eq 'Quarentena')
+        $q.Count | Should -Be 1
+        [IO.File]::ReadAllBytes($q[0].Desfazer.Copia)[0] | Should -Not -Be 77
+        @((Get-MDRemovalStatus).Itens).Count | Should -Be 1
+        Undo-MDAction -ClientId padrao -Todas -Confirm:$false -WarningAction SilentlyContinue
+        Test-Path $exe | Should -BeFalse -Because 'desfazer tudo não devolve programa malicioso'
+        Undo-MDAction -Id $q[0].Id -Confirm:$false
+        (Get-FileHash $exe).Hash | Should -Be $antes
+        Invoke-MDMiningResponse -Deteccao $d -Confirm:$false | Out-Null
+        Test-Path $exe | Should -BeTrue -Because 'restaurado pelo administrador não é removido de novo'
+    }
+    It 'GuardarCopiaDias 0 apaga de vez, e cópia vencida some' {
+        $exe = Join-Path $script:dir 'xmrig.exe'; Set-Content $exe 'x'
+        $pol = InModuleScope MaisDetect.Protect { Get-MDDefaultPolicy }
+        $pol.Remocao.GuardarCopiaDias = 0
+        Invoke-MDThreatRemoval -Nome 'xmrig.exe' -Caminho $exe -Tipo Mineracao -Motivo t -Policy $pol -Confirm:$false | Out-Null
+        Test-Path $exe | Should -BeFalse
+        @(Get-MDAction).Count | Should -Be 0
+        Set-Content $exe 'x'
+        $pol.Remocao.GuardarCopiaDias = 30
+        Invoke-MDThreatRemoval -Nome 'xmrig.exe' -Caminho $exe -Tipo Mineracao -Motivo t -Policy $pol -Confirm:$false | Out-Null
+        $c = (Get-MDAction)[0].Desfazer.Copia
+        InModuleScope MaisDetect.Protect { $j = @(Read-MDJournal); $j[0].ExpiraEm = (Get-Date).AddDays(-1).ToString('o'); Write-MDJournal $j }
+        Remove-MDExpiredQuarantine
+        Test-Path $c | Should -BeFalse
+        @(Get-MDAction).Count | Should -Be 0
+    }
+    It 'fecha processo de verdade e remove serviço, tarefa e inicialização ligados ao arquivo' {
+        $exe = Join-Path $script:dir 'xmrig'
+        Copy-Item /bin/sleep $exe; & chmod +x $exe
+        $p = Start-Process $exe -ArgumentList 100 -PassThru
+        Mock -ModuleName MaisDetect.Protect Get-MDPersistItem {
+            InModuleScope MaisDetect.Protect -Parameters @{ e = $exe } { param($e)
+                New-MDPersistItem -Tipo 'Tarefa' -Nome 'ruim' -Comando "`"$e`" 1" -Local '\'
+                New-MDPersistItem -Tipo 'Servico' -Nome 'bom' -Comando 'C:\Windows\System32\svchost.exe -k x'
+            }
+        }
+        Mock -ModuleName MaisDetect.Protect Remove-MDPersistItem { @{ Tipo = $Item.Tipo; Nome = $Item.Nome } }
+        $r = Invoke-MDThreatRemoval -ProcessId $p.Id -Nome 'xmrig' -Caminho $exe -Tipo Mineracao -Motivo t -Confirm:$false
+        $p.HasExited | Should -BeTrue
+        Test-Path $exe | Should -BeFalse
+        Should -Invoke -ModuleName MaisDetect.Protect Remove-MDPersistItem -Times 1 -Exactly -ParameterFilter { $Item.Nome -eq 'ruim' }
+        $r.Texto | Should -BeLike '*programa fechado*ruim*arquivo excluído*'
+    }
+    It 'nunca exclui interpretador, programa assinado, instalado há tempo, liberado ou com remoção desligada' {
+        $pol = InModuleScope MaisDetect.Protect { Get-MDDefaultPolicy }
+        $f = { param($n) $x = Join-Path $script:dir $n; Set-Content $x 'x'; $x }
+        (Get-MDRemovalDecision -Caminho (& $f 'python.exe') -Prova Linha -Policy $pol).Remover | Should -BeFalse
+        $a = & $f 'app.exe'
+        (Get-MDRemovalDecision -Caminho $a -Prova Cifra -Policy $pol).Remover | Should -BeTrue
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Valida' }
+        (Get-MDRemovalDecision -Caminho $a -Prova Cifra -Policy $pol).Remover | Should -BeFalse
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Invalida' }
+        Mock -ModuleName MaisDetect.Protect Test-MDUserWritablePath { $false }
+        (Get-MDRemovalDecision -Caminho $a -Prova Cifra -Policy $pol -Inicio (Get-Date).AddDays(-3)).Remover | Should -BeFalse
+        (Get-MDRemovalDecision -Caminho $a -Prova Cifra -Policy $pol -Inicio (Get-Date)).Remover | Should -BeTrue
+        (Get-MDRemovalDecision -Caminho $a -Prova Rede -Policy $pol).Remover | Should -BeFalse
+        $x = & $f 'xmrig.exe'
+        $pol.Mineracao.ProcessosPermitidos = @('xmrig.exe')
+        (Get-MDRemovalDecision -Caminho $x -Prova Nome -Policy $pol).Remover | Should -BeFalse
+        $pol.Mineracao.ProcessosPermitidos = @(); $pol.Remocao.Ativo = $false
+        (Get-MDRemovalDecision -Caminho $x -Prova Nome -Policy $pol).Remover | Should -BeFalse
+    }
+    It 'ransomware: criptografia confirmada exclui o programa; sinal fraco só suspende' {
+        $exe = Join-Path $script:dir 'locker.exe'; Set-Content $exe 'x'
+        Mock -ModuleName MaisDetect.Protect Get-MDTopWriterProcess { [pscustomobject]@{ ProcessId = 999999; Nome = 'locker.exe'; BytesGravados = 9MB; Caminho = $exe; Inicio = (Get-Date) } }
+        Invoke-MDRansomwareResponse -Motivo 'isca' -Confirm:$false
+        Test-Path $exe | Should -BeTrue
+        Invoke-MDRansomwareResponse -Motivo 'cifra' -Evidencia Cifra -Confirm:$false
+        Test-Path $exe | Should -BeFalse
+        Should -Invoke -ModuleName MaisDetect.Protect Suspend-MDProcess -Times 2 -Exactly
+    }
+    It 'apagar todas as cópias de sombra é prova; apagar uma só (backup) não' {
+        InModuleScope MaisDetect.Protect {
+            $m = { param($c) [xml]"<Event><EventData><Data Name='NewProcessName'>vssadmin.exe</Data><Data Name='CommandLine'>$c</Data><Data Name='ParentProcessName'>C:\x.exe</Data></EventData></Event>" }
+            (Test-MDShadowDeleteEvent -Xml (& $m 'vssadmin delete shadows /all /quiet')).Evidencia | Should -Be 'Sombra'
+            (Test-MDShadowDeleteEvent -Xml (& $m 'vssadmin delete shadows /for=C: /oldest')).Evidencia | Should -Be 'Fraca'
+            (Test-MDShadowDeleteEvent -Xml (& $m 'vssadmin delete shadows /shadow={ab-12} /quiet')).Evidencia | Should -Be 'Fraca'
+        }
+    }
+    It 'minerador com nome trocado é reconhecido pelo conteúdo' {
+        $a = Join-Path $script:dir 'a.exe'; $b = Join-Path $script:dir 'b.exe'
+        Set-Content $a (('x' * 2000) + ' stratum+tcp:// --donate-level XMRig 6.2 RandomX')
+        Set-Content $b (('x' * 2000) + ' bloqueia xmrig')
+        InModuleScope MaisDetect.Protect -Parameters @{ a = $a; b = $b } { param($a, $b)
+            Test-MDMinerFile $a | Should -Not -BeNullOrEmpty
+            Test-MDMinerFile $b | Should -BeNullOrEmpty
+        }
+    }
+    It 'pasta do Windows é protegida, menos onde se esconde programa; linha de comando vira caminho' {
+        InModuleScope MaisDetect.Protect {
+            $env:windir = 'C:\Windows'
+            try {
+                Test-MDSystemPath 'C:\Windows\System32\svchost.exe' | Should -BeTrue
+                Test-MDSystemPath 'C:\Windows\Fonts\taskhostw.exe' | Should -BeFalse
+                Test-MDSystemPath 'C:\Users\x\svchost.exe' | Should -BeFalse
+                Test-MDSystemPath 'C:\WindowsFalso\a.exe' | Should -BeFalse
+                Get-MDExeFromCommand '"C:\Program Files\a b\x.exe" -k y' | Should -Be 'C:\Program Files\a b\x.exe'
+                Get-MDExeFromCommand 'C:\Program Files\a b\x.exe -k y' | Should -Be 'C:\Program Files\a b\x.exe'
+            } finally { $env:windir = $null }
+        }
+    }
+    It 'navegador com endereço de pool só alerta; powershell minerando é fechado sem excluir o arquivo' {
+        Mock -ModuleName MaisDetect.Protect Invoke-MDThreatRemoval { [pscustomobject]@{ Fez = $true; Texto = 'programa fechado'; Id = '' } }
+        $ch = Join-Path $script:dir 'chrome.exe'; $ps = Join-Path $script:dir 'powershell.exe'; Set-Content $ch x; Set-Content $ps x
+        $d = [pscustomobject]@{ Pid = 0; Nome = 'chrome.exe'; Caminho = $ch; Motivo = 'm'; Forte = $true; Ips = @(); Cpu = 1; Prova = 'Linha' }
+        Invoke-MDMiningResponse -Deteccao $d -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName MaisDetect.Protect Invoke-MDThreatRemoval -Times 0 -Exactly
+        $d.Nome = 'powershell.exe'; $d.Caminho = $ps
+        Invoke-MDMiningResponse -Deteccao $d -Confirm:$false | Out-Null
+        Should -Invoke -ModuleName MaisDetect.Protect Invoke-MDThreatRemoval -Times 1 -Exactly -ParameterFilter { $SoFechar }
+    }
+    It 'reinstalar mantém a configuração de remoção' {
+        InModuleScope MaisDetect.Protect {
+            $tmp = Join-Path ([IO.Path]::GetTempPath()) "md-$(New-MDId).json"
+            '{"ClientId":"t","Remocao":{"GuardarCopiaDias":7}}' | Set-Content $tmp
+            try { $p = Import-MDPolicy -Path $tmp; $p.Remocao.GuardarCopiaDias | Should -Be 7; $p.Remocao.Ativo | Should -BeTrue } finally { Remove-Item $tmp }
+        }
+    }
+}

@@ -1,10 +1,12 @@
-# Mais Detect v0.10.1: monitor contínuo
+# Mais Detect v0.14.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho no topo, abas numa barra só, selos de status mais suaves), no tema claro e no escuro do Windows. Só mudou a aparência.
+Novo na 0.14.0: ransomware e mineradores confirmados são fechados e excluídos sozinhos (veja "Remoção automática").
+
+Na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho no topo, abas numa barra só, selos de status mais suaves), no tema claro e no escuro do Windows. Só mudou a aparência.
 
 ## Como usar
 
@@ -56,7 +58,7 @@ A aba **Proteção** junta tudo do módulo `mais-detect-protect` no painel:
 
 - **Instalar:** informe o nome do cliente, o identificador e a **rede liberada** (IPs ou redes que nunca serão bloqueados, já pré-preenchida com a rede da máquina). Confirme. São criadas tarefas agendadas como SYSTEM, que bloqueiam no firewall os IPs com muitas senhas erradas (força bruta) e liberam depois do prazo. A auditoria de falhas de logon também é ligada.
 - **Listas de atacantes conhecidos** (opcional, ligado por padrão): bloqueia no firewall redes de listas públicas de atacantes, atualizadas sozinhas. A aba mostra cada lista com o crédito da fonte e tem o botão **Atualizar listas agora**.
-- **Vigia de ransomware** (opcional, ligado por padrão): cria arquivos-isca e vigia cópias de sombra apagadas. Com sinal de ransomware, suspende o processo suspeito e isola a máquina na rede. A resposta aparece em vermelho na aba, com **Desfazer** para retomar o processo ou devolver a máquina à rede.
+- **Vigia de ransomware** (opcional, ligado por padrão): cria arquivos-isca e vigia cópias de sombra apagadas. Com sinal de ransomware, isola a máquina na rede e exclui (ou suspende, na dúvida) o programa suspeito. A resposta aparece em vermelho na aba, com **Desfazer** para retomar o processo ou devolver a máquina à rede.
 - Os alertas da proteção (força bruta bloqueada, ransomware, listas) aparecem na aba Eventos e entram nos alertas por e-mail, Telegram e WhatsApp.
 - A aba também mostra se os scripts estão assinados digitalmente (veja `mais-detect-protect\assinatura`).
 - **Consultar ao vivo:** situação das tarefas, IPs bloqueados (com motivo, horário e validade, e botão **Desbloquear**), alertas de portas de risco e o registro da proteção. A aba se atualiza a cada 30 segundos.
@@ -81,11 +83,32 @@ A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
 - **Força bruta:** quantas senhas erradas, em quantos minutos e por quantas horas o IP fica bloqueado (0 = permanente).
 - **Listas de atacantes:** a lista pública (atualizada 1 vez por dia) e **suas próprias listas**: um nome e um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com # ou ; são ignoradas). Os IPs dessas listas ficam bloqueados de tudo, na entrada e na saída, e são atualizados no intervalo escolhido (1 a 24 h). A rede liberada e as redes locais nunca são bloqueadas. Remover uma lista desfaz os bloqueios dela na hora.
 
+## Remoção automática de ransomware e mineradores (Detect 0.14 / Protect 0.9)
+
+Com a proteção instalada, programa confirmado como minerador ou ransomware é **fechado e excluído na hora, sem perguntar**, junto com o serviço, a tarefa agendada e a entrada de inicialização que o religam. Cada remoção gera um alerta crítico e aparece na aba Proteção, em **Removidos automaticamente**.
+
+**O que conta como confirmado**
+
+- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo com CPU alta (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
+- Ransomware: programa sem assinatura digital que grava no disco durante uma criptografia em massa ou que mandou apagar todas as cópias de sombra, rodando de pasta de usuário/temporária ou recém-chegado à máquina.
+- Criptografia em massa: além do conteúdo cifrado, agora bastam 3 arquivos renomeados para uma das 868 extensões conhecidas (`contrato.docx.akira`, `.lockbit`, `.play`, `.medusa`...) ou com o e-mail do criminoso no nome.
+
+**O que nunca é excluído**
+
+- Os **documentos cifrados**. Sem eles não há como recuperar os dados. Uma busca diária (até 4 min) avisa se já existem no disco.
+- Programa da pasta do Windows, com assinatura digital válida, interpretador (PowerShell, Python, Java...), banco de dados ou navegador. Quando a suspeita recai sobre eles, o processo é fechado ou suspenso e vem o alerta.
+
+**Engano:** uma cópia embaralhada, que não executa, fica em `C:\ProgramData\MaisDetect\quarentena` por 30 dias. O botão **Restaurar** devolve o arquivo, e ele não é removido de novo. Serviço restaurado volta como manual.
+
+Política `Remocao` (em `policy.json`): `Ativo`, `GuardarCopiaDias` (30; 0 = apaga de vez, sem cópia) e `Excecoes` (nome ou caminho que nunca é removido). Quem usa minerador de propósito deve colocar o programa em `Mineracao.ProcessosPermitidos`.
+
+Fontes das listas (22/12/2026): [MISP galaxy](https://github.com/MISP/misp-galaxy), [mthcht/awesome-lists](https://github.com/mthcht/awesome-lists) (licença MIT) e [noransom.net](https://noransom.net/en/ransomware/extensions/); mineradores: [Elastic](https://www.elastic.co/security-labs/fake-installers-to-monero) e [Trellix](https://www.trellix.com/blogs/research/technical-deep-dive-the-monero-mining-campaign/).
+
 ## Mineração de criptomoeda (Detect 0.9 / Protect 0.8)
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
 
-- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso suspende o processo e bloqueia a saída do programa e dos IPs do pool no firewall.
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
 - **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
 
 Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.

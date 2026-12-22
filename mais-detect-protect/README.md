@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.7.1)
+# Mais Detect — Módulo de proteção (v0.9.0)
 
 Uma ferramenta **Mais Dados**.
 
@@ -67,7 +67,7 @@ Substitui as tarefas antigas "Protecao forca bruta (evento)" (um PowerShell por 
 - **Apagar cópias de sombra ou backup** (`vssadmin delete shadows`, `wmic shadowcopy delete`, `wbadmin delete catalog`, `bcdedit recoveryenabled no`), detectado pelo evento 4688 com linha de comando, que a instalação liga.
 - **Cópias de sombra sumindo** (de 2 ou mais para 0).
 - **Renomeação em massa** em C:\Users (padrão: 100 arquivos em 10 s). Por padrão **só alerta**, porque pode ser o próprio usuário.
-- **Resposta**, toda reversível com `Undo-MDAction`: alerta crítico, bloqueio de SMB de saída (445/139, protege as pastas da rede) e **suspensão** (pausa) do processo suspeito. O processo não é encerrado, então dá para retomá-lo se for alarme falso. Processos essenciais do Windows nunca são suspensos.
+- **Resposta**, toda reversível com `Undo-MDAction`: alerta crítico, bloqueio de SMB de saída (445/139, protege as pastas da rede) e **suspensão** (pausa) do processo suspeito. Com sinal confirmado (criptografia em massa ou apagar todas as cópias de sombra), o programa sem assinatura é fechado e excluído; veja "Remoção automática". Processos essenciais do Windows nunca são suspensos.
 - Tudo roda na tarefa `\MaisDetect\Protecao ransomware (vigia)` (SYSTEM, sempre ligada, reinicia sozinha).
 - Atenção: a auditoria de criação de processos gera mais eventos no log Security. Vale aumentar o tamanho do log (ex.: 256 MB) para não perder o histórico de logins.
 
@@ -98,11 +98,32 @@ O painel chama estas funções (todas aceitam `-Confirm:$false` e devolvem objet
 
 **Emergência:** `Desinstalar-Protect-Emergencia.cmd` (dois cliques) remove as tarefas e desbloqueia todos os IPs, mesmo sem o painel. Também desliga "Manter a proteção sempre ativa" no `config.json` do Mais Detect, para ele não reinstalar a proteção sozinho; religue pela aba Bloqueio.
 
+## Remoção automática de ransomware e mineradores (Detect 0.14 / Protect 0.9)
+
+Com a proteção instalada, programa confirmado como minerador ou ransomware é **fechado e excluído na hora, sem perguntar**, junto com o serviço, a tarefa agendada e a entrada de inicialização que o religam. Cada remoção gera um alerta crítico e aparece na aba Proteção, em **Removidos automaticamente**.
+
+**O que conta como confirmado**
+
+- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo com CPU alta (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
+- Ransomware: programa sem assinatura digital que grava no disco durante uma criptografia em massa ou que mandou apagar todas as cópias de sombra, rodando de pasta de usuário/temporária ou recém-chegado à máquina.
+- Criptografia em massa: além do conteúdo cifrado, agora bastam 3 arquivos renomeados para uma das 868 extensões conhecidas (`contrato.docx.akira`, `.lockbit`, `.play`, `.medusa`...) ou com o e-mail do criminoso no nome.
+
+**O que nunca é excluído**
+
+- Os **documentos cifrados**. Sem eles não há como recuperar os dados. Uma busca diária (até 4 min) avisa se já existem no disco.
+- Programa da pasta do Windows, com assinatura digital válida, interpretador (PowerShell, Python, Java...), banco de dados ou navegador. Quando a suspeita recai sobre eles, o processo é fechado ou suspenso e vem o alerta.
+
+**Engano:** uma cópia embaralhada, que não executa, fica em `C:\ProgramData\MaisDetect\quarentena` por 30 dias. O botão **Restaurar** devolve o arquivo, e ele não é removido de novo. Serviço restaurado volta como manual.
+
+Política `Remocao` (em `policy.json`): `Ativo`, `GuardarCopiaDias` (30; 0 = apaga de vez, sem cópia) e `Excecoes` (nome ou caminho que nunca é removido). Quem usa minerador de propósito deve colocar o programa em `Mineracao.ProcessosPermitidos`.
+
+Fontes das listas (22/12/2026): [MISP galaxy](https://github.com/MISP/misp-galaxy), [mthcht/awesome-lists](https://github.com/mthcht/awesome-lists) (licença MIT) e [noransom.net](https://noransom.net/en/ransomware/extensions/); mineradores: [Elastic](https://www.elastic.co/security-labs/fake-installers-to-monero) e [Trellix](https://www.trellix.com/blogs/research/technical-deep-dive-the-monero-mining-campaign/).
+
 ## Mineração de criptomoeda (v0.8)
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
 
-- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso suspende o processo e bloqueia a saída do programa e dos IPs do pool no firewall.
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
 - **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
 
 Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.

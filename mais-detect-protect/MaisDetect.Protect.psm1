@@ -108,6 +108,11 @@ function Get-MDDefaultPolicy {
             CpuMinutos          = 10      # ...por este tempo, rodando de pasta de usuário/temporária = alerta
             ProcessosPermitidos = @()     # programas que podem usar CPU/portas de pool (ex.: 'render.exe')
         }
+        Remocao            = [pscustomobject]@{
+            Ativo            = $true      # ransomware e minerador confirmados: fecha e exclui sem perguntar
+            GuardarCopiaDias = 30         # cópia trancada (não executa) para restaurar alarme falso; 0 = apaga de vez
+            Excecoes         = @()        # programas que nunca são removidos (nome ou caminho completo)
+        }
     }
 }
 
@@ -134,7 +139,7 @@ function Import-MDPolicy {
             $raw | Add-Member -NotePropertyName $prop -NotePropertyValue $default.$prop
         }
     }
-    foreach ($grupo in 'BruteForce', 'ListasAmeacas', 'Ransomware', 'Mineracao') {
+    foreach ($grupo in 'BruteForce', 'ListasAmeacas', 'Ransomware', 'Mineracao', 'Remocao') {
         if (-not ($raw.PSObject.Properties.Name -contains $grupo) -or $null -eq $raw.$grupo) {
             $raw | Add-Member -NotePropertyName $grupo -NotePropertyValue $default.$grupo -Force
             continue
@@ -795,7 +800,7 @@ function Invoke-MDBruteForceProtection {
             $a = Block-MDRemoteIP -Ip $s.Ip -Motivo "[auto] $motivo" -Policy $Policy -Confirm:$false
             if ($a) {
                 $count++
-                Write-MDAlert -Tipo 'ForcaBruta' -Gravidade 'Alerta' -Mensagem "IP $($s.Ip) bloqueado: $motivo" -Referencia $a.Id
+                Write-MDAlert -Tipo 'ForcaBruta' -Gravidade 'Alerta' -Mensagem "IP $($s.Ip) bloqueado: $motivo" -Referencia $a.Id | Out-Null
                 $a
             }
         } else {
@@ -838,7 +843,7 @@ function Install-MDAutoProtection {
         $origem = $ExecutionContext.SessionState.Module.ModuleBase
         Copy-Item -Path (Join-Path $origem 'MaisDetect.Protect.ps?1') -Destination $moduleDir -Force
 
-        $cmd = "Import-Module '$moduleDir\MaisDetect.Protect.psd1'; Invoke-MDBruteForceProtection -Automatico | Out-Null; Remove-MDExpiredBlock -Confirm:`$false; Sync-MDIpBlockRules -Conferir | Out-Null; Invoke-MDPortWatch | Out-Null; Update-MDThreatList -Confirm:`$false | Out-Null; Invoke-MDSentinelWatchdog | Out-Null"
+        $cmd = "Import-Module '$moduleDir\MaisDetect.Protect.psd1'; Invoke-MDBruteForceProtection -Automatico | Out-Null; Remove-MDExpiredBlock -Confirm:`$false; Sync-MDIpBlockRules -Conferir | Out-Null; Invoke-MDPortWatch | Out-Null; Update-MDThreatList -Confirm:`$false | Out-Null; Invoke-MDSentinelWatchdog | Out-Null; Invoke-MDEncryptedFileScan | Out-Null"
         $action    = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `"$cmd`""
         $trigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervaloMinutos)
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
@@ -879,6 +884,7 @@ function Remove-MDExpiredBlock {
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     param()
+    Remove-MDExpiredQuarantine
     $now = Get-Date
     $ids = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'BloqueioIP' -and $_.ExpiraEm -and ([datetime]$_.ExpiraEm) -le $now } | ForEach-Object { [string]$_.Id })
     if ($ids.Count -eq 0) { return }
@@ -1270,6 +1276,7 @@ function Invoke-MDUndoEntry {
             foreach ($f in @($u.Arquivos)) { if ($f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
             Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'canarios.json') -Force -ErrorAction SilentlyContinue
         }
+        'Quarentena' { Restore-MDQuarantine -Dados $u }
         'ProcessoSuspenso' {
             Resume-MDProcessById -ProcessId ([int]$u.Pid) -InicioTicks ([long]$u.InicioTicks)
         }
@@ -1293,7 +1300,7 @@ function Undo-MDAction {
     )
     process {
         $targets = @(if ($PSCmdlet.ParameterSetName -eq 'PorId') { Get-MDAction -Id $Id -Status Ativa }
-                     else { Get-MDAction -ClientId $ClientId -Status Ativa })
+                     else { Get-MDAction -ClientId $ClientId -Status Ativa | Where-Object { $_.Tipo -ne 'Quarentena' } })   # programa malicioso só volta um a um, por -Id
         if (-not $targets) { Write-Warning 'Nenhuma ação ativa encontrada.'; return }
 
         # Desfaz do mais recente para o mais antigo. Regras de IP agrupadas: atualizadas uma vez, no fim.
@@ -1693,7 +1700,12 @@ function Invoke-MDProcessCtl {
 function Test-MDProtectedProcess {
     param([System.Diagnostics.Process]$Processo)
     if ($Processo.Id -eq $PID -or $Processo.Id -le 4) { return $true }
-    return ($script:MDProtectedProcesses -contains $Processo.ProcessName)
+    if ($script:MDProtectedProcesses -notcontains $Processo.ProcessName) { return $false }
+    # Só o nome não basta: programa malicioso costuma se chamar svchost.exe ou explorer.exe fora da pasta do Windows.
+    $c = ''
+    try { $c = [string]$Processo.Path } catch { $c = '' }
+    if (-not $c) { return $true }
+    return (Test-MDSystemPath $c)
 }
 
 function Suspend-MDProcess {
@@ -1731,17 +1743,22 @@ function Resume-MDProcessById {
 
 function Get-MDTopWriterProcess {
     # Processos que mais gravaram em disco nos últimos segundos (ransomware cifrando arquivos grava muito).
+    # Os do Windows, o antivírus e o próprio Mais Detect ficam de fora antes de escolher os maiores.
     param([int]$Segundos = 2, [long]$MinimoBytes = 5MB, [int]$Maximo = 3)
     $antes = @{}
     foreach ($p in @(Get-CimInstance Win32_Process -Property ProcessId, Name, WriteTransferCount -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) { $antes[[int]$p.ProcessId] = [long]$p.WriteTransferCount }
     Start-Sleep -Seconds $Segundos
     $lista = New-Object System.Collections.Generic.List[object]
-    foreach ($p in @(Get-CimInstance Win32_Process -Property ProcessId, Name, WriteTransferCount -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+    foreach ($p in @(Get-CimInstance Win32_Process -Property ProcessId, Name, WriteTransferCount, ExecutablePath, CommandLine, CreationDate -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
         $id = [int]$p.ProcessId
-        if (-not $antes.ContainsKey($id)) { continue }
+        if ($id -le 4 -or $id -eq $PID -or -not $antes.ContainsKey($id)) { continue }
         $delta = [long]$p.WriteTransferCount - $antes[$id]
         if ($delta -lt $MinimoBytes) { continue }
-        $lista.Add([pscustomobject]@{ ProcessId = $id; Nome = $p.Name; BytesGravados = $delta })
+        $base = [IO.Path]::GetFileNameWithoutExtension([string]$p.Name)
+        $exe = [string]$p.ExecutablePath
+        if ($script:MDProtectedProcesses -contains $base -and (-not $exe -or (Test-MDSystemPath $exe))) { continue }
+        if ($base -in 'powershell', 'pwsh' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)') { continue }
+        $lista.Add([pscustomobject]@{ ProcessId = $id; Nome = $p.Name; BytesGravados = $delta; Caminho = $exe; Inicio = $p.CreationDate })
     }
     return @($lista.ToArray() | Sort-Object BytesGravados -Descending | Select-Object -First $Maximo)
 }
@@ -1750,10 +1767,12 @@ function Invoke-MDRansomwareResponse {
     <#
     .SYNOPSIS
         Resposta a suspeita de ransomware: alerta crítico + isolamento de SMB + suspensão do processo.
-        Tudo vai para o diário e pode ser desfeito com Undo-MDAction.
+        Com -Evidencia Cifra (criptografia em massa) ou Sombra (apagou as cópias de sombra), o programa que passar
+        em Get-MDRemovalDecision é fechado e excluído (Remocao na política). Tudo vai para o diário.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
-    param([Parameter(Mandatory)][string]$Motivo, [int[]]$ProcessId = @(), [object]$Policy)
+    param([Parameter(Mandatory)][string]$Motivo, [int[]]$ProcessId = @(), [object]$Policy,
+        [ValidateSet('Fraca', 'Cifra', 'Sombra')][string]$Evidencia = 'Fraca', [string]$CaminhoSuspeito)
     if (-not $Policy) { $Policy = Import-MDPolicy }
     $rw = $Policy.Ransomware
     Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem $Motivo | Out-Null
@@ -1769,15 +1788,55 @@ function Invoke-MDRansomwareResponse {
         }
     }
 
-    if ([bool]$rw.SuspenderProcesso) {
-        $alvos = @($ProcessId | Where-Object { $_ -gt 4 })
-        if ($alvos.Count -eq 0) { $alvos = @(Get-MDTopWriterProcess | ForEach-Object { $_.ProcessId }) }
-        foreach ($id in $alvos) {
-            try {
-                $a = Suspend-MDProcess -ProcessId $id -Motivo $Motivo -Policy $Policy
-                if ($a) { Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Processo suspenso: $($a.Alvo). Para retomar: Undo-MDAction -Id $($a.Id)" -Referencia $a.Id | Out-Null }
-            } catch { Write-MDLog "Falha ao suspender processo ${id}: $($_.Exception.Message)" }
+    $remover = ($Evidencia -ne 'Fraca') -and [bool]$Policy.Remocao.Ativo
+    $alvos = New-Object System.Collections.Generic.List[object]      # suspender (e excluir, se houver prova)
+    $extras = New-Object System.Collections.Generic.List[object]     # só entram se passarem na decisão de exclusão
+    $ids = @($ProcessId | Where-Object { $_ -gt 4 })
+    if ($ids.Count -gt 0) {
+        foreach ($i in $ids) { $alvos.Add([pscustomobject]@{ Pid = $i; Nome = ''; Caminho = ''; Inicio = $null }) }
+        if ($remover) { foreach ($c in @(Get-MDProcessChain -ProcessId $ids)) { $extras.Add($c) } }
+    } else {
+        $minimo = 5MB
+        $maximo = 3
+        if ($remover) { $minimo = 256KB; $maximo = 12 }
+        $k = 0
+        foreach ($w in @(Get-MDTopWriterProcess -MinimoBytes $minimo -Maximo $maximo)) {
+            $x = [pscustomobject]@{ Pid = $w.ProcessId; Nome = $w.Nome; Caminho = $w.Caminho; Inicio = $w.Inicio }
+            if ($w.BytesGravados -ge 5MB -and $k -lt 3) { $alvos.Add($x); $k++ }
+            $extras.Add($x)
         }
+    }
+    $suspensos = @{}
+    if ([bool]$rw.SuspenderProcesso) {
+        foreach ($x in $alvos) {
+            try {
+                $a = Suspend-MDProcess -ProcessId $x.Pid -Motivo $Motivo -Policy $Policy
+                if ($a) { $suspensos[[int]$x.Pid] = $a }
+            } catch { Write-MDLog "Falha ao suspender processo $($x.Pid): $($_.Exception.Message)" }
+        }
+    }
+    if ($remover) {
+        if ($CaminhoSuspeito) { $extras.Add([pscustomobject]@{ Pid = 0; Nome = ''; Caminho = $CaminhoSuspeito; Inicio = $null }) }
+        $feitos = @{}
+        foreach ($x in $extras) {
+            if (-not $x.Caminho -or $feitos.ContainsKey(([string]$x.Caminho).ToLower())) { continue }
+            $feitos[([string]$x.Caminho).ToLower()] = $true
+            try {
+                $dec = Get-MDRemovalDecision -Caminho $x.Caminho -Prova $Evidencia -Policy $Policy -Inicio $x.Inicio
+                if (-not $dec.Remover) { Write-MDLog "Ransomware: $($x.Caminho) não foi excluído ($($dec.Motivo))."; continue }
+                $res = Invoke-MDThreatRemoval -ProcessId $x.Pid -Nome $x.Nome -Caminho $x.Caminho -Tipo 'Ransomware' -Motivo $Motivo -Policy $Policy -Confirm:$false
+                if ($res -and $res.Fez) {
+                    Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Programa suspeito removido automaticamente: $($x.Caminho) - $($res.Texto)." -Referencia $res.Id | Out-Null
+                    # Só dá baixa na suspensão se o processo fechou mesmo.
+                    foreach ($sp in @($suspensos.Keys)) {
+                        if (-not (Get-Process -Id $sp -ErrorAction SilentlyContinue)) { Set-MDActionStatus -Ids @([string]$suspensos[$sp].Id) -Status 'Desfeita'; $suspensos.Remove($sp) }
+                    }
+                }
+            } catch { Write-MDLog "Ransomware: falha ao remover $($x.Caminho): $($_.Exception.Message)" }
+        }
+    }
+    foreach ($a in $suspensos.Values) {
+        Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Processo suspenso: $($a.Alvo). Para retomar: Undo-MDAction -Id $($a.Id)" -Referencia $a.Id | Out-Null
     }
 }
 
@@ -1870,10 +1929,15 @@ function Test-MDShadowDeleteEvent {
     if ($hex2) { try { $novoPid = [Convert]::ToInt32($hex2, 16) } catch { $novoPid = 0 } }
     $usuario = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
     $pai = [string]$d['ParentProcessName']
+    # Backup apaga uma cópia por vez (/oldest, /shadow=); ransomware apaga todas ou desliga a recuperação.
+    $evid = 'Fraca'
+    if ($cmd -match 'delete\s+shadows.*\s/all|shadowcopy\s+delete\s*("|$|/nointeractive)|delete\s+catalog|recoveryenabled\s+(no|false)|win32_shadowcopy.*(delete|remove)') { $evid = 'Sombra' }
     return [pscustomobject]@{
         Motivo     = "Tentativa de apagar cópias de sombra/backup: '$cmd' (usuário $usuario, processo pai $pai)"
         CriadorPid = $criador
         NovoPid    = $novoPid
+        PaiCaminho = $pai
+        Evidencia  = $evid
     }
 }
 
@@ -2592,6 +2656,69 @@ $script:MDTextExt = @('.txt', '.csv', '.xml', '.json', '.html', '.htm', '.sql', 
 # Extensões que um usuário renomeia sem ser ataque (não contam como "extensão nova").
 $script:MDBenignExt = @('.tmp', '.bak', '.old', '.orig', '.backup', '.swp', '.lnk', '.url', '.part', '.crdownload')
 # Nome de bilhete de resgate.
+# Nomes de bilhete de famílias conhecidas (Akira, Qilin, LockBit, Medusa, Gentlemen, SafePay, Djvu, WannaCry...).
+$script:MDRansomNoteKnown = '(?i)^([#!_\-\s]*)(akira_readme\.txt|powerranges\.txt|README-RECOVER-[a-z0-9_-]+\.txt|README-GENTLEMEN\.txt|RECOVER-[a-z0-9_-]+-FILES\.txt|[a-z0-9]{6,12}\.README\.txt|Restore-My-Files\.txt|!*READ_?ME_MEDUSA!*\.txt|CriticalBreachDetected\.(pdf|txt)|readme_safepay\.txt|cactus\.readme\.txt|RyukReadMe\.(txt|html)|(CRAB|KRAB|GDCB)[-_]DECRYPT\.txt|Cl[o0]pReadMe\.txt|DECRYPT[-_]FILES\.(txt|html)|HOW[_ ]TO[_ ](DECRYPT|RECOVER|RESTORE|BACK)[a-z_ ]*\.(txt|html?|hta)|_readme\.txt|@Please_Read_Me@\.txt|!_?WHATS?_HAPPENED_?!?\.txt|FILES?[ _-]?ENCRYPTED\.txt|(YOUR|ALL)[_ -]FILES[_ -]ARE[_ -](ENCRYPTED|LOCKED)[!. ]*\.?(txt|html?|hta)|HELP_(DECRYPT|YOUR_FILES|RESTORE)[a-z_]*\.(txt|html?|hta)|Como descriptografar[a-z ]*\.txt|COMO_(RECUPERAR|DESCRIPTOGRAFAR)[a-z_]*\.(txt|html?)|Recupere seus arquivos[a-z. !-]*\.txt|GetYouFiles\.txt|KARMA-ENCRYPTED\.txt|FILESAREGONE\.TXT|Risen_(Guide|Note)[0-9]?\.(hta|txt))$'
+# Extensões usadas por famílias conhecidas de ransomware. Fontes (22/12/2026): MISP galaxy (ransomware), mthcht/awesome-lists (MIT),
+# noransom.net. Ficaram de fora as que também são de uso normal (.zip, .bin, .code, .java...) e as genéricas de cifragem
+# (lista seguinte): essas dependem da conferência do conteúdo. Só contam junto do tipo original: contrato.docx.akira.
+$script:MDRansomExt = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach ($x in (@'
+    0day 0mega 0x0 1btc 1cbu1 1nt3rlock 1txt 2ed2 564ba1 61gutq 73i87a 7h9r 7zipper 861c7c 8base 8c7f 8hmlsewu 8lock8 9ten0p ___xratteamlucked __airacropencrypted!
+    __nist_k571__ _airacropencrypted _ryp a19 a4wz1b a5zfn a9v9ahu4-000 aaaaaa abcd abyss acrypt adair adam adolfhitler aes_ni aes_ni_0day aes_ni_gov aesir aga aki akira
+    akiranew alcatraz aleta amba amnesia angelamerkel angleware angryduck animus antihacker2017 anubis ap19 aphrodite666 apollon666 aptlock architek arena ares666
+    areyoulovemyrans areyoulovemyransfile asier atomsilo aurora avdn avos avos2 avoslinux b0c b6e1 babuk babuk2 babyk backmydata barracuda barrax barrex bart baseus basta
+    baxia beast beef beer beijing better_call_saul bianlian bip birbb bitcryptor bitenc bitkangoroo bitstak bixi black007 blackblock blackbyte blackbytent blackruby
+    blacksuit bleep bleepyourfiles bloc blocatto bloccato blt bmcrypt bomber bombo boost braincrypt breaking_bad breeding123 brinks_pwned bript brrr brutusptcrypt brz
+    btc-help-you btcbtcbtc btcware buddyransome bugsecccc bully c300 c400 c4h c_i_0p c_l_o_p cactus cancer canihelpyou carone cassetto cazzo cccmn cccrrrppp cephalus
+    cerber cerber2 cerber3 cezar chaos checkdiskenced chifrator@qq_com cicada3301 cifgksaffsfyghd ciip ciop cllp clop clop2 cmb cobain commonransom comrade conficker
+    conti coronalock country82000 coverton cpyt cqscsfy crab crashed creampie crime crinf criptiko criptoko criptokod cripttt crjoker crptrgr crptxxx crrrt cry cry_
+    cryakl crybrazil cryeye cryp1 crypt0l0cker crypt38 crypta crypta2 crypta3 cryptal cryptb cryptb2 cryptc cryptc2 cryptd crypted000007 crypted000078 crypted034 cryptes
+    cryptf crypto24 cryptolocker cryptonar cryptoshiel cryptoshield cryptotorlocker2015! cryptowall cryptowin crypz crysis ctb1 ctb2 ctbl cuba cvenc cyberone cyron czvxce
+    d00med d4nk d7k da_vinci_code dablio daddycrypt darkcry darkness datalock deadfilesgr decrypt2017 decrypt_it dedsec demonslay335_you_cannot_decrypt_me! deria desu
+    devil devman devos dexter df_win dharma diablo6 direwolf disappeared diskdoctor disposed2017 divine djvu dll555 dlock do_not_change_the_filename domino donut doomed
+    dorra doubleoffset doydo dragon4444 dragonforce_encrypted duhust dxxd dyatel@qq_com ecc ecrp edgel eking elbie elpaco-team eman50 emario embargo embrace emilysupp
+    encedrsa encmywork encoderpass encrt encrypted_by_lltp encrypted_by_lltpp encryptedaes encryptedjb encryptedped encryptedrsa encryptedyourfiles encypted enigma everbe
+    everest evillock exotic exploit exx ezz fairytail fantom faratak fargo3 faust fear fenixiloveyou!! file0locked filegofprencrp fileiscryptedhard firecrypt fj7qvar9vumi
+    flamingo flocked flyper fog fonix foxxy frag frozrlock frtrss fs0ciety fuck fuck_you fucked fucku fuckyourdata gamma garrantydecrypt gdcb gefickt gembok genesis
+    gerber5 globe glutton gman gnra god8damn goforhelp goldeneye goodlock gotya grinch gruzin@qq_com gryphon gsupport gunra gws h3ll ha3 hacked hakunamatata halo hannah
+    happenencedfiles happyday happydayzz happydayzzz hardbit hardbit2 harma harmagedon hasp haters havoccrypt hb15 hcked heisenberg held helldown help_restoremydata
+    helpdecrypt@ukr_net helpmeencedfiles hendrix herbst hermes hitler hitobito hive hnumkhotep hnyear hollycrypt homer horas-bah horriblemorning horsuke howcanihelpusir
+    hunters hush hydracrypt iam_watching iaufkakfhsaraf id-_locked id-_locked_by_krec id-_locked_by_perfect id-_r9oj id-_x3m ifuckedyou ihsdj iloveworld impect improved
+    inc infowait interlock invaded invader invoke ipygh iqph ironhead isis israbye iwanthelpuuu iwishiyou jackpot jaff jasmin jcrypt jjnm9j jlquf jnec justbtcwillhelpyou
+    k0stya karma kawa4096 kb15 keepcalm kencf kernel_complete kernel_pid kernel_time keybtc@inbox_com keyh0les keyholes keypass keyz kgpvwnr killedxxx kimcilware kirked
+    kkk knight_l kok kokolocker korrektor kostya kr3 krab kraken kratos kremlin krybit kyra l0ck l0ck3d l0cker l33ch l33taf l6st6r lambda_l0cked lazarus lcked lcryx
+    lechiffre leen legion lesli letmetrydecfiles licked lizard lock93 lockbit lockbit2 lockbit3 lockdata7 locked-by-mafia locked-mafiaware lockfilesus locky lok loli
+    lolita lolsec loprt los_pollos loveransisgood lovewindows lukitus lynx m9srob ma1x0 madebyadam mafiaware666 magaskosh magic_software_syndicate makop maktub malki
+    mallab mallox malloxx malox malwaredeveloper malwarehunterteam mamai10 mammon mariacbc marlock01 marlock02 marlock08 marlock11 marlock13 marlock25 marlock6 matlock20
+    mecpt medusa mention9823 mercury merry miami_california mkp mo0n mole mole66 moloch moments2900 monstro montana monti mrcr1 mtxlock muuq mychemicalromance4ever myjob
+    myransext2017 nalog@qq_com ncovid ndpyhss nemucod nevada nmcrypt no_more_ransom nobad nochance nolvalid noob noproblemwedecfiles notfoundrans notstonks nova novalid
+    nspire nuclear nuclear55 odcodc odin oled omero omerta omg omg! one-we_can-help_you oni onion only-we_can-help_you oops oor oplata@qq_com origami oshit osiris
+    otherinformation ox4444 oxr p5tkjw pablukcrypt padcrypt pay2unlock payb paybtcs payday payload paym payme100usd paymrss payms paymst paymts payransom payrms payrmts
+    paytounlock pedro pegs1 peng perfection petra phobos pizda@qq_com play plboy poar2w poison porno pornoransom potato powerfulldecryp powerfulldecrypt powerrangers
+    powerranges powned pr0tect pre_alpha prosperous666 proton protonis pubg puma purge putin pyas pysa pyza pzdc qilin qinglong qnbqw qweuirtksd r16m r16m01d05 r3store
+    r4a r5a radamant radman ragnarok ragnarok_cry ralord ransomhub rare1 rastakhiz rat4444 razor razy rdmk readinstruction readinstructions rec_rans recry1 redalert
+    redeye rekt relock@qq_com reofgv revenge reyptson rgnr_esxi rhysida rmcm1 rnsmwr rokku rontok rox roxaew royal royal_u rrk rsnslocked rsplited rumba russia rwg ryk
+    ryp ryshida ryuk saeid safepay salsa222 sanction santa sarcoma satan satana sauron scarab scorpio securecrypted seiv seoire serpent sexy shino shinra3 shit sifreli
+    sigrun sinobi skjdthghh smukx snake4444 snatch snowsoul sorry spora starcat stubbin supercrypt supported2017 suppose665 suppose666 surprise t5019 tedcrypt termite
+    tgpo thanatos thda thetrumplockerf thetrumplockerfp theworldisyours threeamtime ths tiger4444 titancrypt tiywepxb tomas toxcrypt trigona trinitylock trmt troll
+    troyancoder@qq_com trumplockerf trun ttt txd0t tyco tyson tzu uiwix umbrecrypt umc16h unavailable underground unlockit uo8bpy usam uslockhh v8dp vanhelsing vape vapor
+    vbransom vekanhelpu velikasrbija venis venusf venusp versiegelt vforvendetta vice_society viki vindows visioncrypt vn_os vo_ vscrypt vvv vxlock waifu wannasmile
+    warlock wax wcry weapologize wearefriends weareyourfriends weax weencedufiles wflx whereisyourfiles whiterose windows10 windows8 wlu wman wncry wncrypt wncryt wnry
+    wnx wowreadfordecryp wowwhereismyfiles write_us_on_email wuciwug wxr wxx x2anylock xcri xdata xiaba xiaoba xiaoba1 xiaoba10 xiaoba11 xiaoba12 xiaoba13 xiaoba14
+    xiaoba15 xiaoba16 xiaoba17 xiaoba18 xiaoba19 xiaoba2 xiaoba20 xiaoba21 xiaoba22 xiaoba23 xiaoba24 xiaoba25 xiaoba26 xiaoba27 xiaoba28 xiaoba29 xiaoba3 xiaoba30
+    xiaoba31 xiaoba32 xiaoba33 xiaoba34 xiaoba4 xiaoba5 xiaoba6 xiaoba7 xiaoba8 xiaoba9 xinof xollam xolzsec xort xrnt xrtn xtbl xy6lr xzzx y9sx7x yourransom ytbl
+    z81928819 zahacked zc3791 zcrypt zendr1 zendr2 zendr3 zendr4 zendr5 zendr6 zendr7 zendr8 zendr9 zendrz zeppelin zepto zerocool zeus666 zino zn2016 zoomzoom zorro zxz
+    zyklon zzzzz
+'@ -split '\s+')) { if ($x) { [void]$script:MDRansomExt.Add('.' + $x) } }
+# Genéricas: ransomware usa, mas AxCrypt, OpenSSL e outros programas de cifragem também. Só contam com conteúdo cifrado.
+$script:MDRansomExtGeneric = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach ($x in (@'
+    _crypt _locked aes aes128ctr aes256 axx crypt crypt1 crypte crypted crypted_file crypter crypto crypton cryptz dcrypt ecrypt enc enciphered encr encrypt encrypted
+    encrypted_ encrypto fileslock fileslocked filock frozen itlock krypted l0cked lock lock3d locked locked1 locker lockfiles locklock mylock ncrypt newlock obleep purged
+    secure vault wallet
+'@ -split '\s+')) { if ($x) { [void]$script:MDRansomExtGeneric.Add('.' + $x) } }
+# Nome com e-mail do criminoso ou identificação da vítima: relatorio.xlsx.id-1A2B3C4D.[fulano@mail.com].xyz
+$script:MDRansomNamePattern = '(?i)\.(id[-_]?\[?[0-9a-f]{8}\b|\[[^\]\s\\]+@[^\]\s\\]+\])'
 $script:MDRansomNotePattern = '(?i)(decrypt|descriptograf|recover|recuperar|restore|restaurar|ransom|resgate|unlock|instruc|how[_ -]?to|read[_ -]?me|leia[_ -]?me|readme|your[_ -]?files|files[_ -]?encrypted|!!!).*\.(txt|html?|hta|rtf|url)$'
 
 function ConvertTo-MDCleanIp {
@@ -2839,6 +2966,23 @@ function Test-MDKnownDataExtension {
     return ($script:MDFileMagic.ContainsKey($e) -or $e -eq '.pdf' -or $script:MDTextExt -contains $e)
 }
 
+function Test-MDRansomFileName {
+    <#
+        Nome de arquivo cifrado por ransomware conhecido: o tipo original continua no nome e depois vem a extensão da
+        família (contrato.docx.akira) ou o e-mail/identificação do criminoso. -Generica inclui .locked, .enc, .crypt...
+    #>
+    param([string]$Nome, [switch]$Generica)
+    if (-not $Nome) { return $false }
+    $partes = $Nome.Split('.')
+    if ($partes.Length -lt 3) { return $false }
+    $ext = '.' + $partes[$partes.Length - 1]
+    $porExt = $script:MDRansomExt.Contains($ext) -or ($Generica -and $script:MDRansomExtGeneric.Contains($ext))
+    if (-not $porExt -and -not ($Nome.Contains('@') -or $Nome -like '*.id*')) { return $false }
+    if (-not $porExt -and $Nome -notmatch $script:MDRansomNamePattern) { return $false }
+    for ($k = 1; $k -lt $partes.Length - 1; $k++) { if (Test-MDKnownDataExtension ('.' + $partes[$k])) { return $true } }
+    return $false
+}
+
 function Get-MDSentinelFolder {
     # Pastas de dados vigiadas: C:\Users, outros discos fixos, pastas compartilhadas e as extras da política.
     param([object]$Policy)
@@ -2873,13 +3017,14 @@ function New-MDRansomwareState {
     $cifrados = New-Object System.Collections.Generic.List[object]
     $extNovas = New-Object System.Collections.Generic.List[object]
     $notas = New-Object System.Collections.Generic.List[object]
+    $conhecidas = New-Object System.Collections.Generic.List[object]
     $renomes = New-Object System.Collections.Generic.Queue[datetime]
     $pendentes = New-Object System.Collections.Generic.List[object]
     $caminhos = New-Object System.Collections.Generic.List[string]
     $vistos = @{}
     $min = [datetime]::MinValue
-    return @{ Cifrados = $cifrados; ExtNovas = $extNovas; Notas = $notas; Renomes = $renomes; Pendentes = $pendentes; Vistos = $vistos
-        SilencioAte = $min; AlertaAte = $min; AlertaRenomeAte = $min; Caminhos = $caminhos }
+    return @{ Cifrados = $cifrados; ExtNovas = $extNovas; Conhecidas = $conhecidas; Notas = $notas; Renomes = $renomes; Pendentes = $pendentes; Vistos = $vistos
+        SilencioAte = $min; SilencioForteAte = $min; AlertaAte = $min; AlertaRenomeAte = $min; Caminhos = $caminhos }
 }
 
 function Add-MDRansomwareIndicator {
@@ -2932,6 +3077,7 @@ function Read-MDFileEvent {
         $nomeNovo = [IO.Path]::GetFileName($caminho)
         if ((Test-MDKnownDataExtension $extAntiga) -and $ext -ne $extAntiga -and -not (Test-MDKnownDataExtension $ext) -and $script:MDBenignExt -notcontains $ext -and -not $nomeNovo.StartsWith('~')) {
             Add-MDRansomwareIndicator -Lista $Estado.ExtNovas -Chave $cl -Quando $quando
+            if (Test-MDRansomFileName -Nome $nomeNovo) { Add-MDRansomwareIndicator -Lista $Estado.Conhecidas -Chave $cl -Quando $quando }
             $Estado.Caminhos.Add($caminho)
             # Confere o conteúdo pelo tipo original (ex.: relatorio.docx.lockbit deveria começar com PK).
             $Estado.Pendentes.Add((New-MDPendingCheck -Caminho $caminho -Extensao $extAntiga -Quando $quando))
@@ -2940,7 +3086,15 @@ function Read-MDFileEvent {
         }
         return $null
     }
-    if ($tipo -eq 'Created' -and ([IO.Path]::GetFileName($caminho)) -match $script:MDRansomNotePattern) {
+    # Alguns criam o arquivo cifrado ao lado e apagam o original (sem renomear): confere o conteúdo pelo tipo original.
+    if ($tipo -eq 'Created' -and (Test-MDRansomFileName -Nome ([IO.Path]::GetFileName($caminho)) -Generica)) {
+        $extDentro = Get-MDFileExtension ([IO.Path]::GetFileNameWithoutExtension($caminho))
+        if (Test-MDKnownDataExtension $extDentro) {
+            $Estado.Pendentes.Add((New-MDPendingCheck -Caminho $caminho -Extensao $extDentro -Quando $quando))
+            return $null
+        }
+    }
+    if ($tipo -eq 'Created' -and (([IO.Path]::GetFileName($caminho)) -match $script:MDRansomNotePattern -or ([IO.Path]::GetFileName($caminho)) -match $script:MDRansomNoteKnown)) {
         $pasta = ''
         try { $pasta = ([IO.Path]::GetDirectoryName($caminho)).ToLower() } catch { $pasta = $cl }
         Add-MDRansomwareIndicator -Lista $Estado.Notas -Chave $pasta -Quando $quando
@@ -2996,12 +3150,14 @@ function Get-MDRansomwareDecision {
     $cif = Get-MDIndicatorCount -Lista $Estado.Cifrados -Segundos $seg -Agora $agora
     $cifLongo = Get-MDIndicatorCount -Lista $Estado.Cifrados -Segundos 600 -Agora $agora
     $ext = Get-MDIndicatorCount -Lista $Estado.ExtNovas -Segundos $seg -Agora $agora
+    $conh = Get-MDIndicatorCount -Lista $Estado.Conhecidas -Segundos $seg -Agora $agora
     $notas = Get-MDIndicatorCount -Lista $Estado.Notas -Segundos $seg -Agora $agora
     $ultimos = @($Estado.Caminhos | Select-Object -Last 3)
     $ex = $ultimos -join '; '
     $resumo = "$cif arquivo(s) com conteúdo cifrado, $ext renomeado(s) para extensão nova e bilhete de resgate em $notas pasta(s) nos últimos $seg s"
     if ($ex) { $resumo += " (ex.: $ex)" }
     if ($cif -ge $lim) { return [pscustomobject]@{ Responder = $true; Motivo = "Criptografia em massa: $resumo" } }
+    if ($conh -ge 3 -or ($conh -ge 1 -and ($notas -ge 2 -or $cif -ge 3))) { return [pscustomobject]@{ Responder = $true; Motivo = "Extensão de ransomware conhecido em $conh arquivo(s): $resumo" } }
     if ($cifLongo -ge ($lim * 4)) { return [pscustomobject]@{ Responder = $true; Motivo = "Criptografia lenta: $cifLongo arquivos cifrados em 10 min (ex.: $ex)" } }
     if ($ext -ge 10 -and $cif -ge 2) { return [pscustomobject]@{ Responder = $true; Motivo = "Criptografia em massa: $resumo" } }
     if ($notas -ge 3 -and ($cif -ge 1 -or $ext -ge 3)) { return [pscustomobject]@{ Responder = $true; Motivo = "Ransomware: $resumo" } }
@@ -3012,7 +3168,7 @@ function Get-MDRansomwareDecision {
 function Clear-MDRansomwareState {
     param([hashtable]$Estado)
     $agora = Get-Date
-    foreach ($nome in 'Cifrados', 'ExtNovas', 'Notas') {
+    foreach ($nome in 'Cifrados', 'ExtNovas', 'Conhecidas', 'Notas') {
         $l = $Estado[$nome]
         $novo = New-Object System.Collections.Generic.List[object]
         foreach ($i in $l) { if (($agora - $i.Quando).TotalSeconds -le 600) { $novo.Add($i) } }
@@ -3219,7 +3375,7 @@ function Start-MDSentinel {
                                 $pids = @(@($achado.CriadorPid, $achado.NovoPid) | Where-Object { $_ -gt 4 })
                                 $ultimaDeteccao = $achado.Motivo; $ultimaDeteccaoEm = (Get-Date).ToString('o')
                                 $cont.RespostasRansomware++
-                                Invoke-MDRansomwareResponse -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Evidencia $achado.Evidencia -CaminhoSuspeito $achado.PaiCaminho -Confirm:$false
                             }
                             continue
                         }
@@ -3257,13 +3413,18 @@ function Start-MDSentinel {
                         $dec = Get-MDRansomwareDecision -Estado $rwEstado -Policy $Policy
                         if ($dec) {
                             $agora = Get-Date
-                            if ($dec.Responder -and [bool]$Policy.Ransomware.RespostaEmCifragem -and $agora -gt $rwEstado.SilencioAte) {
+                            if ($dec.Responder -and [bool]$Policy.Ransomware.RespostaEmCifragem -and $agora -gt $rwEstado.SilencioForteAte) {
+                                # Silêncio próprio e curto: uma isca mexida antes não pode calar a criptografia confirmada,
+                                # e se ela continua é porque o programa certo ainda não foi pego.
+                                $rwEstado.SilencioForteAte = $agora.AddSeconds(30)
                                 $rwEstado.SilencioAte = $agora.AddMinutes(2)
                                 $rwEstado.AlertaAte = $agora.AddMinutes(5)
                                 $ultimaDeteccao = $dec.Motivo; $ultimaDeteccaoEm = $agora.ToString('o')
                                 $cont.RespostasRansomware++
                                 $caminhos = $rwEstado.Caminhos.ToArray()
-                                Invoke-MDRansomwareResponse -Motivo $dec.Motivo -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Motivo $dec.Motivo -Policy $Policy -Evidencia Cifra -Confirm:$false
+                                # Os mesmos arquivos não disparam de novo; só os que forem cifrados daqui para a frente.
+                                foreach ($l in 'Cifrados', 'ExtNovas', 'Conhecidas', 'Notas') { $rwEstado[$l].Clear() }
                                 Invoke-MDRansomwareNetworkResponse -Caminhos $caminhos -Motivo $dec.Motivo -Policy $Policy
                             } elseif ($agora -gt $rwEstado.AlertaAte -and $agora -gt $rwEstado.SilencioAte) {
                                 $rwEstado.AlertaAte = $agora.AddMinutes(5)
@@ -3725,12 +3886,17 @@ function Get-MDConnectedIp {
 # saída dele e do pool no firewall (tudo reversível). Sinal fraco (só CPU alta, ou só porta de pool): só alerta.
 # ---------------------------------------------------------------------------
 
-$script:MDMinerNames = @('xmrig', 'xmrig-cuda', 'xmr-stak', 'xmr-stak-cpu', 'xmr-stak-rx', 'nbminer', 't-rex', 'phoenixminer',
-    'lolminer', 'gminer', 'nanominer', 'teamredminer', 'cpuminer', 'cpuminer-opt', 'cpuminer-multi', 'minerd', 'ccminer', 'ethminer',
-    'srbminer', 'srbminer-multi', 'cgminer', 'bfgminer', 'nheqminer', 'ethdcrminer64', 'excavator', 'bminer', 'wildrig', 'xmrminer',
-    'nicehashminer', 'nicehashquickminer', 'kryptex', 'cudominer', 'minergate', 'claymore', 'rigel', 'onezerominer', 'bzminer')
-$script:MDMinerCmdPattern = '(?i)(stratum\d?\+(tcp|ssl|tls)://|--donate-level|--randomx|\bcryptonight\b|--algo[ =](rx/|cn/|randomx|kawpow|ethash|etchash|autolykos|cuckoo)|\s-a\s+(rx/|cn/|kawpow|ethash|etchash|autolykos)|--coin[ =](xmr|monero|rvn|etc|erg)|\b(nicehash|minexmr|supportxmr|nanopool|moneroocean|2miners|f2pool|ethermine|unmineable|c3pool|hashvault|minergate|herominers|hashcity|xmrpool|zpool|prohashing)\.(com|net|org|io|pro|me|stream):\d{2,5})'
-$script:MDPoolPorts = @(3333, 3334, 3335, 3336, 4444, 5555, 7777, 14433, 14444, 45560, 45700)
+$script:MDMinerNames = @(
+    'xmrig', 'xmrig-cuda', 'xmrig-amd', 'xmrig-nvidia', 'xmrig-notls', 'xmrig-mo', 'xmrig-proxy', 'xmr-stak', 'xmr-stak-cpu', 'xmr-stak-rx', 'xmr-stak-amd',
+    'xmr-stak-nvidia', 'nbminer', 't-rex', 'phoenixminer', 'lolminer', 'gminer', 'nanominer', 'teamredminer', 'cpuminer', 'cpuminer-opt', 'cpuminer-multi',
+    'cpuminer-avx2', 'cpuminer-sse2', 'cpuminer-gw64', 'cpuminer-gw64-avx2', 'minerd', 'ccminer', 'ccminer-x64', 'ethminer', 'srbminer', 'srbminer-multi',
+    'cgminer', 'bfgminer', 'sgminer', 'nheqminer', 'ethdcrminer64', 'zecminer64', 'nsgpucnminer', 'excavator', 'bminer', 'wildrig', 'wildrig-multi', 'xmrminer',
+    'nicehashminer', 'nicehashquickminer', 'nicehashminerlegacy', 'kryptex', 'cudominer', 'minergate', 'minergate-cli', 'claymore', 'rigel', 'onezerominer',
+    'bzminer', 'miniz', 'ewbf', 't-rex-miner', 'kawpowminer', 'progpowminer', 'ttminer', 'tt-miner', 'cryptodredge', 'z-enemy', 'dualminer', 'verthashminer',
+    'xmrigcc', 'xmrigdaemon', 'xmrigminer', 'xmr-node-proxy', 'moneroocean', 'winxmr', 'monerominer', 'gpuminer', 'cpuminer-ryzen', 'cpuminer-zen', 'hellminer',
+    'spmodminer', 'peakminer')
+$script:MDMinerCmdPattern = '(?i)(stratum\d?\+(tcp|ssl|tls)://|--donate-level|--randomx|\bcryptonight\b|--algo[ =](rx/|cn/|randomx|kawpow|ethash|etchash|autolykos|cuckoo)|\s-a\s+(rx/|cn/|kawpow|ethash|etchash|autolykos)|--coin[ =](xmr|monero|rvn|etc|erg)|\b(nicehash|minexmr|supportxmr|nanopool|moneroocean|2miners|f2pool|ethermine|unmineable|c3pool|hashvault|minergate|herominers|hashcity|xmrpool|zpool|prohashing|kryptex|woolypooly|flexpool|hiveon|miningpoolhub|rplant|zergpool|monerohash|gntl|p2pool|skypool|dwarfpool|crypto-pool|poolin|viabtc|antpool|ravenminer|k1pool|cedriccrispin|ekapool)\.(com|net|org|io|pro|me|stream|network|eu|xyz|fr|uk|to|co|cz|online):\d{2,5})'
+$script:MDPoolPorts = @(3333, 3334, 3335, 3336, 3357, 4444, 5555, 7777, 8029, 10128, 10343, 12222, 13333, 14433, 14444, 20128, 20580, 45560, 45700)
 
 function Test-MDMinerCommand {
     # '' = nada; senão o motivo (sinal forte).
@@ -3775,7 +3941,7 @@ function Test-MDUserWritablePath {
 }
 
 function New-MDMiningState {
-    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Ultima = $null }
+    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Conteudo = @{}; ProxPersistencia = [datetime]::MinValue; Ultima = $null }
 }
 
 function Get-MDMiningScan {
@@ -3813,8 +3979,13 @@ function Get-MDMiningScan {
         $nome = [string]$p.Name
         $base = [IO.Path]::GetFileNameWithoutExtension($nome).ToLower()
         if ($permitidos -contains $base) { continue }
-        if ($script:MDProtectedProcesses -contains $base) { continue }
         $caminho = [string]$p.ExecutablePath
+        # Processo do Windows de verdade sai aqui; svchost.exe ou explorer.exe rodando de outra pasta é disfarce.
+        $disfarce = $false
+        if ($script:MDProtectedProcesses -contains $base) {
+            if (-not $caminho -or (Test-MDSystemPath $caminho)) { continue }
+            $disfarce = $true
+        }
 
         # CPU desde a última varredura (KernelModeTime/UserModeTime em unidades de 100 ns)
         $tempo = [long]$p.KernelModeTime + [long]$p.UserModeTime
@@ -3835,8 +4006,34 @@ function Get-MDMiningScan {
 
         $motivo = Test-MDMinerCommand -Nome $nome -Linha ([string]$p.CommandLine)
         $forte = [bool]$motivo
+        $prova = ''
+        if ($forte) {
+            $prova = 'Linha'
+            if ($script:MDMinerNames -contains $base) { $prova = 'Nome' }
+        }
+        # CPU alta em pasta onde qualquer um grava: olha dentro do arquivo (minerador com nome trocado). Uma vez por arquivo.
+        if (-not $forte -and $altosAgora -ge 2 -and $caminho -and ($disfarce -or $ips.Count -gt 0 -or (Test-MDUserWritablePath $caminho) -or -not (Test-MDSystemPath $caminho)) -and ($script:MDHostPrograms -notcontains $base)) {
+            if (-not $Estado.Conteudo.ContainsKey($caminho)) {
+                $marcas = Test-MDMinerFile $caminho
+                # Programa assinado pode citar mineração (antivírus, por exemplo): não conta.
+                if ($marcas -and (Get-MDFileSignature $caminho) -eq 'Valida') { $marcas = '' }
+                $Estado.Conteudo[$caminho] = $marcas
+            }
+            if ($Estado.Conteudo[$caminho]) {
+                $forte = $true
+                $prova = 'Conteudo'
+                $motivo = "minerador com nome trocado (o arquivo contém: $($Estado.Conteudo[$caminho])), CPU em $([int]$pct)%"
+            }
+        }
+        if (-not $forte -and $disfarce -and $altosAgora -ge 2) {
+            $forte = $true
+            $prova = 'Disfarce'
+            $motivo = "programa com nome do Windows rodando fora da pasta do Windows, CPU em $([int]$pct)%"
+        }
+        if (-not $motivo -and $disfarce) { $motivo = 'programa com nome do Windows rodando fora da pasta do Windows; confira' }
         if (-not $forte -and $ips.Count -gt 0 -and $altosAgora -ge 2) {
             $forte = $true
+            $prova = 'Rede'
             $motivo = "conexão a porta de pool de mineração ($($ips -join ', ')) com CPU em $([int]$pct)%"
         }
         if (-not $motivo -and $ips.Count -gt 0) { $motivo = "conexão a porta usada por pools de mineração ($($ips -join ', ')); confira o programa" }
@@ -3844,7 +4041,13 @@ function Get-MDMiningScan {
             $motivo = "CPU acima de $([int]$limite)% há $altosAgora min, rodando de pasta de usuário/temporária; pode ser mineração escondida"
         }
         if (-not $motivo) { continue }
-        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = $ips; Cpu = [int]$pct })
+        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = $ips; Cpu = [int]$pct; Prova = $prova })
+    }
+    # Serviço, tarefa ou inicialização de mineração (mesmo parado): na partida e a cada 30 min.
+    if ($agora -ge $Estado.ProxPersistencia) {
+        $Estado.ProxPersistencia = $agora.AddMinutes(30)
+        try { foreach ($i in @(Get-MDMinerPersistence -Policy $Policy)) { $saida.Add($i) } }
+        catch { Write-MDLog "Mineração: falha ao conferir serviços e tarefas: $($_.Exception.Message)" }
     }
     foreach ($k in @($Estado.Cpu.Keys)) { if (-not $vistos.ContainsKey($k)) { $Estado.Cpu.Remove($k) } }
     foreach ($k in @($Estado.Silencio.Keys)) { if ($Estado.Silencio[$k] -lt $agora) { $Estado.Silencio.Remove($k) } }
@@ -3855,7 +4058,8 @@ function Get-MDMiningScan {
 
 function Invoke-MDMiningResponse {
     <#
-        Reage a uma detecção de mineração. Sinal forte: alerta crítico, suspende o processo (SuspenderProcesso)
+        Reage a uma detecção de mineração. Sinal forte: alerta crítico e, com Remocao ligada, fecha e exclui o programa,
+        o serviço e a tarefa. Sem prova para excluir o arquivo, suspende o processo (SuspenderProcesso)
         e bloqueia a saída do programa e dos IPs do pool (BloquearPool). Sinal fraco: só alerta (1 vez a cada 6 h).
         Devolve $true se fez algo.
     #>
@@ -3868,9 +4072,23 @@ function Invoke-MDMiningResponse {
     $quem = "$($d.Nome) (PID $($d.Pid))"
     if ($d.Caminho) { $quem += " em $($d.Caminho)" }
     $agora = Get-Date
-    # Programa da pasta do Windows nunca é suspenso nem bloqueado: só alerta.
-    if ($d.Forte -and $d.Caminho -and ([string]$d.Caminho).StartsWith($env:windir, [StringComparison]::OrdinalIgnoreCase)) {
-        $motivoWin = [string]$d.Motivo + ' (programa da pasta do Windows: só alerta)'
+    $base = ''
+    if ($d.Nome) { $base = [IO.Path]::GetFileNameWithoutExtension([string]$d.Nome).ToLower() }
+    if ($d.Forte -and (Test-MDMinerAllowed -Nome $d.Nome -Policy $Policy)) { return $false }
+    $prova = ''
+    if ($d.PSObject.Properties.Name -contains 'Prova') { $prova = [string]$d.Prova }
+    if (-not $prova -and $d.Forte) {
+        if ($script:MDMinerNames -contains $base) { $prova = 'Nome' } else { $prova = 'Linha' }
+    }
+    $item = ''
+    if ($d.PSObject.Properties.Name -contains 'Item') { $item = [string]$d.Item }
+    # Navegador só tem o endereço do pool na linha de comando quando alguém abriu uma página sobre isso.
+    $soAlerta = ($prova -eq 'Linha' -and -not $item -and $script:MDBrowsers -contains $base)
+    # Programa da pasta do Windows nunca é suspenso nem bloqueado: só alerta. Exceção: interpretador (powershell, cmd...)
+    # com linha de comando de mineração é fechado, sem mexer no arquivo dele.
+    if ($d.Forte -and $d.Caminho -and (Test-MDSystemPath $d.Caminho) -and -not ($prova -eq 'Linha' -and ($item -or $script:MDShellHosts -contains $base))) { $soAlerta = $true }
+    if ($soAlerta) {
+        $motivoWin = [string]$d.Motivo + ' (programa do Windows ou navegador: só alerta)'
         $d = [pscustomobject]@{ Pid = $d.Pid; Nome = $d.Nome; Caminho = $d.Caminho; Motivo = $motivoWin; Forte = $false; Ips = $d.Ips; Cpu = $d.Cpu }
     }
 
@@ -3882,13 +4100,37 @@ function Invoke-MDMiningResponse {
         return $true
     }
 
-    $chave = "forte|$($d.Pid)|$($d.Nome)"
+    $chave = "forte|$($d.Pid)|$($d.Nome)|$item"
     if ($Estado.Tratados.ContainsKey($chave)) { return $false }
     $Estado.Tratados[$chave] = $agora
     $acoes = New-Object System.Collections.Generic.List[string]
     $refs = New-Object System.Collections.Generic.List[string]
 
-    if ([bool]$cfg.SuspenderProcesso -and $d.Pid -gt 4) {
+    # Fecha e exclui. Arquivo sem prova suficiente (assinado, interpretador) não é apagado; o processo é fechado
+    # quando a mineração está na linha de comando e só suspenso quando a suspeita é pela porta.
+    $resolvido = $false
+    $arquivoFora = $false
+    if ([bool]$Policy.Remocao.Ativo) {
+        try {
+            $dec = Get-MDRemovalDecision -Caminho $d.Caminho -Prova $prova -Policy $Policy
+            if ($dec.Remover -or $prova -eq 'Linha' -or $prova -eq 'Nome') {
+                $par = @{ ProcessId = [int]$d.Pid; Nome = [string]$d.Nome; Caminho = [string]$d.Caminho; Tipo = 'Mineracao'; Motivo = [string]$d.Motivo; Policy = $Policy; Confirm = $false }
+                if (-not $dec.Remover) { $par['SoFechar'] = $true }
+                $res = Invoke-MDThreatRemoval @par
+                if ($res -and $res.Fez) {
+                    $acoes.Add($res.Texto)
+                    if ($res.Id) { $refs.Add($res.Id) }
+                    if (-not $dec.Remover) { $acoes.Add("arquivo mantido ($($dec.Motivo))") }
+                }
+                $resolvido = -not ($d.Pid -gt 4 -and (Get-Process -Id $d.Pid -ErrorAction SilentlyContinue))
+                $arquivoFora = -not ($d.Caminho -and (Test-Path -LiteralPath $d.Caminho))
+            } else { Write-MDLog "Mineração: ${quem} não foi excluído ($($dec.Motivo))." }
+        } catch { Write-MDLog "Mineração: falha ao remover ${quem}: $($_.Exception.Message)" }
+    }
+    # Item de inicialização de programa que já não existe: nada mais a fazer.
+    if ($item -and $acoes.Count -eq 0 -and $d.Pid -le 4) { return $false }
+
+    if (-not $resolvido -and [bool]$cfg.SuspenderProcesso -and $d.Pid -gt 4) {
         try {
             $a = Suspend-MDProcess -ProcessId $d.Pid -Motivo "Mineração de criptomoeda: $($d.Motivo)" -Policy $Policy -Confirm:$false
             if ($a) { $acoes.Add('processo suspenso'); $refs.Add($a.Id) }
@@ -3898,7 +4140,8 @@ function Invoke-MDMiningResponse {
         $regras = New-Object System.Collections.Generic.List[string]
         $ipsPool = @()
         try {
-            if ($d.Caminho -and (Test-Path -LiteralPath $d.Caminho)) {
+            # Interpretador não leva regra de firewall: cortaria a internet de tudo que usa ele.
+            if (-not $arquivoFora -and $d.Caminho -and (Test-Path -LiteralPath $d.Caminho) -and ($script:MDHostPrograms -notcontains $base) -and -not (Test-MDSystemPath $d.Caminho)) {
                 $n1 = New-MDRuleName -ClientId $Policy.ClientId -Kind 'MineracaoPrograma'
                 New-NetFirewallRule -Name $n1 -DisplayName "Mais Detect: mineração - programa $($d.Nome)" -Group $script:MDRuleGroup `
                     -Description "Cliente=$($Policy.ClientId); Motivo=$($d.Motivo)" -Direction Outbound -Action Block -Program $d.Caminho -Profile Any -ErrorAction Stop | Out-Null
@@ -3921,7 +4164,11 @@ function Invoke-MDMiningResponse {
         }
     }
     $feito = 'só alerta (resposta automática desligada)'
-    if ($acoes.Count -gt 0) { $feito = ($acoes -join ' e ') + '. Para desfazer: aba Proteção > Mineração' }
+    if ($acoes.Count -gt 0) { $feito = ($acoes -join ', ') + '. Para desfazer: aba Proteção' }
+    # Minerador que fica voltando: age sempre, mas avisa 1 vez a cada 10 min.
+    $chaveAviso = "aviso|$($d.Nome)|$($d.Caminho)|$item"
+    if ($Estado.Silencio.ContainsKey($chaveAviso) -and $Estado.Silencio[$chaveAviso] -gt $agora) { return $true }
+    $Estado.Silencio[$chaveAviso] = $agora.AddMinutes(10)
     Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Critico' -Mensagem "Mineração de criptomoeda: $quem - $($d.Motivo). $feito." -Referencia ($refs -join ',') | Out-Null
     Write-MDLog "Mineração detectada: $quem - $($d.Motivo) ($feito)."
     return $true
@@ -3948,6 +4195,614 @@ function Get-MDMiningStatus {
         CpuLimite = $cfg.CpuLimite; CpuMinutos = $cfg.CpuMinutos; ProcessosPermitidos = $permitidos
         RespostasAtivas = $arr; UltimoAlerta = $ultimoAlerta
     }
+}
+
+# ---------------------------------------------------------------------------
+# 10) Remoção automática de ransomware e mineradores (v0.9)
+# Com a proteção instalada, a Sentinela fecha o programa, desliga e apaga o serviço, a tarefa agendada e a
+# entrada de inicialização que o religam, e tira o arquivo do lugar, sem perguntar.
+# Uma cópia embaralhada (não executa) fica trancada em ProgramData\MaisDetect\quarentena pelo prazo da política
+# (Remocao.GuardarCopiaDias; 0 = apaga de vez) para o caso de alarme falso: Undo-MDAction restaura.
+# Documentos cifrados NUNCA são apagados: sem eles não há como recuperar os dados.
+# O arquivo só é removido com prova suficiente (Get-MDRemovalDecision). Sem ela, o processo é só suspenso.
+# ---------------------------------------------------------------------------
+
+# Programas usados por outros programas (interpretadores, servidores, navegadores): o processo pode ser fechado,
+# mas o arquivo do programa nunca é apagado.
+$script:MDHostPrograms = @('powershell', 'powershell_ise', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'msbuild', 'msiexec',
+    'python', 'pythonw', 'py', 'java', 'javaw', 'node', 'php', 'php-cgi', 'perl', 'ruby', 'dotnet', 'docker', 'dockerd', 'bash', 'sh', 'wsl', 'curl', 'nssm',
+    'chrome', 'msedge', 'msedgewebview2', 'firefox', 'opera', 'brave', 'iexplore', 'w3wp', 'httpd', 'nginx', 'tomcat',
+    'sqlservr', 'mysqld', 'mariadbd', 'postgres', 'oracle', 'fbserver', 'firebird', 'fb_inet_server', 'ibserver', 'mongod', 'redis-server')
+# Interpretadores: com linha de comando de mineração são fechados mesmo estando na pasta do Windows.
+$script:MDShellHosts = @('powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'python', 'pythonw', 'py', 'java', 'javaw', 'node')
+$script:MDBrowsers = @('chrome', 'msedge', 'msedgewebview2', 'firefox', 'opera', 'brave', 'iexplore')
+
+function Test-MDSystemPath {
+    # Pasta do Windows (ou do Defender), onde nada é apagado. Subpastas usadas para esconder programa não contam.
+    param([string]$Caminho)
+    if (-not $Caminho) { return $false }
+    $c = ([string]$Caminho).ToLower()
+    $win = 'c:\windows'
+    if ($env:windir) { $win = ([string]$env:windir).TrimEnd('\').ToLower() }
+    if ($c.StartsWith($win + '\')) {
+        foreach ($s in @('fonts', 'temp', 'tasks', 'debug', 'help', 'media', 'web', 'cursors', 'tracing', 'registration\crmlog', 'system32\tasks')) {
+            if ($c.StartsWith("$win\$s\")) { return $false }
+        }
+        return $true
+    }
+    foreach ($d in @('\program files\windows defender\', '\program files\windows defender advanced threat protection\', '\programdata\microsoft\windows defender\')) {
+        if ($c.Length -gt 2 -and $c.Substring(2).StartsWith($d)) { return $true }
+    }
+    return $false
+}
+
+function Get-MDFileSignature {
+    # 'Valida' | 'Invalida' (sem assinatura ou arquivo alterado) | 'Duvidosa' (assinado, mas a cadeia não confere nesta máquina)
+    param([string]$Caminho)
+    try {
+        $s = Get-AuthenticodeSignature -LiteralPath $Caminho -ErrorAction Stop
+        if ([string]$s.Status -eq 'Valid') { return 'Valida' }
+        if ([string]$s.Status -eq 'HashMismatch') { return 'Invalida' }
+        if ($s.SignerCertificate) { return 'Duvidosa' }
+        return 'Invalida'
+    } catch { return 'Duvidosa' }
+}
+
+function Get-MDReleasedHash {
+    # Arquivos que o administrador restaurou da quarentena: não são removidos de novo.
+    $arq = Join-Path (Get-MDDataPath) 'liberados.json'
+    if (-not (Test-Path -LiteralPath $arq)) { return @() }
+    try { return @(Get-Content -LiteralPath $arq -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { [string]$_ }) } catch { return @() }
+}
+
+function Get-MDSha256 {
+    param([string]$Caminho)
+    $fs = New-Object IO.FileStream($Caminho, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '') } finally { $sha.Dispose(); $fs.Dispose() }
+}
+
+function Get-MDRemovalDecision {
+    <#
+        Diz se o ARQUIVO do programa pode ser removido sozinho. Devolve Remover ($true/$false) e Motivo.
+        Prova: 'Nome' (minerador conhecido), 'Conteudo' (texto de minerador dentro do arquivo), 'Linha' (linha de comando
+        de mineração), 'Disfarce' (nome do Windows fora do Windows e CPU alta), 'Rede' (porta de pool e CPU alta),
+        'Cifra' (gravando durante criptografia em massa), 'Sombra' (apagou as cópias de sombra).
+    #>
+    param([string]$Caminho, [string]$Prova, [object]$Policy, [Nullable[datetime]]$Inicio)
+    $nao = { param($m) [pscustomobject]@{ Remover = $false; Motivo = $m } }
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    if (-not [bool]$Policy.Remocao.Ativo) { return (& $nao 'remoção automática desligada na política') }
+    if (-not $Caminho) { return (& $nao 'caminho do programa desconhecido') }
+    if ($Caminho.StartsWith('\\')) { return (& $nao 'programa está em outra máquina (pasta de rede)') }
+    if (-not (Test-Path -LiteralPath $Caminho -PathType Leaf)) { return (& $nao 'arquivo não existe mais') }
+    if (Test-MDSystemPath $Caminho) { return (& $nao 'programa da pasta do Windows') }
+    $base = ([IO.Path]::GetFileNameWithoutExtension($Caminho)).ToLower()
+    $dados = (Get-MDDataPath).ToLower()
+    if ($Caminho.ToLower().StartsWith($dados)) { return (& $nao 'arquivo do próprio Mais Detect') }
+    foreach ($e in @(@($Policy.Remocao.Excecoes) + @($Policy.Mineracao.ProcessosPermitidos))) {
+        if (-not $e) { continue }
+        $t = [string]$e
+        if ($t -ieq $Caminho -or ([IO.Path]::GetFileNameWithoutExtension($t)) -ieq $base) { return (& $nao 'programa liberado na política') }
+    }
+    if ($script:MDHostPrograms -contains $base) { return (& $nao 'programa usado por outros programas') }
+    $lib = @(Get-MDReleasedHash)
+    if ($lib.Count -gt 0) {
+        $h = ''
+        try { $h = Get-MDSha256 $Caminho } catch { $h = '' }
+        if ($h -and $lib -contains $h) { return (& $nao 'arquivo restaurado pelo administrador') }
+    }
+    if ($Prova -eq 'Nome' -or $Prova -eq 'Conteudo') { return [pscustomobject]@{ Remover = $true; Motivo = 'minerador conhecido' } }
+    $gravavel = (Test-MDUserWritablePath $Caminho) -or ($env:windir -and $Caminho.ToLower().StartsWith(([string]$env:windir).ToLower() + '\'))
+    $recente = $false
+    if ($Inicio) {
+        try { $recente = (((Get-Date) - [datetime]$Inicio).TotalMinutes -lt 60) -and (((Get-Date) - (Get-Item -LiteralPath $Caminho -Force).CreationTime).TotalDays -lt 7) } catch { $recente = $false }
+    }
+    if ($Prova -eq 'Rede' -and -not $gravavel) { return (& $nao 'instalado em pasta de programas: pode ser um sistema legítimo usando essa porta') }
+    if (($Prova -eq 'Cifra' -or $Prova -eq 'Sombra') -and -not $gravavel -and -not $recente) { return (& $nao 'programa instalado há mais tempo: pode ser um sistema legítimo gravando no disco') }
+    if (@('Linha', 'Disfarce', 'Rede', 'Cifra', 'Sombra') -notcontains $Prova) { return (& $nao 'sinal fraco') }
+    # A assinatura fica por último: é a conferência mais lenta.
+    $sig = Get-MDFileSignature $Caminho
+    if ($sig -eq 'Valida') { return (& $nao 'programa com assinatura digital válida') }
+    if ($sig -eq 'Duvidosa' -and -not $gravavel) { return (& $nao 'programa assinado; não foi possível confirmar a assinatura') }
+    return [pscustomobject]@{ Remover = $true; Motivo = 'programa sem assinatura válida' }
+}
+
+function Get-MDExeFromCommand {
+    # Caminho do programa numa linha de comando de serviço, tarefa ou inicialização.
+    param([string]$Comando)
+    if (-not $Comando) { return '' }
+    $c = [Environment]::ExpandEnvironmentVariables($Comando.Trim())
+    if ($c.StartsWith('\??\')) { $c = $c.Substring(4) }
+    if ($c -match '^(?i)\\SystemRoot\\') { $c = (Join-Path ([string]$env:windir) $c.Substring(12)) }
+    if ($c.StartsWith('"')) {
+        $f = $c.IndexOf('"', 1)
+        if ($f -gt 1) { return $c.Substring(1, $f - 1) }
+        return $c.Trim('"')
+    }
+    if ($c -match '^(?i)(.+?\.(exe|com|bat|cmd|scr|pif|ps1|vbs|js|sys))(\s|,|$)') { return $Matches[1] }
+    return ($c -split '\s+')[0]
+}
+
+function New-MDPersistItem {
+    param([string]$Tipo, [string]$Nome, [string]$Comando, [string]$Local = '', [int]$ProcessId = 0, [string]$Extra = '')
+    $exe = Get-MDExeFromCommand $Comando
+    return [pscustomobject]@{ Tipo = $Tipo; Nome = $Nome; Comando = $Comando; Local = $Local; Pid = $ProcessId; Extra = $Extra; Exe = $exe }
+}
+
+function Get-MDPersistItem {
+    <#
+        Tudo que religa um programa sozinho: serviços (inclusive via NSSM), tarefas agendadas, chaves Run/RunOnce
+        (máquina e usuários com sessão aberta) e atalhos da pasta Inicializar. Só leitura.
+    #>
+    $saida = New-Object System.Collections.Generic.List[object]
+    foreach ($s in @(Get-CimInstance Win32_Service -Property Name, DisplayName, PathName, ProcessId, StartMode -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+        if (-not $s) { continue }
+        $cmd = [string]$s.PathName
+        $par = "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Name)\Parameters"
+        $app = $null
+        try { $app = Get-ItemProperty -LiteralPath $par -ErrorAction Stop } catch { $app = $null }
+        # NSSM e parecidos guardam o programa verdadeiro em Parameters\Application.
+        if ($app -and ($app.PSObject.Properties.Name -contains 'Application') -and $app.Application) {
+            $arg = ''
+            if ($app.PSObject.Properties.Name -contains 'AppParameters') { $arg = [string]$app.AppParameters }
+            $cmd = "`"$($app.Application)`" $arg"
+        }
+        $saida.Add((New-MDPersistItem -Tipo 'Servico' -Nome ([string]$s.Name) -Comando $cmd -Local ([string]$s.PathName) -ProcessId ([int]$s.ProcessId) -Extra ([string]$s.DisplayName)))
+    }
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        if (-not $t -or [string]$t.TaskPath -like '\MaisDetect\*') { continue }
+        foreach ($a in @($t.Actions)) {
+            if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'Execute') -or -not $a.Execute) { continue }
+            $ex = ([string]$a.Execute).Trim('"')
+            $saida.Add((New-MDPersistItem -Tipo 'Tarefa' -Nome ([string]$t.TaskName) -Comando "`"$ex`" $($a.Arguments)" -Local ([string]$t.TaskPath)))
+        }
+    }
+    $raizes = New-Object System.Collections.Generic.List[string]
+    foreach ($r in @('HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node')) { $raizes.Add($r) }
+    foreach ($u in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
+        if ($u -and [string]$u.PSChildName -notlike '*_Classes') { $raizes.Add("Registry::HKEY_USERS\$($u.PSChildName)\SOFTWARE") }
+    }
+    foreach ($r in $raizes) {
+        foreach ($k in @('Run', 'RunOnce')) {
+            $chave = "$r\Microsoft\Windows\CurrentVersion\$k"
+            $vals = $null
+            try { $vals = Get-ItemProperty -LiteralPath $chave -ErrorAction Stop } catch { $vals = $null }
+            if (-not $vals) { continue }
+            foreach ($p in $vals.PSObject.Properties) {
+                if ($p.Name -like 'PS*' -or -not ($p.Value -is [string])) { continue }
+                $saida.Add((New-MDPersistItem -Tipo 'Inicializacao' -Nome $p.Name -Comando ([string]$p.Value) -Local $chave))
+            }
+        }
+    }
+    $pastas = New-Object System.Collections.Generic.List[string]
+    if ($env:ProgramData) { $pastas.Add((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp')) }
+    if ($env:SystemDrive) {
+        foreach ($u in @(Get-ChildItem -LiteralPath (Join-Path "$env:SystemDrive\" 'Users') -Directory -ErrorAction SilentlyContinue)) {
+            $pastas.Add((Join-Path $u.FullName 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'))
+        }
+    }
+    $sh = $null
+    foreach ($pasta in $pastas) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $pasta -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+            try {
+                if (-not $sh) { $sh = New-Object -ComObject WScript.Shell }
+                $l = $sh.CreateShortcut($f.FullName)
+                $saida.Add((New-MDPersistItem -Tipo 'Atalho' -Nome $f.Name -Comando "`"$($l.TargetPath)`" $($l.Arguments)" -Local $f.FullName))
+            } catch { }
+        }
+    }
+    return $saida.ToArray()
+}
+
+function Remove-MDPersistItem {
+    # Remove um item de inicialização. Devolve os dados para restaurar (ou $null se não removeu).
+    param([Parameter(Mandatory)][object]$Item)
+    $i = $Item
+    $dados = New-Object System.Collections.Specialized.OrderedDictionary
+    $dados.Add('Tipo', $i.Tipo); $dados.Add('Nome', $i.Nome); $dados.Add('Comando', $i.Comando); $dados.Add('Local', $i.Local); $dados.Add('Extra', $i.Extra)
+    if ($i.Tipo -eq 'Servico') {
+        # Desabilita antes de fechar: senão o Windows liga o serviço de novo entre uma coisa e outra.
+        Set-Service -Name $i.Nome -StartupType Disabled -ErrorAction SilentlyContinue
+        if ($i.Pid -gt 4) {
+            $p = Get-Process -Id $i.Pid -ErrorAction SilentlyContinue
+            if ($p -and -not (Test-MDProtectedProcess $p)) { Stop-Process -Id $i.Pid -Force -ErrorAction SilentlyContinue }
+        }
+        & sc.exe delete $i.Nome 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1072) { throw "sc delete $($i.Nome) falhou ($LASTEXITCODE)" }   # 1072 = já marcado para exclusão
+    } elseif ($i.Tipo -eq 'Tarefa') {
+        $xml = ''
+        try { $xml = [string](Export-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction Stop) } catch { $xml = '' }
+        $dados.Add('Xml', $xml)
+        Stop-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -Confirm:$false -ErrorAction Stop
+    } elseif ($i.Tipo -eq 'Inicializacao') {
+        Remove-ItemProperty -LiteralPath $i.Local -Name $i.Nome -Force -ErrorAction Stop
+    } elseif ($i.Tipo -eq 'Atalho') {
+        Remove-Item -LiteralPath $i.Local -Force -ErrorAction Stop
+    } else { return $null }
+    return $dados
+}
+
+function Restore-MDPersistItem {
+    param([object]$Dados)
+    $d = $Dados
+    if ($d.Tipo -eq 'Servico') {
+        # Volta como Manual: o administrador liga quando quiser.
+        New-Service -Name $d.Nome -BinaryPathName $d.Local -DisplayName $d.Extra -StartupType Manual -ErrorAction Stop | Out-Null
+    } elseif ($d.Tipo -eq 'Tarefa') {
+        if ($d.Xml) { Register-ScheduledTask -TaskName $d.Nome -TaskPath $d.Local -Xml $d.Xml -Force -ErrorAction Stop | Out-Null }
+    } elseif ($d.Tipo -eq 'Inicializacao') {
+        New-ItemProperty -LiteralPath $d.Local -Name $d.Nome -Value $d.Comando -PropertyType String -Force -ErrorAction Stop | Out-Null
+    }
+}
+
+function Convert-MDQuarantineBytes {
+    # Embaralha (ou desembaralha: é a mesma conta) o começo do arquivo, para a cópia não executar.
+    param([string]$Caminho)
+    $fs = New-Object IO.FileStream($Caminho, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $b = New-Object byte[] 4096
+        $n = $fs.Read($b, 0, $b.Length)
+        for ($k = 0; $k -lt $n; $k++) { $b[$k] = $b[$k] -bxor 0xA5 }
+        $fs.Position = 0
+        $fs.Write($b, 0, $n)
+    } finally { $fs.Dispose() }
+}
+
+function Move-MDToQuarantine {
+    # Tira o arquivo do lugar. Devolve Removido, Copia, Sha256 e NoReinicio (só sai quando a máquina reiniciar).
+    param([Parameter(Mandatory)][string]$Caminho, [int]$Dias = 30)
+    $sha = ''
+    try { $sha = Get-MDSha256 $Caminho } catch { $sha = '' }
+    $copia = ''
+    if ($Dias -gt 0) {
+        $pasta = Join-Path (Get-MDDataPath) 'quarentena'
+        if (-not (Test-Path -LiteralPath $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Out-Null; Protect-MDFolder $pasta -SoAdmin }
+        $copia = Join-Path $pasta ((New-MDId) + '.mdq')
+        try {
+            Copy-Item -LiteralPath $Caminho -Destination $copia -Force -ErrorAction Stop
+            (Get-Item -LiteralPath $copia -Force).Attributes = [IO.FileAttributes]::Normal
+            Convert-MDQuarantineBytes $copia
+        } catch {
+            # Sem cópia (disco cheio, antivírus segurando): a ameaça sai do mesmo jeito.
+            Write-MDLog "Quarentena: não foi possível guardar cópia de ${Caminho}: $($_.Exception.Message)"
+            Remove-Item -LiteralPath $copia -Force -ErrorAction SilentlyContinue
+            $copia = ''
+        }
+    }
+    $removido = $false
+    for ($k = 0; $k -lt 6 -and -not $removido; $k++) {
+        try {
+            (Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop).Attributes = [IO.FileAttributes]::Normal
+            Remove-Item -LiteralPath $Caminho -Force -ErrorAction Stop
+        } catch { }
+        $removido = -not (Test-Path -LiteralPath $Caminho)
+        if (-not $removido) { Start-Sleep -Milliseconds 500 }
+    }
+    $reinicio = $false
+    if (-not $removido) {
+        # Arquivo preso por outro programa: o Windows apaga na próxima vez que ligar.
+        try {
+            $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+            $atual = @()
+            $v = Get-ItemProperty -LiteralPath $k -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
+            if ($v) { $atual = @($v.PendingFileRenameOperations) }
+            $novo = [string[]]($atual + @("\??\$Caminho", ''))
+            New-ItemProperty -LiteralPath $k -Name PendingFileRenameOperations -Value $novo -PropertyType MultiString -Force -ErrorAction Stop | Out-Null
+            $reinicio = $true
+        } catch { Write-MDLog "Quarentena: falha ao agendar a exclusão de ${Caminho}: $($_.Exception.Message)" }
+    }
+    return [pscustomobject]@{ Removido = $removido; Copia = $copia; Sha256 = $sha; NoReinicio = $reinicio }
+}
+
+function Stop-MDThreatProcess {
+    # Fecha o processo e todos os outros que rodam o mesmo arquivo. Devolve quantos fechou.
+    param([int]$ProcessId, [string]$Nome, [string]$Caminho)
+    $ids = New-Object System.Collections.Generic.List[int]
+    if ($ProcessId -gt 4) {
+        $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+        # Confere o nome: o número do processo pode já ser de outro programa.
+        if ($p -and (-not $Nome -or $p.ProcessName -ieq [IO.Path]::GetFileNameWithoutExtension($Nome))) { $ids.Add($ProcessId) }
+    }
+    if ($Caminho -and -not (Test-MDSystemPath $Caminho) -and ($script:MDHostPrograms -notcontains [IO.Path]::GetFileNameWithoutExtension($Caminho))) {
+        foreach ($c in @(Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+            if ($c -and [string]$c.ExecutablePath -ieq $Caminho -and -not $ids.Contains([int]$c.ProcessId)) { $ids.Add([int]$c.ProcessId) }
+        }
+    }
+    $n = 0
+    foreach ($id in $ids) {
+        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $p -or (Test-MDProtectedProcess $p)) { continue }
+        try { Stop-Process -Id $id -Force -ErrorAction Stop; [void]$p.WaitForExit(5000); $n++ }
+        catch { Write-MDLog "Remoção: falha ao fechar o processo ${id}: $($_.Exception.Message)" }
+    }
+    return $n
+}
+
+function Invoke-MDThreatRemoval {
+    <#
+    .SYNOPSIS
+        Fecha e remove um programa malicioso, sem perguntar: processo, serviço, tarefa agendada, inicialização e arquivo.
+        -SoFechar não mexe no arquivo (interpretador ou programa assinado). Devolve Fez, Texto e Id (ação para restaurar).
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param([int]$ProcessId, [string]$Nome, [string]$Caminho, [Parameter(Mandatory)][ValidateSet('Ransomware', 'Mineracao')][string]$Tipo,
+        [string]$Motivo, [object]$Policy, [switch]$SoFechar)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Fechar e remover $Nome $Caminho")) { return }
+    Set-MDSentinelEtapa 'removendo programa malicioso'   # alimenta o cão de guarda: pode levar alguns segundos
+    $feito = New-Object System.Collections.Generic.List[string]
+    $itens = New-Object System.Collections.Generic.List[object]
+    # 1) Fecha já: cada segundo conta. Depois tira o que religa, e fecha de novo o que tiver voltado no meio.
+    $n = Stop-MDThreatProcess -ProcessId $ProcessId -Nome $Nome -Caminho $Caminho
+    $alvos = @()
+    try {
+        foreach ($i in @(Get-MDPersistItem)) {
+            $usa = $false
+            if (-not $SoFechar -and $Caminho -and $i.Comando.IndexOf($Caminho, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $usa = $true }
+            if (-not $SoFechar -and $Caminho -and $i.Exe -ieq $Caminho) { $usa = $true }
+            if (-not $usa -and $Tipo -eq 'Mineracao' -and (Test-MDMinerCommand -Nome $i.Exe -Linha $i.Comando)) {
+                $usa = -not (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)
+            }
+            if ($usa) { $alvos += $i }
+        }
+    } catch { Write-MDLog "Remoção: falha ao listar serviços e tarefas: $($_.Exception.Message)" }
+    foreach ($i in $alvos) {
+        try {
+            $r = Remove-MDPersistItem -Item $i
+            if ($r) {
+                $itens.Add($r)
+                $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
+                $feito.Add("$rot '$($i.Nome)' excluído(a)")
+            }
+        } catch { Write-MDLog "Remoção: falha ao excluir $($i.Tipo) '$($i.Nome)': $($_.Exception.Message)" }
+    }
+    if ($alvos.Count -gt 0) { $n += Stop-MDThreatProcess -ProcessId 0 -Caminho $Caminho }
+    if ($n -gt 0) { $feito.Insert(0, 'programa fechado') }
+    # 2) Arquivo
+    $q = $null
+    if (-not $SoFechar -and $Caminho -and (Test-Path -LiteralPath $Caminho -PathType Leaf)) {
+        $dias = [int]$Policy.Remocao.GuardarCopiaDias
+        $q = Move-MDToQuarantine -Caminho $Caminho -Dias $dias
+        if ($q.Removido) { $feito.Add('arquivo excluído') }
+        elseif ($q.NoReinicio) { $feito.Add('arquivo preso, será excluído quando a máquina reiniciar') }
+        else { $feito.Add('NÃO foi possível excluir o arquivo') }
+    }
+    $id = ''
+    $copia = ''
+    $sha = ''
+    if ($q) { $copia = $q.Copia; $sha = $q.Sha256 }
+    if ($copia -or $itens.Count -gt 0) {
+        $venc = $null
+        if ([int]$Policy.Remocao.GuardarCopiaDias -gt 0) { $venc = (Get-Date).AddDays([int]$Policy.Remocao.GuardarCopiaDias) }
+        $alvo = $Caminho
+        if (-not $alvo) { $alvo = $Nome }
+        $arquivoOriginal = ''
+        if ($copia) { $arquivoOriginal = $Caminho }
+        $rotTipo = 'Mineração de criptomoeda'
+        if ($Tipo -eq 'Ransomware') { $rotTipo = 'Ransomware' }
+        $e = Add-MDJournalEntry -Tipo 'Quarentena' -Alvo $alvo -ClientId $Policy.ClientId -Motivo "${rotTipo}: $Motivo" -ExpiraEm $venc `
+            -Desfazer @{ Arquivo = $arquivoOriginal; Copia = $copia; Sha256 = $sha; Itens = $itens.ToArray(); Categoria = $Tipo }
+        $id = $e.Id
+    }
+    $txt = $feito -join ', '
+    if ($txt) { Write-MDLog "Remoção automática ($Tipo): $Nome $Caminho - $txt." }
+    return [pscustomobject]@{ Fez = ($feito.Count -gt 0); Texto = $txt; Id = $id }
+}
+
+function Restore-MDQuarantine {
+    # Alarme falso: devolve o arquivo e o que o iniciava, e não remove esse mesmo arquivo de novo.
+    param([Parameter(Mandatory)][object]$Dados)
+    $d = $Dados
+    if ($d.Arquivo) {
+        if (-not $d.Copia -or -not (Test-Path -LiteralPath $d.Copia)) { throw 'A cópia de segurança não existe mais (prazo vencido).' }
+        if (Test-Path -LiteralPath $d.Arquivo) { throw "Já existe um arquivo em $($d.Arquivo)." }
+        if ($d.Sha256) {
+            $lista = @(@(Get-MDReleasedHash) + [string]$d.Sha256 | Select-Object -Unique)
+            ConvertTo-Json -InputObject $lista | Set-Content -LiteralPath (Join-Path (Get-MDDataPath) 'liberados.json') -Encoding UTF8
+        }
+        $pasta = Split-Path -Parent $d.Arquivo
+        if (-not (Test-Path -LiteralPath $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Out-Null }
+        $tmp = "$($d.Copia).tmp"
+        Copy-Item -LiteralPath $d.Copia -Destination $tmp -Force -ErrorAction Stop
+        try {
+            Convert-MDQuarantineBytes $tmp
+            Copy-Item -LiteralPath $tmp -Destination $d.Arquivo -ErrorAction Stop
+        } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $d.Copia -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($i in @($d.Itens)) {
+        if (-not $i) { continue }
+        try { Restore-MDPersistItem $i } catch { Write-MDLog "Restaurar: falha em $($i.Tipo) '$($i.Nome)': $($_.Exception.Message)" }
+    }
+}
+
+function Remove-MDExpiredQuarantine {
+    # Cópias com prazo vencido são apagadas de vez.
+    $agora = Get-Date
+    $venc = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' -and $_.ExpiraEm -and ([datetime]$_.ExpiraEm) -le $agora })
+    if ($venc.Count -eq 0) { return }
+    foreach ($v in $venc) { if ($v.Desfazer.Copia) { Remove-Item -LiteralPath $v.Desfazer.Copia -Force -ErrorAction SilentlyContinue } }
+    Set-MDActionStatus -Ids @($venc | ForEach-Object { [string]$_.Id }) -Status 'Vencida'
+    Write-MDLog "$($venc.Count) cópia(s) da quarentena venceram e foram apagadas."
+}
+
+function Set-MDActionStatus {
+    param([string[]]$Ids, [string]$Status)
+    Invoke-MDJournalLocked {
+        $all = @(Read-MDJournal)
+        foreach ($e in $all) { if ($Ids -contains [string]$e.Id) { $e.Status = $Status; $e.DesfeitoEm = (Get-Date).ToString('o') } }
+        Write-MDJournal $all
+    }
+}
+
+function Get-MDRemovalStatus {
+    # Para o painel: o que foi removido e ainda pode ser restaurado.
+    [CmdletBinding()]
+    param([object]$Policy)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    $lista = New-Object System.Collections.Generic.List[object]
+    foreach ($a in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' } | Sort-Object CriadoEm -Descending | Select-Object -First 100)) {
+        $criado = ConvertTo-MDIsoText $a.CriadoEm
+        $expira = ConvertTo-MDIsoText $a.ExpiraEm
+        $nItens = @($a.Desfazer.Itens | Where-Object { $_ }).Count
+        $temCopia = [bool]$a.Desfazer.Copia
+        $lista.Add([pscustomobject]@{ Id = $a.Id; Alvo = $a.Alvo; Motivo = $a.Motivo; Categoria = $a.Desfazer.Categoria; CriadoEm = $criado; ExpiraEm = $expira; Itens = $nItens; TemCopia = $temCopia })
+    }
+    $arr = $lista.ToArray()
+    $varredura = $null
+    $arq = Join-Path (Get-MDDataPath) 'arquivos-cifrados.json'
+    if (Test-Path -LiteralPath $arq) { try { $varredura = Get-Content -LiteralPath $arq -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $varredura = $null } }
+    return [pscustomobject]@{ Ativo = [bool]$Policy.Remocao.Ativo; GuardarCopiaDias = [int]$Policy.Remocao.GuardarCopiaDias; Itens = $arr; ArquivosCifrados = $varredura }
+}
+
+function Protect-MDFolder {
+    # Só Administradores e SYSTEM gravam. Usuário comum não pode trocar a política nem plantar arquivo que roda como SYSTEM.
+    param([Parameter(Mandatory)][string]$Pasta, [switch]$SoAdmin)
+    if ($env:MAISDETECT_HOME) { return }   # pasta de teste
+    $regras = @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+    if (-not $SoAdmin) { $regras += '*S-1-5-32-545:(OI)(CI)RX' }
+    try {
+        & icacls.exe $Pasta /inheritance:r /grant:r $regras 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-MDLog "Permissões: icacls devolveu $LASTEXITCODE em $Pasta." }
+    } catch { Write-MDLog "Permissões: falha em ${Pasta}: $($_.Exception.Message)" }
+}
+
+function Get-MDProcessChain {
+    # O processo e quem o abriu, enquanto forem interpretadores (cmd, powershell...): o programa que mandou apagar
+    # as cópias de sombra costuma estar um ou dois níveis acima.
+    param([int[]]$ProcessId)
+    $mapa = @{}
+    foreach ($p in @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, ExecutablePath, CreationDate -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) { if ($p) { $mapa[[int]$p.ProcessId] = $p } }
+    $saida = New-Object System.Collections.Generic.List[object]
+    $vistos = @{}
+    foreach ($id in $ProcessId) {
+        $x = $id
+        for ($k = 0; $k -lt 5; $k++) {
+            if ($x -le 4 -or $vistos.ContainsKey($x) -or -not $mapa.ContainsKey($x)) { break }
+            $vistos[$x] = $true
+            $p = $mapa[$x]
+            $saida.Add([pscustomobject]@{ Pid = $x; Nome = [string]$p.Name; Caminho = [string]$p.ExecutablePath; Inicio = $p.CreationDate })
+            $base = [IO.Path]::GetFileNameWithoutExtension([string]$p.Name)
+            if (($script:MDShellHosts -notcontains $base) -and (@('vssadmin', 'wmic', 'wbadmin', 'bcdedit', 'diskshadow') -notcontains $base)) { break }
+            $x = [int]$p.ParentProcessId
+        }
+    }
+    return $saida.ToArray()
+}
+
+function Test-MDMinerFile {
+    # Procura no arquivo do programa textos que só minerador tem (pega XMRig com o nome trocado).
+    param([string]$Caminho)
+    try {
+        $fi = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop
+        if ($fi.Length -gt 40MB -or $fi.Length -lt 1KB) { return '' }
+        $fs = New-Object IO.FileStream($Caminho, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        try {
+            $b = New-Object byte[] ([int]$fs.Length)
+            $lidos = 0
+            while ($lidos -lt $b.Length) { $r = $fs.Read($b, $lidos, $b.Length - $lidos); if ($r -le 0) { break }; $lidos += $r }
+        } finally { $fs.Dispose() }
+        $t = [Text.Encoding]::GetEncoding(28591).GetString($b)
+        $achou = New-Object System.Collections.Generic.List[string]
+        foreach ($m in @('stratum+tcp://', 'stratum+ssl://', 'donate-level', 'xmrig', 'randomx', 'cryptonight', 'kawpow', 'ethash', 'nicehash', 'mining.subscribe', 'mining.authorize')) {
+            if ($t.IndexOf($m, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achou.Add($m) }
+        }
+        # 3 ou mais marcas diferentes: um antivírus ou uma lista de bloqueio pode citar uma ou duas.
+        if ($achou.Count -ge 3) { return ($achou -join ', ') }
+    } catch { }
+    return ''
+}
+
+function Test-MDMinerAllowed {
+    param([string]$Nome, [object]$Policy)
+    if (-not $Nome) { return $false }
+    $base = [IO.Path]::GetFileNameWithoutExtension(([string]$Nome).Trim('"'))
+    foreach ($p in @(@($Policy.Mineracao.ProcessosPermitidos) + @($Policy.Remocao.Excecoes))) {
+        if ($p -and [IO.Path]::GetFileNameWithoutExtension([string]$p) -ieq $base) { return $true }
+    }
+    return $false
+}
+
+function Get-MDMinerPersistence {
+    # Serviços, tarefas e inicializações de mineração, mesmo com o programa parado agora.
+    param([object]$Policy)
+    $saida = New-Object System.Collections.Generic.List[object]
+    foreach ($i in @(Get-MDPersistItem)) {
+        $m = Test-MDMinerCommand -Nome $i.Exe -Linha $i.Comando
+        if (-not $m -or (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)) { continue }
+        $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
+        $prova = 'Linha'
+        if ($script:MDMinerNames -contains ([IO.Path]::GetFileNameWithoutExtension([string]$i.Exe)).ToLower()) { $prova = 'Nome' }
+        $nome = [string]$i.Exe
+        try { $nome = [IO.Path]::GetFileName([string]$i.Exe) } catch { }
+        $idProc = 0
+        if ($i.Tipo -eq 'Servico' -and [string]$i.Local -and (Get-MDExeFromCommand $i.Local) -ieq $i.Exe) { $idProc = $i.Pid }
+        $saida.Add([pscustomobject]@{ Pid = $idProc; Nome = $nome; Caminho = [string]$i.Exe; Motivo = "$rot '$($i.Nome)': $m"; Forte = $true; Ips = @(); Cpu = 0; Prova = $prova; Item = "$($i.Tipo)|$($i.Local)|$($i.Nome)" })
+    }
+    return $saida.ToArray()
+}
+
+function Invoke-MDEncryptedFileScan {
+    <#
+    .SYNOPSIS
+        Procura arquivos JÁ cifrados e bilhetes de resgate nas pastas de dados (1 vez por dia, até 4 min, na tarefa periódica).
+        Só leitura: arquivo cifrado nunca é apagado. Avisa e grava arquivos-cifrados.json para o painel.
+    #>
+    [CmdletBinding()]
+    param([object]$Policy, [int]$LimiteSegundos = 240, [switch]$Forcar, [string[]]$Pastas)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    if (-not [bool]$Policy.Ransomware.Ativo) { return }
+    $arq = Join-Path (Get-MDDataPath) 'arquivos-cifrados.json'
+    $antes = 0
+    if (Test-Path -LiteralPath $arq) {
+        if (-not $Forcar -and ((Get-Date) - (Get-Item -LiteralPath $arq).LastWriteTime).TotalHours -lt 24) { return }
+        try { $antes = [int](Get-Content -LiteralPath $arq -Raw -Encoding UTF8 | ConvertFrom-Json).Total } catch { $antes = 0 }
+    }
+    if (-not $Pastas) { $Pastas = @(Get-MDSentinelFolder -Policy $Policy) }
+    $fim = (Get-Date).AddSeconds($LimiteSegundos)
+    $pilha = New-Object System.Collections.Generic.Stack[string]
+    foreach ($p in $Pastas) { $pilha.Push($p) }
+    $rx = New-Object Text.RegularExpressions.Regex($script:MDSentinelIgnore, ([Text.RegularExpressions.RegexOptions]'IgnoreCase, Compiled'))
+    $exemplos = New-Object System.Collections.Generic.List[string]
+    $notas = New-Object System.Collections.Generic.List[string]
+    $porExt = @{}
+    $total = 0
+    $vistos = 0
+    $completa = $true
+    while ($pilha.Count -gt 0) {
+        if ((Get-Date) -gt $fim) { $completa = $false; break }
+        $d = $pilha.Pop()
+        try {
+            foreach ($s in [IO.Directory]::GetDirectories($d)) {
+                if ($rx.IsMatch($s + '\')) { continue }
+                # Junções apontam para outra pasta: seguir daria volta sem fim.
+                if (([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+                $pilha.Push($s)
+            }
+            foreach ($f in [IO.Directory]::GetFiles($d)) {
+                $vistos++
+                $nome = [IO.Path]::GetFileName($f)
+                if (Test-MDRansomFileName -Nome $nome) {
+                    $total++
+                    $e = Get-MDFileExtension $f
+                    if ($porExt.ContainsKey($e)) { $porExt[$e]++ } else { $porExt[$e] = 1 }
+                    if ($exemplos.Count -lt 30) { $exemplos.Add($f) }
+                } elseif ($notas.Count -lt 30 -and $nome -match $script:MDRansomNoteKnown) { $notas.Add($f) }
+            }
+        } catch { }
+    }
+    $exts = @($porExt.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 10 | ForEach-Object { "$($_.Key) ($($_.Value))" })
+    $agora = (Get-Date).ToString('o')
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('GeradoEm', $agora); $o.Add('Total', $total); $o.Add('Verificados', $vistos); $o.Add('Completa', $completa)
+    $o.Add('Extensoes', $exts); $o.Add('Exemplos', $exemplos.ToArray()); $o.Add('Bilhetes', $notas.ToArray())
+    ConvertTo-Json -InputObject $o -Depth 4 | Set-Content -LiteralPath $arq -Encoding UTF8
+    if ($total -gt $antes) {
+        Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Arquivos cifrados por ransomware encontrados no disco: $total ($($exts -join ', ')). Ex.: $(@($exemplos | Select-Object -First 3) -join '; '). Nada foi apagado: guarde-os para tentar recuperar." | Out-Null
+    }
+    return [pscustomobject]$o
 }
 
 # ---------------------------------------------------------------------------
@@ -4106,6 +4961,7 @@ function Get-MDProtectionStatus {
     $listas = Get-MDThreatListStatus -Policy $policy
     $ransomware = Get-MDRansomwareStatus -Policy $policy
     $mineracao = Get-MDMiningStatus -Policy $policy
+    $remocao = Get-MDRemovalStatus -Policy $policy
     $alertasProtect = @(Get-MDProtectAlert -Horas 24 | Select-Object -First 50)
     $pausadoStatus = [bool]$policy.BloqueioPausado
     $pausadoEmStatus = ConvertTo-MDIsoText $policy.PausadoEm
@@ -4131,6 +4987,7 @@ function Get-MDProtectionStatus {
         Ransomware       = $ransomware
         Mineracao        = $mineracao
         Alertas          = $alertasProtect
+        Remocao          = $remocao
         BloqueioPausado  = $pausadoStatus
         PausadoEm        = $pausadoEmStatus
         Sentinela        = $sentinela
@@ -4178,6 +5035,7 @@ function Install-MDProtection {
     $pausadoEm = $null
     $rwAtual = $null
     $minAtual = $null
+    $remCfg = $padrao.Remocao
     # Reinstalação ("Alterar" no painel): mantém limites de força bruta e as listas configuradas.
     if (Test-Path -LiteralPath (Get-MDPolicyPath)) {
         $atual = Import-MDPolicy
@@ -4189,6 +5047,7 @@ function Install-MDProtection {
         $pausadoEm = $atual.PausadoEm
         $rwAtual = $atual.Ransomware
         $minAtual = $atual.Mineracao
+        $remCfg = $atual.Remocao
     }
     $listasCfg.Ativo = -not $SemListas
     $rwCfg = $padrao.Ransomware
@@ -4211,9 +5070,11 @@ function Install-MDProtection {
         ListasAmeacas      = $listasCfg
         Ransomware         = $rwCfg
         Mineracao          = $minCfg
+        Remocao            = $remCfg
         BloqueioPausado    = $pausado
         PausadoEm          = $pausadoEm
     }
+    Protect-MDFolder (Get-MDDataPath)
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("maisdetect-politica-{0}.json" -f (New-MDId))
     try {
         $politica | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $tmp -Encoding UTF8
@@ -4485,7 +5346,7 @@ Export-ModuleMember -Function @(
     'Get-MDFailedLogon', 'Block-MDRemoteIP', 'Invoke-MDBruteForceProtection', 'Remove-MDExpiredBlock', 'Sync-MDIpBlockRules',
     'Install-MDAutoProtection',
     'Get-MDHardeningStatus', 'Set-MDHardening',
-    'Get-MDAction', 'Undo-MDAction',
+    'Get-MDAction', 'Undo-MDAction', 'Get-MDRemovalStatus', 'Invoke-MDThreatRemoval', 'Get-MDRemovalDecision', 'Invoke-MDEncryptedFileScan', 'Remove-MDExpiredQuarantine',
     'Export-MDReport', 'Test-MDIpInRange',
     'Get-MDProtectionStatus', 'Get-MDSuggestedAllowlist', 'Install-MDProtection', 'Uninstall-MDProtection', 'Unblock-MDIP',
     'Get-MDProtectAlert', 'Update-MDThreatList', 'Get-MDThreatListStatus',

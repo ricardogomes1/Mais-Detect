@@ -125,7 +125,7 @@ try {
 
     if ([bool]$pol.Mineracao.Ativo) {
         Titulo '4) Mineração simulada (cópia do ping.exe com o nome xmrig.exe)'
-        Info 'Nada minera de verdade: é o ping do Windows com nome de minerador. A Sentinela deve suspender e bloquear a saída dele.'
+        Info 'Nada minera de verdade: é o ping do Windows com nome de minerador. A Sentinela deve fechar e excluir essa cópia sozinha.'
         $dirM = Join-Path $env:TEMP ('MaisDetect-Teste-' + (Get-Date -Format 'HHmmss'))
         New-Item -ItemType Directory -Path $dirM -Force | Out-Null
         $falso = Join-Path $dirM 'xmrig.exe'
@@ -137,10 +137,15 @@ try {
         $stM = Esperar-Contador 'Mineradores' $antesM 80
         if ((Contador $stM 'Mineradores') -gt $antesM) { Ok "A Sentinela reagiu: $($stM.UltimaDeteccao)" }
         else { Falha 'A Sentinela não reagiu ao minerador de teste. Mande o registro abaixo.'; if (Test-Path -LiteralPath $logArq) { @(Get-Content -LiteralPath $logArq -Tail 10 -Encoding UTF8) | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } } }
-        $respM = @(Get-MDAction -Status Ativa | Where-Object { ($_.Tipo -eq 'BloqueioMineracao' -or $_.Tipo -eq 'ProcessoSuspenso') -and ([datetime]$_.CriadoEm -ge $inicioM.AddSeconds(-5)) })
+        $respM = @(Get-MDAction -Status Ativa | Where-Object { ($_.Tipo -eq 'BloqueioMineracao' -or $_.Tipo -eq 'ProcessoSuspenso' -or $_.Tipo -eq 'Quarentena') -and ([datetime]$_.CriadoEm -ge $inicioM.AddSeconds(-5)) })
         foreach ($a in $respM) { Info "Resposta: $($a.Tipo) - $($a.Alvo)" }
-        foreach ($a in $respM) { Undo-MDAction -Id $a.Id -Confirm:$false }
-        if ($respM.Count -gt 0) { Ok 'Respostas do teste desfeitas (processo retomado e regra de firewall removida).' }
+        if ([bool]$pol.Remocao.Ativo) {
+            if (Test-Path -LiteralPath $falso) { Falha 'O programa de teste não foi excluído. Mande o auto.log.' }
+            elseif (Get-Process -Id $procM.Id -ErrorAction SilentlyContinue) { Falha 'O arquivo saiu, mas o programa continua aberto. Mande o auto.log.' }
+            else { Ok 'O programa foi fechado e excluído. Ele aparece na aba Proteção, em "Removidos automaticamente" (a cópia some sozinha no prazo).' }
+        }
+        # A cópia guardada não é restaurada: isso marcaria o ping.exe como liberado e o próximo teste não funcionaria.
+        foreach ($a in @($respM | Where-Object { $_.Tipo -ne 'Quarentena' })) { Undo-MDAction -Id $a.Id -Confirm:$false }
         Stop-Process -Id $procM.Id -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         Remove-Item -LiteralPath $dirM -Recurse -Force -ErrorAction SilentlyContinue
@@ -151,7 +156,7 @@ try {
     Titulo '5) Criptografia em massa simulada'
     Write-Host '  A Sentinela vai reagir DE VERDADE: alerta crítico e isolamento da rede (SMB de saída: a máquina' -ForegroundColor Yellow
     Write-Host '  perde acesso a pastas de rede até desfazer). Se algum programa estiver gravando muito no disco' -ForegroundColor Yellow
-    Write-Host '  na hora, ele pode ser suspenso. No fim este teste oferece desfazer tudo.' -ForegroundColor Yellow
+    Write-Host '  na hora, ele pode ser suspenso (ou excluído, se não tiver assinatura). No fim este teste oferece desfazer tudo.' -ForegroundColor Yellow
     $r = (Read-Host '  Rodar o teste de criptografia? [s/N]').Trim().ToLower()
     if ($r -ne 's' -and $r -ne 'sim') { Info 'Pulado.'; return }
 
