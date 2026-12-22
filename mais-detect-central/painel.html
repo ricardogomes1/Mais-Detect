@@ -96,6 +96,76 @@ button.lixo{padding:4px 10px;font-size:.85em;color:var(--critico)}td.sel{width:1
 .abaM:hover{background:var(--hover)}.abaM.ativa{background:var(--pri);border-color:var(--pri);color:#fff}
 .abaM .pt{width:9px;height:9px;border-radius:50%}.abaM .qt{opacity:.75}
 .nova{display:inline-block;padding:1px 7px;border-radius:6px;background:var(--acc2);color:#04263a;font-size:.78em;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+/* ===== Visual console (Central 0.4): barra lateral, postura geral, cartões com ícone ===== */
+:root{--lado:#0a1235;--lado2:#0d1742;--lado-bd:rgba(255,255,255,.08);--lado-tx:#c9d3ee;--lado-mut:#7d8bb3;--lado-on:rgba(61,104,255,.22)}
+@media (prefers-color-scheme:dark){:root{--bg:#0a0f1e;--card:#10182c;--bd:#1d2843;--th:#0d1426;--hover:#141e36;--lado:#080d1d;--lado2:#0c1328;--lado-bd:#18223c;--lado-on:rgba(61,104,255,.2);--sombra:0 1px 3px rgba(0,0,0,.35)}}
+body{background:var(--bg)}
+.wrap{max-width:none!important;padding:0!important;margin:0}
+#login{margin:12vh auto!important}
+.app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lado{background:var(--lado);color:var(--lado-tx);border-right:1px solid var(--lado-bd);position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;padding:16px 12px 12px;gap:14px}
+.lado .marca{display:flex;align-items:center;gap:11px;padding:2px 6px 0}
+.lado .marca img{width:38px;height:38px;border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+.lado .produto{color:#fff;font-weight:700;font-size:14px;letter-spacing:.16em}.lado .empresa{color:var(--lado-mut);font-size:11px}
+.lado nav{display:flex;flex-direction:column;gap:2px;flex:1}
+.lado .grupo{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--lado-mut);padding:14px 10px 6px}.lado .grupo:first-child{padding-top:2px}
+.lado nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--lado-tx);font-size:13px;position:relative;text-decoration:none}
+.lado nav a span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lado nav a:hover{background:rgba(255,255,255,.05);color:#fff}
+.lado nav a.on{background:var(--lado-on);color:#fff;font-weight:600}
+.lado nav a.on::before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--acc2)}
+.lado nav a.on .ic{color:var(--acc2)}
+.lado nav a .pt{width:8px;height:8px;border-radius:50%;flex:none;margin:0 4px}
+.lado nav i{font-style:normal;font-size:10.5px;font-weight:700;min-width:22px;text-align:center;padding:1px 7px;border-radius:99px;background:rgba(255,255,255,.08)}
+.lado nav i.cr{background:rgba(249,112,102,.18);color:#ff8a80}
+.lado nav a.off{opacity:.5}
+.lado-pe{display:flex;align-items:center;gap:10px;border:1px solid var(--lado-bd);background:var(--lado2);border-radius:12px;padding:9px 10px}
+.lado-pe .av{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,#1e44d8,#19b8e6);color:#fff;font-weight:700;font-size:12px;flex:none}
+.lado-pe div{min-width:0;flex:1}.lado-pe b{display:block;color:#fff;font-size:12.5px}.lado-pe span{display:block;color:var(--lado-mut);font-size:11px}
+.lado-pe button{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--lado-bd);color:var(--lado-tx);cursor:pointer}
+.lado-pe button:hover{background:rgba(255,255,255,.08);color:#fff}
+.principal{min-width:0;display:flex;flex-direction:column}
+header.barra{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:14px clamp(14px,2vw,28px);background:var(--card);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:6}
+header.barra::after{display:none}
+header.barra .tit{flex:1;min-width:0}
+.trilha{font-size:11.5px;color:var(--mut)}
+header.barra h1{color:var(--tx);font-size:20px;font-weight:700;margin:1px 0 0;flex:none}header.barra h1 a{color:var(--pri)}header.barra h1 .sub{color:var(--mut)}
+header.barra .vivo{display:inline-flex;align-items:center;gap:8px;background:var(--ok-s);color:var(--ok);font-weight:600;font-size:12px;padding:6px 12px;border-radius:99px}
+header.barra .vivo::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(18,161,80,.2)}
+#conteudo{padding:clamp(14px,1.8vw,26px) clamp(14px,2vw,28px) 40px}
+#conteudo>h2:first-child{margin-top:0}
+/* postura */
+.postura{--k:var(--alerta);--ks:var(--alerta-s);display:flex;align-items:center;gap:18px;background:linear-gradient(100deg,var(--ks) 0%,var(--card) 55%);border:1px solid var(--bd);border-radius:14px;padding:16px 22px;margin-bottom:14px;box-shadow:var(--sombra);position:relative;overflow:hidden}
+.postura::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--k)}
+.postura.ok{--k:var(--ok);--ks:var(--ok-s)}.postura.er{--k:var(--critico);--ks:var(--critico-s)}
+.postura .pi{width:48px;height:48px;border-radius:12px;display:grid;place-items:center;background:var(--ks);color:var(--k);border:1px solid var(--k);flex:none}.postura .pi .ic{width:24px;height:24px}
+.postura .ptx{flex:1;min-width:0}.postura .ptx span{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--k)}
+.postura .ptx b{display:block;font-size:21px;line-height:1.25}.postura .ptx p{margin:2px 0 0;color:var(--mut);font-size:12.5px}
+.postura .pn{display:flex;gap:26px;text-align:center}.postura .pn b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}.postura .pn b small{font-size:11px;color:var(--mut);font-weight:500}.postura .pn span{font-size:11px;color:var(--mut)}
+/* cartões de métricas */
+.cards{gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.card{--k:var(--pri);--ks:var(--info-s);border-radius:14px;padding:14px 16px 13px}
+.card::before{left:0;right:0;top:0;bottom:auto;width:auto;height:3px;background:linear-gradient(90deg,var(--k),transparent 85%)}
+.card .l{display:flex;align-items:center;gap:10px;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500;color:var(--mut)}
+.card .ki{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--ks);color:var(--k);flex:none}
+.card .n{font-size:30px;line-height:1.1;margin:12px 0 2px;font-variant-numeric:tabular-nums}
+.card.k-cr{--k:var(--critico);--ks:var(--critico-s)}.card.k-al{--k:var(--alerta);--ks:var(--alerta-s)}.card.k-ok{--k:var(--ok);--ks:var(--ok-s)}
+.card.k-er{--k:var(--erro);--ks:var(--erro-s)}.card.k-ci{--k:var(--acc2);--ks:var(--info-s)}
+.box,.scroll{border-radius:14px}
+h2{font-size:15px;margin:24px 0 10px}
+.abaM.ativa{box-shadow:0 2px 6px rgba(30,68,216,.3)}
+@media (max-width:1400px){.postura .pn{display:none}}
+@media (max-width:900px){
+ .app{grid-template-columns:1fr}
+ .lado{position:static;height:auto;padding:10px;gap:8px}
+ .lado .grupo,.lado-pe span,.lado-pe div{display:none}
+ .lado-pe{position:absolute;top:10px;right:10px;padding:0;border:0;background:none}
+ .lado nav{flex-direction:row;overflow-x:auto;gap:4px}.lado nav a{flex:none}.lado nav a.on::before{display:none}
+ header.barra{position:static;flex-wrap:wrap}.postura{padding:12px 14px}
+}
+header.barra .sub{color:var(--mut)}
+@media (min-width:901px){.cards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
 </style></head><body>
 <div class="wrap">
  <div id="login" class="box oculto">
@@ -104,9 +174,16 @@ button.lixo{padding:4px 10px;font-size:.85em;color:var(--critico)}td.sel{width:1
   <form id="fLogin"><input id="senha" type="password" autocomplete="current-password" placeholder="Senha" style="width:100%"><div style="margin-top:10px"><button class="pri" type="submit" style="width:100%">Entrar</button></div></form>
   <div id="loginMsg"></div>
  </div>
- <div id="app" class="oculto">
-  <header><img src="data:image/jpeg;base64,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" alt="Mais Dados" title="Mais Dados" style="width:40px;height:40px;border-radius:8px"><h1 id="titulo">Mais Detect Central</h1><span class="sub" id="atualizado"></span><button id="btSair">Sair</button></header>
-  <div id="conteudo"></div>
+ <div id="app" class="oculto app">
+  <aside class="lado">
+   <div class="marca"><img src="data:image/jpeg;base64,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" alt="Mais Dados"><div><div class="produto">MAIS DETECT</div><div class="empresa">Central · Mais Dados</div></div></div>
+   <nav id="menu"><div class="grupo">Painel</div><a href="#/" class="on"><svg class="ic" viewBox="0 0 24 24"><path d="M4 10l8-6 8 6v10H4zM10 20v-6h4v6"/></svg><span>Visão geral</span></a></nav>
+   <div class="lado-pe"><span class="av">MD</span><div><b>Central</b><span>Administrador</span></div><button id="btSair" title="Sair"><svg class="ic" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
+  </aside>
+  <main class="principal">
+   <header class="barra"><div class="tit"><div class="trilha">Mais Detect Central</div><h1 id="titulo">Mais Detect Central</h1></div><span class="vivo">Ao vivo</span><span class="sub" id="atualizado"></span></header>
+   <div id="conteudo"></div>
+  </main>
  </div>
 </div>
 <div id="modal" class="modal oculto"><div class="box" id="modalBox"></div></div>
@@ -162,8 +239,9 @@ const comoUsar=`<div class="passos"><div><b>Windows</b> (10, 11, Server 2012 a 2
  <div><b>Linux</b> (Oracle Linux, RHEL, Ubuntu, Debian...): copie o <code>.sh</code> e rode <code>sudo sh MaisDetect-...-analise-linux.sh</code>. O resultado aparece no terminal.</div>
  <div class="det">Só lê a máquina e a rede: não instala nada e não muda nada. O resultado aparece aqui em alguns minutos.</div></div>`;
 
+let ultVisao=null;
 async function telaVisao(){
- const v=await api('/api/visao');const cs=arr(v.Clientes);
+ const v=await api('/api/visao');ultVisao=v;const cs=arr(v.Clientes);
  $('#titulo').textContent='Mais Detect Central';$('#atualizado').textContent='Atualizado '+new Date().toLocaleTimeString('pt-BR');
  const ativos=cs.filter(c=>c.Ativo);
  const tot=k=>ativos.reduce((a,c)=>a+(c[k]||0),0);
@@ -171,7 +249,7 @@ async function telaVisao(){
  const somaPond=ativos.reduce((a,c)=>a+(c.Media!=null?c.Media*c.Maquinas:0),0);
  const media=maqs?Math.round(somaPond/maqs):null;
  const ord=[...cs].sort((a,b)=>(b.Ativo-a.Ativo)||(b.Critico-a.Critico)||(b.SemColeta-a.SemColeta)||((a.Media??101)-(b.Media??101)));
- let h=`<div class="cards">
+ let h=postura('Postura de segurança dos clientes',tot('Critico'),tot('Alerta'),tot('SemColeta'),media,maqs)+`<div class="cards">
   <div class="card"><div class="l">Clientes</div><div class="n">${ativos.length}</div></div>
   <div class="card"><div class="l">Máquinas</div><div class="n">${maqs}</div></div>
   <div class="card"><div class="l">Pontuação média</div><div class="n" style="color:${cor(media)}">${media??'-'}</div></div>
@@ -229,7 +307,7 @@ async function telaCliente(id,maq){
  const media=ms.length?Math.round(ms.reduce((a,m)=>a+m.Pontuacao,0)/ms.length):null;
  const crit=ms.reduce((a,m)=>a+m.Critico,0),al=ms.reduce((a,m)=>a+m.Alerta,0),sem=ms.filter(m=>m.SemColeta).length;
  const bloqs=ms.flatMap(m=>arr(m.Bloqueios).map(b=>Object.assign({Maquina:m.Maquina},b)));
- let h=(ms.length?abasMaquinas(c,ms,null):'')+`<div class="cards">
+ let h=(ms.length?abasMaquinas(c,ms,null):'')+(ms.length?postura('Postura de segurança · '+c.Nome,crit,al,sem,media,ms.length):'')+`<div class="cards">
   <div class="card"><div class="l">Máquinas</div><div class="n">${ms.length}</div></div>
   <div class="card"><div class="l">Pontuação média</div><div class="n" style="color:${cor(media)}">${media??'-'}</div></div>
   <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${crit}</div></div>
@@ -359,11 +437,34 @@ function telaMaquina(c,ms,m){
 }
 
 // ---------- Rotas ----------
+// ---------- Visual console: menu lateral, cartões com ícone e faixa de postura ----------
+const ICC={home:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',users:'M16 20v-1a4 4 0 00-4-4H6a4 4 0 00-4 4v1M9 11a4 4 0 100-8 4 4 0 000 8M22 20v-1a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8',server:'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',shield:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',crit:'M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16v.5',alerta:'M12 3L2 20h20zM12 10v4M12 17v.5',relogio:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',ban:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',ok:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4'};
+const icC=k=>`<svg class="ic" viewBox="0 0 24 24"><path d="${ICC[k]}"/></svg>`;
+function decorarCards(){
+ document.querySelectorAll('#conteudo .card').forEach(cd=>{const l=cd.querySelector('.l');if(!l||l.querySelector('.ki'))return;const x=l.textContent.toLowerCase();
+  const m=x.includes('crít')?['crit','k-cr']:x.includes('alerta')?['alerta','k-al']:x.includes('sem coletar')?['relogio','k-er']:x.includes('bloque')?['ban','k-ci']:x.includes('pontua')?['shield','']:x.includes('cliente')?['users','']:x.includes('rede')?['rede','k-ci']:x.includes('máquina')?['server','k-ci']:['shield','k-ok'];
+  if(m[1])cd.classList.add(m[1]);l.insertAdjacentHTML('afterbegin',`<span class="ki">${icC(m[0])}</span>`)});
+}
+function postura(tit,crit,al,sem,media,maqs){
+ const nv=crit||sem?['er',crit?'Crítica':'Atenção']:(al||(media!=null&&media<80))?['al','Atenção']:['ok','Protegida'];
+ const txt=crit?'Há máquinas com itens críticos que pedem ação imediata.':sem?'Há máquinas que pararam de enviar resultados.':al?'Há alertas para revisar, nada crítico no momento.':'Nenhum problema relevante nas máquinas.';
+ return `<section class="postura ${nv[0]}"><div class="pi">${icC(nv[0]==='ok'?'ok':'alerta')}</div><div class="ptx"><span>${esc(tit)}</span><b>${nv[1]}</b><p>${txt} ${crit} crítico(s), ${al} alerta(s) e ${sem} máquina(s) sem coletar.</p></div><div class="pn"><div><b>${maqs}</b><span>máquinas</span></div><div><b>${crit}</b><span>críticos</span></div><div><b>${al}</b><span>alertas</span></div><div><b>${media??'-'}<small>/100</small></b><span>pontuação média</span></div></div></section>`;
+}
+let menuT=0,menuCs=null;
+async function menuLateral(v){
+ if(v)menuCs=arr(v.Clientes);else if(!menuCs||Date.now()-menuT>55000){try{menuCs=arr((await api('/api/visao')).Clientes)}catch(e){return}}
+ menuT=Date.now();const h=location.hash||'#/';const atual=(h.match(/^#\/cliente\/([^/]+)/)||[])[1];
+ const cs=[...menuCs].sort((a,b)=>(b.Ativo-a.Ativo)||a.Nome.localeCompare(b.Nome));
+ $('#menu').innerHTML=`<div class="grupo">Painel</div><a href="#/" class="${atual?'':'on'}">${icC('home')}<span>Visão geral</span></a><div class="grupo">Clientes (${cs.length})</div>`+
+  cs.map(c=>`<a href="#/cliente/${encodeURIComponent(c.Id)}" class="${atual&&decodeURIComponent(atual)===c.Id?'on':''}${c.Ativo?'':' off'}"><span class="pt" style="background:${cor(c.Media)}"></span><span>${esc(c.Nome)}</span>${c.Critico?`<i class="cr">${c.Critico}</i>`:c.Maquinas?`<i>${c.Maquinas}</i>`:''}</a>`).join('');
+}
+
 async function rota(){
  const h=location.hash||'#/';
  try{
   const m=h.match(/^#\/cliente\/([^/]+)(?:\/maquina\/(.+))?$/);
   if(m)await telaCliente(decodeURIComponent(m[1]),m[2]?decodeURIComponent(m[2]):'');else await telaVisao();
+  decorarCards();menuLateral(m?null:ultVisao);
   $('#login').classList.add('oculto');$('#app').classList.remove('oculto');
  }catch(err){if(err.message!=='Faça login.')$('#conteudo').innerHTML=`<div class="msg erro">${esc(err.message)}</div>`}
 }
