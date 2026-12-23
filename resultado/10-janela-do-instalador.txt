@@ -1,0 +1,24 @@
+Window | WPF | ControlType.Window
+sessao 2 interativo True
+ABERTA 160,16,1280,820
+
+Name                                   Length
+----                                   ------
+Firefox.lnk                              1060
+Google Chrome.lnk                        2283
+Mais Detect.lnk                          2526
+Microsoft Edge.lnk                       2353
+R 4.6.2.lnk                              1113
+C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+C:\Program Files\MaisDetect\janela\maisdetect.ico,0
+Janela.cs                               66054
+Janela.Pdf.cs                           17692
+Janela.Protecao.cs                      65280
+Janela.Telas.cs                         52045
+logo.jpg                                 2734
+maisdetect.ico                          42654
+MaisDetect.Janela.88b6678a2fcbb1e1.dll 279552
+MaisDetect.Janela.a413538637bdf770.dll 303616
+
+

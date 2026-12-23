@@ -1,0 +1,51 @@
+
+
+ThreatName : Trojan:Win32/Gracing.I
+Resources  : 
+
+
+
+
+
+TimeCreated : 12/23/2026 3:50:26 PM
+Id          : 1117
+Message     : Microsoft Defender Antivirus has detected malware or potentially unwanted software using Defender security intelligence and applied the remediation action defined in the security settings.
+               For more information please see the following:
+              https://go.microsoft.com/fwlink/?linkid=37020&name=Trojan:Win32/Gracing.I&threatid=2147912911&enterprise=0
+               	Name: Trojan:Win32/Gracing.I
+               	ID: 2147912911
+               	Severity: Severe
+               	Category: Trojan
+               	Path: file:_C:\Users\runneradmin\AppData\Local\Temp\provjobd.exe2379619003
+               	Detection Origin: Local machine
+               	Detection Type: Concrete
+               	Detection Source: Real-Time Protection
+               	User: NT AUTHORITY\SYSTEM
+               	Process Name: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+               	Action: Quarantine
+               	Action Status:  To finish removing malware and other potentially unwanted software, restart the device. 
+               	Error Code: 0x00000000
+               	Error description: The operation completed successfully. 
+               	Security intelligence Version: AV: 1.467.136.0, AS: 1.467.136.0, NIS: 1.467.136.0
+               	Engine Version: AM: 1.1.26110.10, NIS: 1.1.26110.10
+
+TimeCreated : 12/23/2026 3:50:01 PM
+Id          : 1116
+Message     : Microsoft Defender Antivirus has detected malware or other potentially unwanted software.
+               For more information please see the following:
+              https://go.microsoft.com/fwlink/?linkid=37020&name=Trojan:Win32/Gracing.I&threatid=2147912911&enterprise=0
+               	Name: Trojan:Win32/Gracing.I
+               	ID: 2147912911
+               	Severity: Severe
+               	Category: Trojan
+               	Path: file:_C:\Users\runneradmin\AppData\Local\Temp\provjobd.exe2379619003
+               	Detection Origin: Local machine
+               	Detection Type: Concrete
+               	Detection Source: Real-Time Protection
+               	User: NT AUTHORITY\SYSTEM
+               	Process Name: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+               	Security intelligence Version: AV: 1.467.136.0, AS: 1.467.136.0, NIS: 1.467.136.0
+               	Engine Version: AM: 1.1.26110.10, NIS: 1.1.26110.10
+
+
+

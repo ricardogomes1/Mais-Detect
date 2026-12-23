@@ -1,0 +1,16 @@
+== api/estado
+tamanho 25031 em 40 ms
+== api/status
+tamanho 617 em 20 ms
+== api/protecao
+tamanho 9284 em 2907 ms
+== api/correcoes
+tamanho 3678 em 999 ms
+== api/contas
+tamanho 954 em 489 ms
+== api/alertas
+tamanho 627 em 44 ms
+== api/limpeza
+tamanho 205 em 98 ms
+== api/rede
+tamanho 154 em 292 ms

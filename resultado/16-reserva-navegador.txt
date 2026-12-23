@@ -1,0 +1,1 @@
+navegadores: 13 (esperado mais que 0)

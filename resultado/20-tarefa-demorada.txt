@@ -1,0 +1,5 @@
+trocou: True
+subiu em 1
+pior resposta: 362 ms, falhas: 0
+{"Status":"Aguardando","Proxima":"2026-12-23T16:00:00","UltimaVerificacao":"2026-12-23T15:55:17","Completa":true,"Etapa":"","Erro":"","Tamanho":31203,"Ocupado":"/api/contas","OcupadoSegundos":68,
+contas: 954 em 76 s
