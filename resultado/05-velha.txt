@@ -1,0 +1,17 @@
+velha carga 177 ms, busca 17607 ms, 5 IPs
+Logons: lidos só os 5000 mais recentes.
+
+Ip               Situacao    Logons Conexoes Falhas24h Origens Detalhes                   
+--               --------    ------ -------- --------- ------- --------                   
+10.1.0.1         Recomendado      0        0         0 Gateway gateway da placa Ethernet 3
+168.63.129.16    Recomendado      0        0         0 DNS     servidor DNS               
+fec0:0:0:ffff::1 Recomendado      0        0         0 DNS     servidor DNS               
+fec0:0:0:ffff::2 Recomendado      0        0         0 DNS     servidor DNS               
+fec0:0:0:ffff::3 Recomendado      0        0         0 DNS     servidor DNS               
+
+
+
+velha carga 181 ms, busca 17091 ms, 5 IPs
+Logons: lidos só os 5000 mais recentes.
+velha carga 181 ms, busca 16885 ms, 5 IPs
+Logons: lidos só os 5000 mais recentes.

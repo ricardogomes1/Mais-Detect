@@ -1,0 +1,13 @@
+Microsoft Windows Server 2025 Datacenter PS 5.1.26100.34029
+The command was successfully executed.
+
+The command completed successfully.
+
+The command completed successfully.
+
+
+
+
+
+
+rede: True
