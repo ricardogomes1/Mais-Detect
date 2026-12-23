@@ -1,0 +1,37 @@
+﻿[23/12 15:49:02] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 15:49:02] Iniciando verificação rápida...
+[23/12 15:49:11] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[23/12 15:49:11] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[23/12 15:49:11] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[23/12 15:49:11] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[23/12 15:49:11] Painel atualizado (22 KB).
+[23/12 15:49:11] Verificação concluída em 10s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:49:11] Iniciando verificação completa...
+[23/12 15:49:12] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 15:49:40] [Alerta] Novo serviço instalado: Serviço 'Mais Detect Reserva': "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+[23/12 15:49:40] [Critico] Ameaça detectada: Defender detectou 'Trojan:Win32/Gracing.I' em file:_C:\Users\runneradmin\AppData\Local\Temp\provjobd.exe1755837587
+[23/12 15:49:40] Painel atualizado (25 KB).
+[23/12 15:49:40] Verificação concluída em 29s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:50:28] Painel atualizado (25 KB).
+[23/12 15:50:28] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 15:50:28] Iniciando verificação rápida...
+[23/12 15:50:32] Painel atualizado (24 KB).
+[23/12 15:50:32] Verificação concluída em 4s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:50:32] Iniciando verificação completa...
+[23/12 15:50:32] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 15:50:39] Painel atualizado (25 KB).
+[23/12 15:50:39] Verificação concluída em 7s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:52:57] Iniciando verificação rápida...
+[23/12 15:52:58] Painel atualizado (26 KB).
+[23/12 15:52:58] Verificação concluída em 1s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:54:12] Painel atualizado (26 KB).
+[23/12 15:54:12] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 15:54:12] Iniciando verificação rápida...
+[23/12 15:54:17] [Alerta] Nova porta aberta: TCP 8791 em :: (System)
+[23/12 15:54:17] Painel atualizado (25 KB).
+[23/12 15:54:17] Verificação concluída em 5s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:54:17] Iniciando verificação completa...
+[23/12 15:54:17] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 15:54:27] Painel atualizado (26 KB).
+[23/12 15:54:27] Verificação concluída em 10s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:55:40] [Demora] /api/contas levou 75 s.
