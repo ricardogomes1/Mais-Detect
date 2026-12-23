@@ -189,7 +189,7 @@ public static class Ui {
     public static WrapPanel Chips(params Button[] bs) { var p = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) }; foreach (var b in bs) if (b != null) p.Children.Add(b); return p; }
     public static CheckBox Check(string t, bool v, Action<bool> a, bool ligado = true, bool neg = false) {
         var c = new CheckBox { IsChecked = v, IsEnabled = ligado, Foreground = Tema.P("tx"), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
-        if (!string.IsNullOrEmpty(t)) { var x = T(t, 13, "tx", neg); x.Margin = new Thickness(4, 0, 0, 0); c.Content = x; }
+        if (!string.IsNullOrEmpty(t)) { var x = T(t, 13, "tx", neg); x.Margin = new Thickness(4, 0, 0, 0); c.Content = x; System.Windows.Automation.AutomationProperties.SetName(c, t); }
         if (a != null) c.Click += delegate { a(c.IsChecked == true); };
         return c;
     }
