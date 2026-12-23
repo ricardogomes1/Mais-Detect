@@ -10,7 +10,7 @@ Nota '01-preparo' {
   net accounts /lockoutthreshold:0
   net user testeips 'Xk9!teste-ips' /add
   $placa = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).ifIndex
-  1..5 | ForEach-Object { New-NetIPAddress -InterfaceIndex $placa -IPAddress "10.99.0.$_" -PrefixLength 24 -SkipAsSource $false | Out-Null }
+  1..5 | ForEach-Object { New-NetIPAddress -InterfaceIndex $placa -IPAddress "10.99.0.$_" -PrefixLength 24 -SkipAsSource $true | Out-Null }; "rede: $(Test-NetConnection github.com -Port 443 -InformationLevel Quiet)"
   Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class Lg { [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LogonUser(string u,string d,string p,int t,int v,out IntPtr h);
@@ -19,10 +19,10 @@ public static class Lg { [DllImport("advapi32.dll", SetLastError=true, CharSet=C
 "@
 }
 Nota '02-gerar-eventos' {
-  function Smb($n, $senha, $u) { foreach ($i in 1..$n) { foreach ($k in 1..5) { net use "\\10.99.0.$k\IPC$" $senha "/user:$u" 2>&1 | Out-Null; net use "\\10.99.0.$k\IPC$" /delete /y 2>&1 | Out-Null } } }
+  function Smb($n, $senha, $u) { $lim = (Get-Date).AddSeconds(90); foreach ($i in 1..$n) { if ((Get-Date) -gt $lim) { "parou em $i"; break } foreach ($k in 1..5) { net use "\\10.99.0.$k\IPC$" $senha "/user:$u" 2>&1 | Out-Null; net use "\\10.99.0.$k\IPC$" /delete /y 2>&1 | Out-Null } } }
   $t0 = Get-Date; Smb 40 'Xk9!teste-ips' "$env:COMPUTERNAME\testeips"; "SMB certo: $(((Get-Date)-$t0).TotalSeconds) s"
   $t0 = Get-Date; Smb 20 'errada' "$env:COMPUTERNAME\naoexiste"; "SMB errado: $(((Get-Date)-$t0).TotalSeconds) s"
-  $t0 = Get-Date; "logons sem IP: $([Lg]::Varios('testeips','Xk9!teste-ips',60000,240)) em $(((Get-Date)-$t0).TotalSeconds) s"
+  $t0 = Get-Date; "logons sem IP: $([Lg]::Varios('testeips','Xk9!teste-ips',40000,150)) em $(((Get-Date)-$t0).TotalSeconds) s"
   Start-Sleep 5; Get-WinEvent -ListLog Security | Format-List RecordCount, FileSize
 }
 function Copia($de, $nome) { $p = Join-Path $env:TEMP $nome; Copy-Item (Join-Path $de 'mais-detect-protect') $p -Recurse -Force; $f = "$p\MaisDetect.Protect.psm1"; $x = [IO.File]::ReadAllText($f)

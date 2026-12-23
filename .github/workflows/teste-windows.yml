@@ -23,6 +23,7 @@ jobs:
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
+        timeout-minutes: 16
         run: .\.github\testar-ips.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
