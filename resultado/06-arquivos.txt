@@ -1,0 +1,82 @@
+
+Length LastWriteTime         FullName                                                                   
+------ -------------         --------                                                                   
+       12/23/2026 3:49:14 PM C:\ProgramData\MaisDetect\guarda                                           
+       12/23/2026 3:49:17 PM C:\ProgramData\MaisDetect\listas                                           
+       12/23/2026 3:49:07 PM C:\ProgramData\MaisDetect\modulo                                           
+       12/23/2026 3:49:07 PM C:\ProgramData\MaisDetect\nativo                                           
+       12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\relatorios                                       
+       12/23/2026 3:49:11 PM C:\ProgramData\MaisDetect\reserva                                          
+2910   12/23/2026 3:49:13 PM C:\ProgramData\MaisDetect\alertas-portas.json                              
+141    12/23/2026 3:49:19 PM C:\ProgramData\MaisDetect\arquivos-cifrados.json                           
+2045   12/23/2026 3:49:18 PM C:\ProgramData\MaisDetect\auto.log                                         
+898    12/23/2026 3:49:08 PM C:\ProgramData\MaisDetect\canarios.json                                    
+130    12/23/2026 3:48:56 PM C:\ProgramData\MaisDetect\config.json                                      
+22009  12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\estado.json                                      
+737    12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\eventos.json                                     
+71     12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\historico.json                                   
+2315   12/23/2026 3:49:01 PM C:\ProgramData\MaisDetect\instalacao.log                                   
+3433   12/23/2026 3:49:18 PM C:\ProgramData\MaisDetect\journal.json                                     
+760    12/23/2026 3:49:18 PM C:\ProgramData\MaisDetect\listas-estado.json                               
+930    12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\maisdetect.log                                   
+1076   12/23/2026 3:49:05 PM C:\ProgramData\MaisDetect\policy.json                                      
+7      12/23/2026 3:49:13 PM C:\ProgramData\MaisDetect\regras-ip.json                                   
+1283   12/23/2026 3:49:11 PM C:\ProgramData\MaisDetect\sentinela.json                                   
+2102   12/23/2026 3:49:08 PM C:\ProgramData\MaisDetect\guarda\copia-modulo-MaisDetect.Protect.psd1      
+400427 12/23/2026 3:49:08 PM C:\ProgramData\MaisDetect\guarda\copia-modulo-MaisDetect.Protect.psm1      
+66054  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-Janela.cs                    
+17692  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-Janela.Pdf.cs                
+65280  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-Janela.Protecao.cs           
+52045  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-Janela.Telas.cs              
+2734   12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-logo.jpg                     
+42654  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-maisdetect.ico               
+6546   12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.Janela.ps1        
+30416  12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.Limpeza.ps1       
+2102   12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.Protect.psd1      
+400427 12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.Protect.psm1      
+397236 12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.ps1               
+184760 12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\copia-painel-MaisDetect.Rede.ps1          
+4025   12/23/2026 3:49:14 PM C:\ProgramData\MaisDetect\guarda\estado.json                               
+0      12/23/2026 3:48:49 PM C:\ProgramData\MaisDetect\guarda\guarda.lock                               
+0      12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\guarda\journal.lock                              
+108091 12/23/2026 3:49:17 PM C:\ProgramData\MaisDetect\listas\spamhaus-drop-v4.txt                      
+5906   12/23/2026 3:49:18 PM C:\ProgramData\MaisDetect\listas\spamhaus-drop-v6.txt                      
+       12/23/2026 3:49:07 PM C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect                        
+2102   12/23/2026 3:48:33 PM C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1
+400427 12/23/2026 3:48:33 PM C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psm1
+11776  12/23/2026 3:49:07 PM C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.3A630A93EA8C8819.dll    
+22009  12/23/2026 3:49:06 PM C:\ProgramData\MaisDetect\relatorios\Teste_runnervm4wwbs.json              
+56     12/23/2026 3:49:14 PM C:\ProgramData\MaisDetect\reserva\estado.txt                               
+9216   12/23/2026 3:49:09 PM C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe                    
+346    12/23/2026 3:49:10 PM C:\ProgramData\MaisDetect\reserva\tarefas.txt                              
+66     12/23/2026 3:49:10 PM C:\ProgramData\MaisDetect\reserva\versao.txt                               
+       12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\janela                                         
+       12/23/2026 3:48:50 PM C:\Program Files\MaisDetect\limpeza                                        
+       12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\protect                                        
+6546   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\MaisDetect.Janela.ps1                          
+30416  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\MaisDetect.Limpeza.ps1                         
+397236 12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\MaisDetect.ps1                                 
+184760 12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\MaisDetect.Rede.ps1                            
+66054  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\Janela.cs                               
+17692  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\Janela.Pdf.cs                           
+65280  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\Janela.Protecao.cs                      
+52045  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\Janela.Telas.cs                         
+2734   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\logo.jpg                                
+42654  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\janela\maisdetect.ico                          
+303616 12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\janela\MaisDetect.Janela.a413538637bdf770.dll  
+       12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\protect\assinatura                             
+       12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\protect\politicas                              
+       12/23/2026 3:48:53 PM C:\Program Files\MaisDetect\protect\tests                                  
+232    12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\Desinstalar-Protect-Emergencia.cmd     
+4619   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\Desinstalar-Protect-Emergencia.ps1     
+2102   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\MaisDetect.Protect.psd1                
+400427 12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\MaisDetect.Protect.psm1                
+20733  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\README.md                              
+211    12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\Testar-Sentinela.cmd                   
+6822   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\assinatura\Assinar-Scripts.ps1         
+2989   12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\assinatura\LEIAME-ASSINATURA.md        
+753    12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\politicas\exemplo-cliente.json         
+63161  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\tests\MaisDetect.Protect.Tests.ps1     
+13407  12/23/2026 3:48:33 PM C:\Program Files\MaisDetect\protect\tests\Testar-Sentinela.ps1             
+
+

@@ -1,0 +1,1 @@
+23/12/2026 15:52:21 A janela não abriu: System.Management.Automation.RuntimeException: Compilação da janela: c:\Users\runneradmin\AppData\Local\Temp\quebrada\janela\Janela.cs(655,1) : error CS0116: A namespace cannot directly contain members such as fields or methods

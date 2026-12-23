@@ -1,0 +1,28 @@
+﻿[23/12 15:48:57] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 15:48:57] Iniciando verificação rápida...
+[23/12 15:49:06] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[23/12 15:49:06] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[23/12 15:49:06] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[23/12 15:49:06] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[23/12 15:49:06] Painel atualizado (22 KB).
+[23/12 15:49:06] Verificação concluída em 9s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 15:49:06] Iniciando verificação completa...
+[23/12 15:49:06] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 15:50:00] [Alerta] Novo serviço instalado: Serviço 'Mais Detect Reserva': "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+[23/12 15:50:00] [Critico] Ameaça detectada: Defender detectou 'Trojan:Win32/Gracing.I' em file:_C:\Users\runneradmin\AppData\Local\Temp\provjobd.exe3127174386
+[23/12 15:50:00] Painel atualizado (25 KB).
+[23/12 15:50:00] Verificação concluída em 54s. Pontuação 64 | críticos 0 | alertas 18
+[23/12 15:51:28] Iniciando verificação rápida...
+[23/12 15:51:29] Painel atualizado (26 KB).
+[23/12 15:51:29] Verificação concluída em 1s. Pontuação 64 | críticos 0 | alertas 18
+[23/12 15:52:45] Painel atualizado (26 KB).
+[23/12 15:52:45] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 15:52:45] Iniciando verificação rápida...
+[23/12 15:52:50] [Alerta] Nova porta aberta: TCP 8791 em :: (System)
+[23/12 15:52:50] Painel atualizado (25 KB).
+[23/12 15:52:50] Verificação concluída em 5s. Pontuação 64 | críticos 0 | alertas 18
+[23/12 15:52:50] Iniciando verificação completa...
+[23/12 15:52:50] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 15:52:57] Painel atualizado (26 KB).
+[23/12 15:52:57] Verificação concluída em 7s. Pontuação 64 | críticos 0 | alertas 18
+[23/12 15:54:13] [Demora] /api/contas levou 75 s.

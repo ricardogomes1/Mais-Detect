@@ -1,0 +1,52 @@
+
+
+TaskPath : \
+TaskName : Mais Detect
+State    : Running
+
+
+
+
+
+LastRunTime    : 12/23/2026 3:48:48 PM
+LastTaskResult : 267009
+
+
+
+
+
+TaskPath : \MaisDetect\
+TaskName : Protecao forca bruta
+State    : Ready
+
+
+
+
+
+LastRunTime    : 12/23/2026 3:49:49 PM
+LastTaskResult : 0
+
+
+
+
+
+TaskPath : \MaisDetect\
+TaskName : Protecao sentinela
+State    : Running
+
+
+
+
+
+LastRunTime    : 12/23/2026 3:49:49 PM
+LastTaskResult : 267009
+
+
+
+
+
+Name   : MaisDetectReserva
+Status : Running
+
+
+
