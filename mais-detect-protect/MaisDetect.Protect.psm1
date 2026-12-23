@@ -4920,9 +4920,12 @@ function Test-MDPrivateIp {
 # e para no prazo. Vai agrupando em $S.Grupos, então o que já leu vale mesmo se o prazo acabar.
 $script:MDLeitorEventos = {
     param($S)
+    # O segundo filtro só entra se este Windows recusar o primeiro (que já pula os logons sem IP dentro do serviço de eventos)
+    foreach ($filtro in @(@($S.XPath, $S.XPathReserva) | Where-Object { $_ })) {
+    $S.Erro = ''
     $leitor = $null
     try {
-        $cons = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($S.Log, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $S.XPath)
+        $cons = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($S.Log, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $filtro)
         $cons.ReverseDirection = $true
         $leitor = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($cons)
         $leitor.BatchSize = 32
@@ -4970,6 +4973,8 @@ $script:MDLeitorEventos = {
         }
     } catch { $S.Erro = [string]$_.Exception.GetBaseException().Message }
     finally { if ($leitor) { try { $leitor.Dispose() } catch { } } }
+    if (-not $S.Erro -or $S.Lidos -gt 0 -or $S.Parar) { break }
+    }
     $S.Fim = Get-Date
 }
 
@@ -5032,10 +5037,12 @@ function Get-MDConnectedIp {
     $campoIp = "Event/EventData/Data[@Name='IpAddress']"
     $campoUsr = "Event/EventData/Data[@Name='TargetUserName']"
     $campoTipo = "Event/EventData/Data[@Name='LogonType']"
+    $comIp = "Data[@Name='IpAddress']!='-' and Data[@Name='IpAddress']!='127.0.0.1' and Data[@Name='IpAddress']!='::1'"
     $lLogon = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(18, 5, 8)
-        XPath = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+        XPath = "*[System[(EventID=4624)]] and *[EventData[(Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10') and $comIp]]"
+        XPathReserva = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
     $lFalha = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $comeco.AddHours(-24); Prazo = $prazo; Max = $MaxEventos; Pos = @(19, 5, 10)
-        XPath = '*[System[(EventID=4625)]]'; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+        XPath = "*[System[(EventID=4625)]] and *[EventData[$comIp]]"; XPathReserva = '*[System[(EventID=4625)]]'; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
     $lRdp = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(2, 0, -1)
         XPath = '*[System[(EventID=1149)]]'; Campos = $null }
     $lProg = Start-MDLeitura $script:MDLeitorConexoes @{}
