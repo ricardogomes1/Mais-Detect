@@ -1,0 +1,3 @@
+Scan starting...
+Scan finished.
+Scanning D:\a\Mais-Detect\Mais-Detect found no threats.

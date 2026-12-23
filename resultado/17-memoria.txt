@@ -1,0 +1,1 @@
+compilando na memoria: True em 2.2809221 s

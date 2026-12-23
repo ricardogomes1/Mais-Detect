@@ -1,0 +1,36 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261223154853
+Username: runnervm8z2it\runneradmin
+RunAs User: runnervm8z2it\runneradmin
+Configuration Name: 
+Machine: runnervm8z2it (Microsoft Windows NT 10.0.26100.0)
+Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\a\Mais-Detect\Mais-Detect\mais-detect\MaisDetect.ps1 -Instalar
+Process ID: 9164
+PSVersion: 5.1.26100.34029
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.34029
+BuildVersion: 10.0.26100.34029
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Instalando o Mais Detect 0.20.3. Não feche esta janela.
+Windows 10.0.26100.0, PowerShell 5.1.26100.34029, pasta D:\a\Mais-Detect\Mais-Detect\mais-detect
+Preparando a janela do painel...
+Versão 0.20.3 copiada.
+PS>TerminatingError(Stop-ScheduledTask): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: The system cannot find the file specified.
+"
+Iniciando o painel (pode levar até um minuto)...
+Mais Detect 0.20.3 instalado para o cliente 'Teste'. Painel: http://localhost:8787/ (atalho na Área de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+Abrindo o painel...
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe' because it does not exist."
+Painel aberto. Pode fechar esta janela.
+**********************
+Windows PowerShell transcript end
+End time: 20261223154921
+**********************

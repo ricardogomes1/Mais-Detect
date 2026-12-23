@@ -1,0 +1,2 @@
+janelas abertas: 1 (esperado 1)
+navegadores: 0

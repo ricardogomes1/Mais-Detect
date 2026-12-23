@@ -1,0 +1,46 @@
+
+
+ProcessId       : 6600
+ParentProcessId : 2412
+SessionId       : 2
+CreationDate    : 12/23/2026 3:48:38 PM
+Name            : powershell.exe
+CommandLine     : "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE" -command ". 'D:\a\_temp\ad49927f-b708-4999-9e6e-5ef8a638ccbf.ps1'"
+
+ProcessId       : 1532
+ParentProcessId : 2640
+SessionId       : 0
+CreationDate    : 12/23/2026 3:49:14 PM
+Name            : powershell.exe
+CommandLine     : "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+
+ProcessId       : 9520
+ParentProcessId : 1776
+SessionId       : 2
+CreationDate    : 12/23/2026 3:49:17 PM
+Name            : powershell.exe
+CommandLine     : "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+
+ProcessId       : 3548
+ParentProcessId : 2640
+SessionId       : 0
+CreationDate    : 12/23/2026 3:49:32 PM
+Name            : powershell.exe
+CommandLine     : "powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Invoke-MDPeriodicTask"
+
+ProcessId       : 2848
+ParentProcessId : 2640
+SessionId       : 0
+CreationDate    : 12/23/2026 3:49:35 PM
+Name            : powershell.exe
+CommandLine     : "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+
+ProcessId       : 4624
+ParentProcessId : 940
+SessionId       : 0
+CreationDate    : 12/23/2026 3:49:35 PM
+Name            : MaisDetectReserva.exe
+CommandLine     : "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+
+
+
