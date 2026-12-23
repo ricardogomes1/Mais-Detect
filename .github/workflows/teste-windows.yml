@@ -10,14 +10,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        caso: [limpa, cima]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.caso == 'cima'
+        with:
+          ref: main
+          path: velha
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
-        run: .\.github\testar.ps1
+        run: .\.github\testar.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash
@@ -25,6 +31,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/res" && cp -r saida/* "$RUNNER_TEMP/res/"
           mkdir "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g" && git init -q && git config core.autocrlf false
           git config user.name teste && git config user.email teste@example.invalid
-          git checkout -q -b "claude/teste-resultado-${{ matrix.os }}"
+          git checkout -q -b "claude/teste-resultado-${{ matrix.os }}-${{ matrix.caso }}"
           cp -r "$RUNNER_TEMP/res" resultado && git add -A && git commit -qm "Resultado ${{ matrix.os }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD

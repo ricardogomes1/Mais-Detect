@@ -729,7 +729,7 @@ function Get-MDDefaultPolicy {
             Ativo               = $true
             SuspenderProcesso   = $true   # sinal forte (minerador conhecido, linha de comando de pool): suspende o processo
             BloquearPool        = $true   # ...e bloqueia a saída do programa e do pool no firewall (reversível)
-            CpuLimite           = 70      # % do total da CPU...
+            CpuLimite           = 30      # % do total da CPU...
             CpuMinutos          = 10      # ...por este tempo, rodando de pasta de usuário/temporária = alerta
             ProcessosPermitidos = @()     # programas que podem usar CPU/portas de pool (ex.: 'render.exe')
         }
@@ -775,6 +775,8 @@ function Import-MDPolicy {
             }
         }
     }
+    # 70% era o padrão até a 0.10.0 (nunca houve campo no painel para mudar): passa para o novo.
+    if ([int]$raw.Mineracao.CpuLimite -eq 70) { $raw.Mineracao.CpuLimite = $default.Mineracao.CpuLimite }
     # Loopback sempre na lista de exceção.
     $raw.Allowlist = @(@($raw.Allowlist) + @('127.0.0.1/32', '::1/128') | Select-Object -Unique)
     foreach ($entry in $raw.Allowlist) {
@@ -4067,6 +4069,7 @@ function Start-MDSentinel {
     $erroGeral = ''
     $fim = $false
     $logArq = Join-Path (Get-MDDataPath) 'auto.log'
+    $minEstado = New-MDMiningState
 
     while (-not $fim) {
         $sent = $null
@@ -4095,7 +4098,6 @@ function Start-MDSentinel {
             foreach ($f in $script:MDLoginSources) { [void]$sent.VigiarLog($f.Nome, $f.Log, $f.XPath) }
             $rwAtivo = [bool]$Policy.Ransomware.Ativo
             $minAtivo = [bool]$Policy.Mineracao.Ativo
-            $minEstado = New-MDMiningState
             $pastas = @()
             if ($rwAtivo -or $minAtivo) { [void]$sent.VigiarLog('Processos (4688)', 'Security', '*[System[(EventID=4688)]]') }
             if ($rwAtivo) {
@@ -4113,7 +4115,7 @@ function Start-MDSentinel {
             Write-MDLog "Sentinela v$versao iniciada (modo $script:MDSentinelModo): $fontesOk fontes ativas; pastas vigiadas: $($pastas -join ', ')."
             $proxPulso = Get-Date
             $proxPolitica = (Get-Date).AddSeconds(30)
-            $proxMinuto = (Get-Date).AddSeconds(60)
+            $proxMinuto = (Get-Date).AddSeconds(15)   # a 1a verificação de mineração vem logo
             $proxGuarda = (Get-Date).AddSeconds(45)
             $reiniciarEm = (Get-Date).AddHours(6)   # pega discos e pastas compartilhadas novos
 
@@ -5074,8 +5076,9 @@ function Test-MDMinerCommand {
     param([string]$Nome, [string]$Linha)
     $base = ''
     if ($Nome) { $base = [IO.Path]::GetFileNameWithoutExtension(([string]$Nome).Trim('"')).ToLower() }
-    if ($base -and $script:MDMinerNames -contains $base) { return "programa de mineração conhecido ($base)" }
-    if ($Linha -and $Linha -match $script:MDMinerCmdPattern) {
+    if ($base -and ($script:MDMinerNames -contains $base -or $base -match '^(xmrig|xmr-stak|srbminer|cpuminer|phoenixminer|lolminer|teamredminer|nbminer|nanominer)[-_.\d]')) { return "programa de mineração conhecido ($base)" }
+    $aberta = Expand-MDCommand $Linha
+    if ($aberta -and $aberta -match $script:MDMinerCmdPattern) {
         $t = $Linha
         if ($t.Length -gt 200) { $t = $t.Substring(0, 200) + '...' }
         return "linha de comando de mineração ($($Matches[0])): $t"
@@ -5112,7 +5115,7 @@ function Test-MDUserWritablePath {
 }
 
 function New-MDMiningState {
-    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Conteudo = @{}; ProxPersistencia = [datetime]::MinValue; Ultima = $null }
+    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Conteudo = @{}; ProxPersistencia = [datetime]::MinValue; Ultima = $null; Escondida = 0; FalhasInicio = @(); InicioEm = $null; InicioItens = 0; FalhaLog = $null }
 }
 
 # YARA que vem na aba Limpeza do Mais Detect: usa muita CPU enquanto varre. Só vale para o arquivo exato (SHA-256).
@@ -5127,10 +5130,122 @@ function Test-MDLimpezaYara {
     try { return (Get-MDSha256 $Caminho) -eq $script:MDLimpezaYara[$Base] } catch { return $false }
 }
 
+# Processos do Windows que mineradores usam de esconderijo (o programa verdadeiro é trocado na memória).
+$script:MDHollowHosts = @('svchost', 'conhost', 'notepad', 'dllhost', 'attrib', 'nslookup', 'dialer', 'regasm', 'regsvcs', 'vbc', 'msbuild', 'addinprocess',
+    'systeminfo', 'taskhost', 'taskhostw', 'runtimebroker', 'sihost', 'searchindexer', 'calc', 'mspaint', 'help', 'timeout')
+# Destes, nenhum conversa com a internet sozinho nem usa muita CPU em uso normal.
+$script:MDQuietHosts = @('conhost', 'notepad', 'attrib', 'nslookup', 'dialer', 'regasm', 'regsvcs', 'addinprocess', 'systeminfo', 'calc', 'mspaint', 'help', 'timeout')
+$script:MDPoolDomain = '(?i)(^|\.)((nicehash|minexmr|supportxmr|nanopool|moneroocean|2miners|f2pool|ethermine|unmineable|c3pool|hashvault|minergate|herominers|hashcity|xmrpool|zpool|prohashing|woolypooly|flexpool|hiveon|miningpoolhub|rplant|zergpool|monerohash|gntl|skypool|dwarfpool|crypto-pool|poolin|viabtc|antpool|ravenminer|k1pool|ekapool)\.(com|net|org|io|pro|me|stream|network|eu|xyz|fr|uk|to|co|cz|online)|donate\.(v2\.|ssl\.)?xmrig\.com)$'
+$script:MDDownloadPattern = '(?i)(downloadstring|downloadfile|downloaddata|invoke-webrequest|invoke-restmethod|\biwr\b|start-bitstransfer|certutil.{0,60}urlcache|bitsadmin.{0,60}transfer|mshta(\.exe)?["'']?\s+["'']?https?:)'
+$script:MDMinerTestFolder = 'TesteMaisDetect'
+
+function Expand-MDCommand {
+    # Junta à linha de comando o texto escondido em "powershell -enc <base64>".
+    param([string]$Linha)
+    if (-not $Linha) { return '' }
+    $r = $Linha
+    foreach ($m in [regex]::Matches($Linha, '(?i)\s[-/]e[a-z]*\s+["'']?([A-Za-z0-9+/=]{24,})')) {
+        try { $r += ' ' + [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups[1].Value)) } catch { }
+    }
+    return $r
+}
+
+function Get-MDProcessTable {
+    # Processos com caminho, linha de comando e tempo de CPU (100 ns). Se o WMI falhar, segue sem a linha de comando.
+    param([object]$Falhas)
+    $lista = @()
+    try { $lista = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine, ExecutablePath, KernelModeTime, UserModeTime -OperationTimeoutSec 30 -ErrorAction Stop | Where-Object { $_ }) }
+    catch { [void]$Falhas.Add("lista de processos pelo WMI: $($_.Exception.Message)") }
+    if ($lista.Count -ge 3) { return $lista }
+    if ($Falhas.Count -eq 0) { [void]$Falhas.Add('o WMI não devolveu os processos') }
+    return @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+        $cam = ''; $tmp = 0
+        try { $cam = [string]$_.Path } catch { }
+        try { $tmp = [long]$_.TotalProcessorTime.Ticks } catch { }
+        [pscustomobject]@{ ProcessId = $_.Id; Name = "$($_.ProcessName).exe"; CommandLine = ''; ExecutablePath = $cam; KernelModeTime = $tmp; UserModeTime = 0 }
+    })
+}
+
+function Get-MDOutboundConnection {
+    # Conexões abertas com endereços públicos: Pid, Ip, Porta.
+    param([object]$Falhas)
+    $brutas = @()
+    try {
+        $brutas = @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { [string]$_.State -eq 'Established' -or [string]$_.State -eq 'SynSent' } |
+            ForEach-Object { [pscustomobject]@{ Pid = [int]$_.OwningProcess; Ip = [string]$_.RemoteAddress; Porta = [int]$_.RemotePort } })
+    } catch {
+        # Plano B: netstat. O nome do estado muda com o idioma, então vale a porta remota diferente de 0.
+        try {
+            $brutas = @(& netstat.exe -ano 2>$null | ForEach-Object {
+                if ($_ -match '^\s*TCP\s+\S+\s+\[?([0-9A-Fa-f:.%]+?)\]?:(\d+)\s+\S.*\s(\d+)\s*$' -and [int]$Matches[2] -gt 0) { [pscustomobject]@{ Pid = [int]$Matches[3]; Ip = $Matches[1]; Porta = [int]$Matches[2] } }
+            })
+        } catch { [void]$Falhas.Add("conexões de rede: $($_.Exception.Message)") }
+    }
+    foreach ($b in $brutas) {
+        $ip = ConvertTo-MDCleanIp $b.Ip
+        if (-not $ip -or (Test-MDPrivateIp $ip)) { continue }
+        [pscustomobject]@{ Pid = $b.Pid; Ip = $ip; Porta = $b.Porta }
+    }
+}
+
+function Get-MDPoolAddress {
+    # Endereços de pool de mineração que esta máquina consultou (memória do DNS): IP -> nome. Pega pool na porta 443.
+    $r = @{}
+    if (-not (Test-MDCommand 'Get-DnsClientCache')) { return $r }
+    foreach ($d in @(Get-DnsClientCache -ErrorAction SilentlyContinue)) {
+        if (-not $d) { continue }
+        $n = [string]$d.Entry
+        if ($n -notmatch $script:MDPoolDomain) { continue }
+        $k = [string]$d.Data
+        if (-not $k) { $k = $n }
+        $r[$k] = $n
+    }
+    return $r
+}
+
+function Get-MDFileMark {
+    # Examina o arquivo por dentro, uma vez por versão do arquivo. Devolve Marcas (texto), Quantas e Assinatura.
+    param([string]$Caminho, [hashtable]$Estado)
+    $chave = $Caminho
+    try { $fi = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop; $chave = "$Caminho|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)" } catch { return $null }
+    if ($Estado.Conteudo.ContainsKey($chave)) { return $Estado.Conteudo[$chave] }
+    $m = [string](Test-MDMinerFile $Caminho)
+    $n = 0
+    $sig = ''
+    if ($m) { $n = @($m -split ', ').Count; $sig = Get-MDFileSignature $Caminho }
+    # Programa assinado pode citar mineração (antivírus, por exemplo): não conta.
+    if ($sig -eq 'Valida') { $m = ''; $n = 0 }
+    $r = @{ Marcas = $m; Quantas = $n; Assinatura = $sig }
+    $Estado.Conteudo[$chave] = $r
+    return $r
+}
+
+function Test-MDMinerConfig {
+    # config.json de minerador (XMRig e parecidos) ao lado do programa: pega o arquivo compactado, sem textos dentro.
+    param([string]$Caminho)
+    try {
+        $arq = Join-Path (Split-Path -Parent $Caminho) 'config.json'
+        if (-not [IO.File]::Exists($arq) -or (New-Object IO.FileInfo($arq)).Length -gt 200KB) { return $false }
+        $t = [IO.File]::ReadAllText($arq)
+        return ($t -match '"pools"\s*:' -and $t -match '"(donate-level|randomx|rig-id|algo|coin)"\s*:')
+    } catch { return $false }
+}
+
+function Write-MDMiningReport {
+    # O que foi verificado, para o painel mostrar (mineracao.json).
+    param([object]$Info)
+    $arq = Join-Path (Get-MDDataPath) 'mineracao.json'
+    try {
+        [IO.File]::WriteAllText("$arq.tmp", (ConvertTo-Json -Compress -InputObject $Info -Depth 5), (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath "$arq.tmp" -Destination $arq -Force -ErrorAction Stop
+    } catch { Write-MDLog "Mineração: não gravei o resumo da verificação: $($_.Exception.Message)" }
+}
+
 function Get-MDMiningScan {
     <#
         Varredura dos processos em execução (chamada a cada minuto pela Sentinela).
-        Devolve as detecções: Pid, Nome, Caminho, Motivo, Forte, Ips (do pool).
+        Devolve as detecções: Pid, Nome, Caminho, Motivo, Forte, Ips (do pool), Prova.
+        Não depende da CPU: minerador costuma se limitar a 50% ou menos para não ser notado.
     #>
     param([hashtable]$Estado, [object]$Policy)
     $cfg = $Policy.Mineracao
@@ -5138,106 +5253,270 @@ function Get-MDMiningScan {
     $minutos = [int]$cfg.CpuMinutos
     $permitidos = @(@($cfg.ProcessosPermitidos) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension(([string]$_)).ToLower() })
     $agora = Get-Date
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
     $nCpu = [Environment]::ProcessorCount
     if ($nCpu -lt 1) { $nCpu = 1 }
-
-    $pool = @{}
-    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
-        if ($script:MDPoolPorts -notcontains [int]$c.RemotePort) { continue }
-        $ip = ConvertTo-MDCleanIp ([string]$c.RemoteAddress)
-        if (-not $ip -or (Test-MDPrivateIp $ip)) { continue }
-        $k = [int]$c.OwningProcess
-        if (-not $pool.ContainsKey($k)) { $pool[$k] = New-Object System.Collections.Generic.List[string] }
-        $item = "${ip}:$($c.RemotePort)"
-        if (-not $pool[$k].Contains($item)) { $pool[$k].Add($item) }
+    $falhas = New-Object System.Collections.ArrayList
+    $saida = New-Object System.Collections.Generic.List[object]
+    $detectar = {
+        param($id, $nome, $caminho, $motivo, $forte, $ips, $pct, $prova)
+        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = @($ips); Cpu = [int]$pct; Prova = $prova })
     }
 
-    $saida = New-Object System.Collections.Generic.List[object]
-    $vistos = @{}
-    $procs = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine, ExecutablePath, KernelModeTime, UserModeTime -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)
+    # Conexões: porta de pool, ou endereço que o DNS ligou a um pool conhecido (qualquer porta)
+    $dns = @{}
+    try { $dns = Get-MDPoolAddress } catch { [void]$falhas.Add("consultas de DNS: $($_.Exception.Message)") }
+    $porta = @{}; $nomePool = @{}; $externas = @{}; $nCon = 0
+    foreach ($c in @(Get-MDOutboundConnection -Falhas $falhas)) {
+        $nCon++
+        $k = $c.Pid
+        $externas[$k] = 1 + [int]$externas[$k]
+        $item = "$($c.Ip):$($c.Porta)"
+        if ($script:MDPoolPorts -contains $c.Porta) { $porta[$k] = @(@($porta[$k]) + $item | Where-Object { $_ } | Select-Object -Unique) }
+        if ($dns.ContainsKey($c.Ip)) {
+            $nomePool[$k] = @(@($nomePool[$k]) + "$item ($($dns[$c.Ip]))" | Where-Object { $_ } | Select-Object -Unique)
+            if ($c.Porta -ne 443 -and $c.Porta -ne 80) { $porta["dns$k"] = $true }
+        }
+    }
+
+    # 1a passada: uso de CPU de todos os processos desde a última varredura
+    $procs = @(Get-MDProcessTable -Falhas $falhas)
+    $vistos = @{}; $soma = 0.0; $ocioso = -1.0; $temVirtual = $false
+    foreach ($p in $procs) {
+        $id = [int]$p.ProcessId
+        $nome = [string]$p.Name
+        $vistos[$id] = $true
+        if ($nome -ieq 'vmms.exe' -or $nome -ieq 'vmcompute.exe') { $temVirtual = $true }
+        $tempo = [long]$p.KernelModeTime + [long]$p.UserModeTime
+        $pct = 0.0; $altos = 0; $medios = 0
+        $ant = $Estado.Cpu[$id]
+        if ($ant -and $ant.Nome -eq $nome) {
+            $decorrido = ($agora - $ant.Quando).Ticks
+            if ($decorrido -gt 0) { $pct = 100.0 * ($tempo - $ant.Tempo) / ($decorrido * $nCpu) }
+            if ($pct -ge $limite) { $altos = $ant.Altos + 1 }
+            if ($pct -ge 25) { $medios = [int]$ant.Medios + 1 }
+        } elseif ($Estado.Ultima -and $id -gt 4) {
+            $dec = ($agora - $Estado.Ultima).Ticks
+            if ($dec -gt 0) { $soma += [Math]::Min(100.0, 100.0 * $tempo / ($dec * $nCpu)) }
+        }
+        $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = $altos; Medios = $medios; Pct = $pct }
+        if ($id -eq 0) { if ($ant) { $ocioso = $pct } } else { $soma += $pct }
+    }
+
+    # 2a passada: cada processo
+    $exame = New-Object System.Collections.Generic.List[object]
     foreach ($p in $procs) {
         $id = [int]$p.ProcessId
         if ($id -le 4 -or $id -eq $PID) { continue }
-        $vistos[$id] = $true
         $nome = [string]$p.Name
         $base = [IO.Path]::GetFileNameWithoutExtension($nome).ToLower()
         if ($permitidos -contains $base) { continue }
         $caminho = [string]$p.ExecutablePath
         if (Test-MDLimpezaYara $base $caminho) { continue }
-        # Processo do Windows de verdade sai aqui; svchost.exe ou explorer.exe rodando de outra pasta é disfarce.
+        $linha = [string]$p.CommandLine
+        $pct = $Estado.Cpu[$id].Pct; $altosAgora = $Estado.Cpu[$id].Altos; $medios = $Estado.Cpu[$id].Medios
+        $doWindows = ($caminho -and (Test-MDSystemPath $caminho))
+        $ips = @($porta[$id] | Where-Object { $_ })
+        $pools = @($nomePool[$id] | Where-Object { $_ })
+        $motivo = Test-MDMinerCommand -Nome $nome -Linha $linha
+
+        # Processo do Windows, na pasta do Windows: o arquivo é bom, mas a memória pode ter sido trocada por um minerador.
+        if ($doWindows -and ($script:MDHollowHosts -contains $base)) {
+            if ($motivo) { & $detectar $id $nome $caminho "processo do Windows usado como esconderijo: $motivo" $true $ips $pct 'Injetado'; continue }
+            if ($base -eq 'svchost' -and $linha -and $linha -notmatch '(?i)\s-k\s') { & $detectar $id $nome $caminho 'svchost.exe aberto sem os parâmetros normais do Windows: sinal de programa escondido dentro dele. Rode a aba Limpeza' $false $ips $pct ''; continue }
+            if (($script:MDQuietHosts -contains $base) -and [int]$externas[$id] -gt 0 -and $medios -ge 2) { & $detectar $id $nome $caminho "programa do Windows que não usa internet está conectado para fora com CPU em $([int]$pct)%: sinal de minerador escondido dentro dele. Rode a aba Limpeza" $false $ips $pct ''; continue }
+        }
+        # Processo essencial de verdade sai aqui; svchost.exe ou explorer.exe rodando de outra pasta é disfarce.
         $disfarce = $false
         if ($script:MDProtectedProcesses -contains $base) {
-            if (-not $caminho -or (Test-MDSystemPath $caminho)) { continue }
+            if (-not $caminho -or $doWindows) {
+                if ($ips.Count -gt 0 -or $pools.Count -gt 0) { & $detectar $id $nome $caminho "processo do Windows conectado a pool de mineração ($(@($pools + $ips) -join ', ')): rode a aba Limpeza" $false $ips $pct '' }
+                continue
+            }
             $disfarce = $true
         }
 
-        # CPU desde a última varredura (KernelModeTime/UserModeTime em unidades de 100 ns)
-        $tempo = [long]$p.KernelModeTime + [long]$p.UserModeTime
-        $pct = 0.0
-        $ant = $Estado.Cpu[$id]
-        if ($ant -and $ant.Nome -eq $nome) {
-            $decorrido = ($agora - $ant.Quando).Ticks
-            if ($decorrido -gt 0) { $pct = 100.0 * ($tempo - $ant.Tempo) / ($decorrido * $nCpu) }
-            $altos = 0
-            if ($pct -ge $limite) { $altos = $ant.Altos + 1 }
-            $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = $altos }
-        } else {
-            $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = 0 }
-        }
-        $altosAgora = $Estado.Cpu[$id].Altos
-        $ips = @()
-        if ($pool.ContainsKey($id)) { $ips = $pool[$id].ToArray() }
-
-        $motivo = Test-MDMinerCommand -Nome $nome -Linha ([string]$p.CommandLine)
         $forte = [bool]$motivo
         $prova = ''
         if ($forte) {
             $prova = 'Linha'
-            if ($script:MDMinerNames -contains $base) { $prova = 'Nome' }
+            if ($motivo -like 'programa de mineração conhecido*') { $prova = 'Nome' }
         }
-        # CPU alta em pasta onde qualquer um grava: olha dentro do arquivo (minerador com nome trocado). Uma vez por arquivo.
-        if (-not $forte -and $altosAgora -ge 2 -and $caminho -and ($disfarce -or $ips.Count -gt 0 -or (Test-MDUserWritablePath $caminho) -or -not (Test-MDSystemPath $caminho)) -and ($script:MDHostPrograms -notcontains $base)) {
-            if (-not $Estado.Conteudo.ContainsKey($caminho)) {
-                $marcas = Test-MDMinerFile $caminho
-                # Programa assinado pode citar mineração (antivírus, por exemplo): não conta.
-                if ($marcas -and (Get-MDFileSignature $caminho) -eq 'Valida') { $marcas = '' }
-                $Estado.Conteudo[$caminho] = $marcas
-            }
-            if ($Estado.Conteudo[$caminho]) {
-                $forte = $true
-                $prova = 'Conteudo'
-                $motivo = "minerador com nome trocado (o arquivo contém: $($Estado.Conteudo[$caminho])), CPU em $([int]$pct)%"
-            }
-        }
+        $navegador = $script:MDBrowsers -contains $base
+        $interpretador = $script:MDHostPrograms -contains $base
         if (-not $forte -and $disfarce -and $altosAgora -ge 2) {
-            $forte = $true
-            $prova = 'Disfarce'
+            $forte = $true; $prova = 'Disfarce'
             $motivo = "programa com nome do Windows rodando fora da pasta do Windows, CPU em $([int]$pct)%"
         }
-        if (-not $motivo -and $disfarce) { $motivo = 'programa com nome do Windows rodando fora da pasta do Windows; confira' }
+        # Conectado a um pool conhecido pelo nome: vale em qualquer porta. Na 443 pede CPU junto (o endereço pode ser compartilhado).
+        if (-not $forte -and $pools.Count -gt 0 -and -not $navegador -and ($medios -ge 2 -or ($porta["dns$id"] -and -not $interpretador))) {
+            $forte = $true; $prova = 'Rede'; $ips = @($ips + @($pools | ForEach-Object { ($_ -split ' ')[0] }) | Select-Object -Unique)
+            $motivo = "conectado a pool de mineração: $($pools -join ', '), CPU em $([int]$pct)%"
+        }
         if (-not $forte -and $ips.Count -gt 0 -and $altosAgora -ge 2) {
-            $forte = $true
-            $prova = 'Rede'
+            $forte = $true; $prova = 'Rede'
             $motivo = "conexão a porta de pool de mineração ($($ips -join ', ')) com CPU em $([int]$pct)%"
         }
+        if (-not $forte -and $caminho -and -not $doWindows -and -not $interpretador -and (Test-MDMinerConfig $caminho)) {
+            if ($medios -ge 2) { $forte = $true; $prova = 'Linha'; $motivo = "arquivo de configuração de minerador (config.json com pools) ao lado do programa, CPU em $([int]$pct)%" }
+            elseif (-not $motivo) { $motivo = 'arquivo de configuração de minerador (config.json com pools) ao lado do programa; confira' }
+        }
+        if (-not $motivo -and $disfarce) { $motivo = 'programa com nome do Windows rodando fora da pasta do Windows; confira' }
+        if (-not $motivo -and $pools.Count -gt 0 -and -not $navegador) { $motivo = "conectado a endereço de pool de mineração ($($pools -join ', ')); confira o programa" }
         if (-not $motivo -and $ips.Count -gt 0) { $motivo = "conexão a porta usada por pools de mineração ($($ips -join ', ')); confira o programa" }
         if (-not $motivo -and $altosAgora -ge $minutos -and (Test-MDUserWritablePath $caminho)) {
             $motivo = "CPU acima de $([int]$limite)% há $altosAgora min, rodando de pasta de usuário/temporária; pode ser mineração escondida"
         }
-        if (-not $motivo) { continue }
-        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = $ips; Cpu = [int]$pct; Prova = $prova })
+        if (-not $motivo -and $medios -ge $minutos -and $caminho -and -not $doWindows -and -not $interpretador -and [int]$externas[$id] -gt 0 -and (Get-MDFileSignature $caminho) -eq 'Invalida') {
+            $motivo = "programa sem assinatura usando $([int]$pct)% da CPU há $medios min e conectado à internet; confira se é um sistema seu"
+        }
+        # Ainda não é certeza: o exame do arquivo por dentro decide (abaixo).
+        if (-not $forte -and $caminho -and -not $doWindows -and -not $interpretador) {
+            $peso = $pct
+            if ($disfarce -or $ips.Count -gt 0 -or $pools.Count -gt 0) { $peso += 500 }
+            if (Test-MDUserWritablePath $caminho) { $peso += 200 }
+            $exame.Add([pscustomobject]@{ Peso = $peso; Id = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Ips = $ips; Pct = $pct; Medios = $medios })
+            continue
+        }
+        if ($motivo) { & $detectar $id $nome $caminho $motivo $forte $ips $pct $prova }
     }
+
+    # Exame por dentro de TODO programa fora da pasta do Windows. Cada arquivo é lido uma vez; o que não couber em 10 s fica para o próximo minuto.
+    $fila = 0
+    foreach ($e in @($exame | Sort-Object Peso -Descending)) {
+        $m = $null
+        if ($relogio.Elapsed.TotalSeconds -lt 10) { $m = Get-MDFileMark -Caminho $e.Caminho -Estado $Estado } else { $fila++ }
+        if ($m -and $m.Quantas -ge 3) {
+            # Sem CPU alta pede mais certeza: 4 marcas e nenhuma assinatura.
+            if (($m.Quantas -ge 4 -and $m.Assinatura -eq 'Invalida') -or $e.Medios -ge 2) {
+                & $detectar $e.Id $e.Nome $e.Caminho "minerador com nome trocado (o arquivo contém: $($m.Marcas)), CPU em $([int]$e.Pct)%" $true $e.Ips $e.Pct 'Conteudo'
+                continue
+            }
+            & $detectar $e.Id $e.Nome $e.Caminho "o arquivo tem marcas de minerador ($($m.Marcas)); confira" $false $e.Ips $e.Pct ''
+            continue
+        }
+        if ($e.Motivo) { & $detectar $e.Id $e.Nome $e.Caminho $e.Motivo $false $e.Ips $e.Pct '' }
+    }
+
+    # CPU ocupada que nenhum processo visível explica: minerador escondido por rootkit. Em servidor Hyper-V a conta não vale.
+    $total = -1
+    if ($ocioso -ge 0) {
+        $total = [int][Math]::Max(0.0, [Math]::Min(100.0, 100.0 - $ocioso))
+        if (-not $temVirtual -and $nCpu -lt 64 -and ($total - $soma) -ge 40) { $Estado.Escondida = 1 + [int]$Estado.Escondida } else { $Estado.Escondida = 0 }
+        if ($Estado.Escondida -ge 10) { & $detectar 0 'processo escondido' '' "a CPU está em $total%, mas os programas visíveis somam só $([int]$soma)%: pode haver um programa escondido do Windows. Rode a aba Limpeza" $false @() $total '' }
+    }
+
     # Serviço, tarefa ou inicialização de mineração (mesmo parado): na partida e a cada 30 min.
     if ($agora -ge $Estado.ProxPersistencia) {
         $Estado.ProxPersistencia = $agora.AddMinutes(30)
-        try { foreach ($i in @(Get-MDMinerPersistence -Policy $Policy)) { $saida.Add($i) } }
-        catch { Write-MDLog "Mineração: falha ao conferir serviços e tarefas: $($_.Exception.Message)" }
+        $Estado.FalhasInicio = New-Object System.Collections.ArrayList
+        try { foreach ($i in @(Get-MDMinerPersistence -Policy $Policy -Estado $Estado)) { $saida.Add($i) } }
+        catch {
+            [void]$Estado.FalhasInicio.Add("serviços e tarefas: $($_.Exception.Message)")
+            Write-MDLog "Mineração: falha ao conferir serviços e tarefas: $($_.Exception.Message)"
+        }
+        $Estado.InicioEm = $agora
     }
     foreach ($k in @($Estado.Cpu.Keys)) { if (-not $vistos.ContainsKey($k)) { $Estado.Cpu.Remove($k) } }
     foreach ($k in @($Estado.Silencio.Keys)) { if ($Estado.Silencio[$k] -lt $agora) { $Estado.Silencio.Remove($k) } }
     foreach ($k in @($Estado.Tratados.Keys)) { if ($Estado.Tratados[$k] -lt $agora.AddDays(-1)) { $Estado.Tratados.Remove($k) } }
+    if ($Estado.Conteudo.Count -gt 5000) { $Estado.Conteudo.Clear() }
     $Estado.Ultima = $agora
+
+    # Resumo para o painel
+    $top = New-Object System.Collections.ArrayList
+    foreach ($p in @($procs | Where-Object { [int]$_.ProcessId -gt 0 -and $Estado.Cpu.ContainsKey([int]$_.ProcessId) } | Sort-Object { $Estado.Cpu[[int]$_.ProcessId].Pct } -Descending | Select-Object -First 5)) {
+        $id = [int]$p.ProcessId
+        $t = New-Object System.Collections.Specialized.OrderedDictionary
+        $t.Add('Nome', [string]$p.Name); $t.Add('Pid', $id); $t.Add('Caminho', [string]$p.ExecutablePath)
+        $t.Add('Cpu', [Math]::Round([double]$Estado.Cpu[$id].Pct, 1)); $t.Add('Externas', [int]$externas[$id])
+        [void]$top.Add($t)
+    }
+    $sus = New-Object System.Collections.ArrayList
+    foreach ($s in @($saida | Select-Object -First 10)) { [void]$sus.Add("$($s.Nome) (PID $($s.Pid)): $($s.Motivo)") }
+    foreach ($f in @($Estado.FalhasInicio)) { if ($f) { [void]$falhas.Add($f) } }
+    $inicioEm = ''
+    if ($Estado.InicioEm) { $inicioEm = $Estado.InicioEm.ToString('o') }
+    $r = New-Object System.Collections.Specialized.OrderedDictionary
+    $r.Add('Quando', $agora.ToString('o')); $r.Add('Processos', $procs.Count); $r.Add('Conexoes', $nCon)
+    $r.Add('Examinados', $Estado.Conteudo.Count); $r.Add('NaFila', $fila); $r.Add('Inicializacao', [int]$Estado.InicioItens); $r.Add('InicializacaoEm', $inicioEm)
+    $r.Add('Cpu', $total); $r.Add('Segundos', [Math]::Round($relogio.Elapsed.TotalSeconds, 1)); $r.Add('Top', $top); $r.Add('Suspeitos', $sus); $r.Add('Falhas', $falhas)
+    Write-MDMiningReport $r
+    # Falha não pode passar em silêncio: vai para o registro (1 vez por hora).
+    if ($falhas.Count -gt 0 -and (-not $Estado.FalhaLog -or $agora -ge $Estado.FalhaLog)) { $Estado.FalhaLog = $agora.AddHours(1); Write-MDLog "Mineração: verificação incompleta: $($falhas -join '; ')" }
     return $saida.ToArray()
+}
+
+function Start-MDMinerTest {
+    <#
+    .SYNOPSIS
+        Teste do vigia de mineração com dois programas inofensivos (cópias do cmd.exe paradas, sem usar CPU nem internet):
+        um com nome de minerador e outro com nome comum e textos de minerador dentro do arquivo.
+    #>
+    [CmdletBinding()]
+    param()
+    $pol = Import-MDPolicy
+    if (-not [bool]$pol.Mineracao.Ativo) { throw 'A vigia de mineração está desligada. Ligue em Alterar configuração.' }
+    if (-not [bool]$pol.Remocao.Ativo) { throw 'A remoção automática está desligada na política.' }
+    if (-not (Get-MDSentinelStatus).Rodando) { throw 'O monitor em segundo plano não está rodando. Sem ele nenhum minerador é pego.' }
+    $pasta = Join-Path $env:ProgramData $script:MDMinerTestFolder
+    [void][IO.Directory]::CreateDirectory($pasta)
+    $cmd = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
+    $b = [IO.File]::ReadAllBytes($cmd)
+    $sufixo = (New-MDId).Substring(0, 6)
+    # Os bytes no fim mudam o arquivo a cada teste: restaurar um teste antigo não libera o próximo.
+    $marca = [Text.Encoding]::ASCII.GetBytes(" teste-$sufixo ")
+    $textos = [Text.Encoding]::ASCII.GetBytes(" stratum+tcp:// donate-level xmrig randomx cryptonight mining.subscribe TESTE DO MAIS DETECT ")
+    $itens = @()
+    foreach ($x in @(@('Minerador conhecido (xmrig.exe)', 'xmrig.exe', $marca), @('Minerador com nome trocado e sem usar CPU', "atualizador-$sufixo.exe", ($textos + $marca)))) {
+        $arq = Join-Path $pasta $x[1]
+        $it = [pscustomobject]@{ Rotulo = $x[0]; Caminho = $arq; Processo = $null; Inicio = (Get-Date); Resultado = ''; Segundos = 0; Detalhe = '' }
+        try {
+            [IO.File]::WriteAllBytes($arq, [byte[]]($b + $x[2]))
+            $si = New-Object Diagnostics.ProcessStartInfo
+            $si.FileName = $arq; $si.Arguments = '/q /k'; $si.UseShellExecute = $false; $si.CreateNoWindow = $true; $si.WorkingDirectory = $pasta
+            $si.RedirectStandardInput = $true   # fica parado esperando um texto que nunca vem
+            $it.Inicio = Get-Date
+            $it.Processo = [Diagnostics.Process]::Start($si)
+        } catch { $it.Resultado = 'Barrado'; $it.Detalhe = "Não consegui abrir o programa de teste (outro antivírus pode ter barrado): $($_.Exception.Message)" }
+        $itens += $it
+    }
+    Write-MDLog 'Teste do vigia de mineração iniciado pelo painel.'
+    return [pscustomobject]@{ Pasta = $pasta; Inicio = (Get-Date); Itens = $itens; Fim = $false }
+}
+
+function Update-MDMinerTest {
+    # Confere o andamento do teste. No fim (ou após 4 minutos) fecha o que sobrou e apaga a pasta.
+    param([Parameter(Mandatory)][object]$Teste)
+    if ($Teste.Fim) { return $Teste }
+    $venceu = ((Get-Date) - $Teste.Inicio).TotalSeconds -gt 240
+    $acoes = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' })
+    foreach ($i in $Teste.Itens) {
+        if ($i.Resultado) { continue }
+        $vivo = ($i.Processo -and -not $i.Processo.HasExited)
+        $existe = Test-Path -LiteralPath $i.Caminho
+        $seg = [int]((Get-Date) - $i.Inicio).TotalSeconds
+        $a = @($acoes | Where-Object { [string]$_.Alvo -ieq $i.Caminho } | Select-Object -Last 1)
+        if (-not $vivo -and -not $existe -and $a.Count -gt 0) {
+            $i.Resultado = 'Pego'
+            try { $i.Segundos = [int][Math]::Max(1, (([datetime]$a[0].CriadoEm) - $i.Inicio).TotalSeconds) } catch { $i.Segundos = $seg }
+            $i.Detalhe = [string]$a[0].Motivo
+        } elseif (-not $vivo -and $seg -gt 25 -and $a.Count -eq 0) {
+            $i.Resultado = 'Barrado'; $i.Segundos = $seg; $i.Detalhe = 'O programa de teste foi fechado, mas não pelo Mais Detect. Provavelmente outro antivírus agiu antes.'
+        } elseif ($venceu) {
+            $i.Resultado = 'Falhou'; $i.Segundos = $seg; $i.Detalhe = 'O Mais Detect não removeu o programa de teste em 4 minutos. Mande o registro da proteção para análise.'
+        }
+    }
+    if (@($Teste.Itens | Where-Object { -not $_.Resultado }).Count -eq 0) {
+        $Teste.Fim = $true
+        foreach ($i in $Teste.Itens) {
+            if ($i.Processo) { try { if (-not $i.Processo.HasExited) { $i.Processo.Kill(); [void]$i.Processo.WaitForExit(3000) } } catch { }; $i.Processo.Dispose(); $i.Processo = $null }
+            Remove-Item -LiteralPath $i.Caminho -Force -ErrorAction SilentlyContinue
+        }
+        Remove-Item -LiteralPath $Teste.Pasta -Force -ErrorAction SilentlyContinue
+        Write-MDLog "Teste do vigia de mineração: $(@($Teste.Itens | ForEach-Object { "$($_.Rotulo) = $($_.Resultado) em $($_.Segundos) s" }) -join '; ')."
+    }
+    return $Teste
 }
 
 function Invoke-MDMiningResponse {
@@ -5253,7 +5532,8 @@ function Invoke-MDMiningResponse {
     if (-not $Estado) { $Estado = New-MDMiningState }
     $cfg = $Policy.Mineracao
     $d = $Deteccao
-    $quem = "$($d.Nome) (PID $($d.Pid))"
+    $quem = [string]$d.Nome
+    if ([int]$d.Pid -gt 0) { $quem += " (PID $($d.Pid))" }
     if ($d.Caminho) { $quem += " em $($d.Caminho)" }
     $agora = Get-Date
     $base = ''
@@ -5262,7 +5542,7 @@ function Invoke-MDMiningResponse {
     $prova = ''
     if ($d.PSObject.Properties.Name -contains 'Prova') { $prova = [string]$d.Prova }
     if (-not $prova -and $d.Forte) {
-        if ($script:MDMinerNames -contains $base) { $prova = 'Nome' } else { $prova = 'Linha' }
+        if ([string]$d.Motivo -like 'programa de mineração conhecido*') { $prova = 'Nome' } else { $prova = 'Linha' }
     }
     $item = ''
     if ($d.PSObject.Properties.Name -contains 'Item') { $item = [string]$d.Item }
@@ -5270,16 +5550,19 @@ function Invoke-MDMiningResponse {
     $soAlerta = ($prova -eq 'Linha' -and -not $item -and $script:MDBrowsers -contains $base)
     # Programa da pasta do Windows nunca é suspenso nem bloqueado: só alerta. Exceção: interpretador (powershell, cmd...)
     # com linha de comando de mineração é fechado, sem mexer no arquivo dele.
-    if ($d.Forte -and $d.Caminho -and (Test-MDSystemPath $d.Caminho) -and -not ($prova -eq 'Linha' -and ($item -or $script:MDShellHosts -contains $base))) { $soAlerta = $true }
+    if ($d.Forte -and $d.Caminho -and (Test-MDSystemPath $d.Caminho) -and -not ($prova -eq 'Linha' -and ($item -or $script:MDShellHosts -contains $base)) -and $prova -ne 'Injetado') { $soAlerta = $true }
+    # Só a porta de rede não condena programa com assinatura válida (banco de dados, sistema da empresa).
+    if ($d.Forte -and $prova -eq 'Rede' -and $d.Caminho -and (Get-MDFileSignature $d.Caminho) -eq 'Valida') { $soAlerta = $true }
     if ($soAlerta) {
-        $motivoWin = [string]$d.Motivo + ' (programa do Windows ou navegador: só alerta)'
+        $motivoWin = [string]$d.Motivo + ' (programa do Windows, navegador ou assinado: só alerta)'
         $d = [pscustomobject]@{ Pid = $d.Pid; Nome = $d.Nome; Caminho = $d.Caminho; Motivo = $motivoWin; Forte = $false; Ips = $d.Ips; Cpu = $d.Cpu }
     }
 
     if (-not $d.Forte) {
-        $chave = "fraco|$($d.Nome)|$($d.Caminho)"
+        $chave = "fraco|$($d.Nome)|$($d.Caminho)|$item"
         if ($Estado.Silencio.ContainsKey($chave)) { return $false }
         $Estado.Silencio[$chave] = $agora.AddHours(6)
+        if ($item) { $Estado.Silencio[$chave] = $agora.AddDays(7) }
         Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Alerta' -Mensagem "Possível mineração de criptomoeda: $quem - $($d.Motivo). Só alerta." | Out-Null
         return $true
     }
@@ -5294,7 +5577,13 @@ function Invoke-MDMiningResponse {
     # quando a mineração está na linha de comando e só suspenso quando a suspeita é pela porta.
     $resolvido = $false
     $arquivoFora = $false
-    if ([bool]$Policy.Remocao.Ativo) {
+    if ($prova -eq 'Injetado') {
+        # O arquivo é do Windows e fica. Só este processo, que virou minerador, é fechado.
+        if ([bool]$Policy.Remocao.Ativo) {
+            try { Stop-Process -Id $d.Pid -Force -ErrorAction Stop; $acoes.Add('processo fechado (o arquivo é do Windows e foi mantido; rode a aba Limpeza para achar quem o abre)'); $resolvido = $true }
+            catch { Write-MDLog "Mineração: falha ao fechar ${quem}: $($_.Exception.Message)" }
+        }
+    } elseif ([bool]$Policy.Remocao.Ativo) {
         try {
             $dec = Get-MDRemovalDecision -Caminho $d.Caminho -Prova $prova -Policy $Policy
             if ($dec.Remover -or $prova -eq 'Linha' -or $prova -eq 'Nome') {
@@ -5331,7 +5620,7 @@ function Invoke-MDMiningResponse {
                     -Description "Cliente=$($Policy.ClientId); Motivo=$($d.Motivo)" -Direction Outbound -Action Block -Program $d.Caminho -Profile Any -ErrorAction Stop | Out-Null
                 $regras.Add($n1)
             }
-            $ipsPool = @($d.Ips | ForEach-Object { ([string]$_ -split ':')[0] } | Where-Object { $_ } | Select-Object -Unique)
+            $ipsPool = @($d.Ips | ForEach-Object { [string]$_ -replace ':\d+$', '' } | Where-Object { $_ } | Select-Object -Unique)
             if ($ipsPool.Count -gt 0) {
                 $n2 = New-MDRuleName -ClientId $Policy.ClientId -Kind 'MineracaoPool'
                 New-NetFirewallRule -Name $n2 -DisplayName 'Mais Detect: mineração - pool' -Group $script:MDRuleGroup `
@@ -5353,7 +5642,9 @@ function Invoke-MDMiningResponse {
     $chaveAviso = "aviso|$($d.Nome)|$($d.Caminho)|$item"
     if ($Estado.Silencio.ContainsKey($chaveAviso) -and $Estado.Silencio[$chaveAviso] -gt $agora) { return $true }
     $Estado.Silencio[$chaveAviso] = $agora.AddMinutes(10)
-    Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Critico' -Mensagem "Mineração de criptomoeda: $quem - $($d.Motivo). $feito." -Referencia ($refs -join ',') | Out-Null
+    $rotulo = 'Mineração de criptomoeda'
+    if ([string]$d.Caminho -like "*\$($script:MDMinerTestFolder)\*") { $rotulo = 'TESTE do vigia de mineração' }
+    Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Critico' -Mensagem "${rotulo}: $quem - $($d.Motivo). $feito." -Referencia ($refs -join ',') | Out-Null
     Write-MDLog "Mineração detectada: $quem - $($d.Motivo) ($feito)."
     return $true
 }
@@ -5374,10 +5665,19 @@ function Get-MDMiningStatus {
     if ($ultimo.Count -gt 0) { $ultimoAlerta = $ultimo[0] }
     $arr = $respostas.ToArray()
     $permitidos = @($cfg.ProcessosPermitidos)
+    # O que o vigia conferiu na última rodada (a Sentinela grava a cada minuto)
+    $verif = $null; $verifSeg = -1
+    $arqV = Join-Path (Get-MDDataPath) 'mineracao.json'
+    if (Test-Path -LiteralPath $arqV) {
+        try {
+            $verif = [IO.File]::ReadAllText($arqV) | ConvertFrom-Json
+            $verifSeg = [int]((Get-Date) - (Get-Item -LiteralPath $arqV -Force).LastWriteTime).TotalSeconds
+        } catch { $verif = $null }
+    }
     return [pscustomobject]@{
         Ativo = [bool]$cfg.Ativo; SuspenderProcesso = [bool]$cfg.SuspenderProcesso; BloquearPool = [bool]$cfg.BloquearPool
         CpuLimite = $cfg.CpuLimite; CpuMinutos = $cfg.CpuMinutos; ProcessosPermitidos = $permitidos
-        RespostasAtivas = $arr; UltimoAlerta = $ultimoAlerta
+        RespostasAtivas = $arr; UltimoAlerta = $ultimoAlerta; Verificacao = $verif; VerificacaoSegundos = $verifSeg
     }
 }
 
@@ -5511,10 +5811,35 @@ function Get-MDExeFromCommand {
     return ($c -split '\s+')[0]
 }
 
+$script:MDPersistNames = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização'; 'WMI' = 'gatilho do WMI' }
+
 function New-MDPersistItem {
     param([string]$Tipo, [string]$Nome, [string]$Comando, [string]$Local = '', [int]$ProcessId = 0, [string]$Extra = '')
     $exe = Get-MDExeFromCommand $Comando
     return [pscustomobject]@{ Tipo = $Tipo; Nome = $Nome; Comando = $Comando; Local = $Local; Pid = $ProcessId; Extra = $Extra; Exe = $exe }
+}
+
+function Get-MDAllTask {
+    # Todas as tarefas do Windows. Se os comandos falharem ou vierem vazios, lê pela interface COM (inclui as ocultas).
+    $l = @()
+    try { $l = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_ }) } catch { }
+    if ($l.Count -gt 0) { return $l }
+    $r = New-Object System.Collections.Generic.List[object]
+    try {
+        $fila = New-Object System.Collections.Queue
+        $fila.Enqueue((Connect-MDTaskService).GetFolder('\'))
+        while ($fila.Count -gt 0) {
+            $p = $fila.Dequeue()
+            foreach ($s in @($p.GetFolders(0))) { if ($s) { $fila.Enqueue($s) } }
+            foreach ($t in @($p.GetTasks(1))) {
+                if (-not $t) { continue }
+                $ac = @()
+                foreach ($a in @($t.Definition.Actions)) { if ($a -and [int]$a.Type -eq 0) { $ac += [pscustomobject]@{ Execute = [string]$a.Path; Arguments = [string]$a.Arguments } } }
+                $r.Add([pscustomobject]@{ TaskName = [string]$t.Name; TaskPath = ([string]$p.Path).TrimEnd('\') + '\'; Actions = $ac })
+            }
+        }
+    } catch { Write-MDLog "Mineração: não consegui listar as tarefas do Windows: $($_.Exception.Message)" }
+    return $r.ToArray()
 }
 
 function Get-MDPersistItem {
@@ -5537,12 +5862,21 @@ function Get-MDPersistItem {
         }
         $saida.Add((New-MDPersistItem -Tipo 'Servico' -Nome ([string]$s.Name) -Comando $cmd -Local ([string]$s.PathName) -ProcessId ([int]$s.ProcessId) -Extra ([string]$s.DisplayName)))
     }
-    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+    foreach ($t in @(Get-MDAllTask)) {
         if (-not $t -or [string]$t.TaskPath -like '\MaisDetect\*') { continue }
         foreach ($a in @($t.Actions)) {
             if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'Execute') -or -not $a.Execute) { continue }
             $ex = ([string]$a.Execute).Trim('"')
             $saida.Add((New-MDPersistItem -Tipo 'Tarefa' -Nome ([string]$t.TaskName) -Comando "`"$ex`" $($a.Arguments)" -Local ([string]$t.TaskPath)))
+        }
+    }
+    # Gatilhos permanentes do WMI: jeito comum de minerador sem arquivo voltar depois de fechado.
+    foreach ($classe in 'CommandLineEventConsumer', 'ActiveScriptEventConsumer') {
+        foreach ($w in @(Get-CimInstance -Namespace 'root/subscription' -ClassName $classe -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+            if (-not $w) { continue }
+            $cw = ''
+            foreach ($campo in 'ExecutablePath', 'CommandLineTemplate', 'ScriptFileName', 'ScriptText') { if (($w.PSObject.Properties.Name -contains $campo) -and $w.$campo) { $cw += " $($w.$campo)" } }
+            if ($cw) { $saida.Add((New-MDPersistItem -Tipo 'WMI' -Nome ([string]$w.Name) -Comando $cw.Trim() -Local $classe)) }
         }
     }
     $raizes = New-Object System.Collections.Generic.List[string]
@@ -5601,8 +5935,22 @@ function Remove-MDPersistItem {
         $xml = ''
         try { $xml = [string](Export-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction Stop) } catch { $xml = '' }
         $dados.Add('Xml', $xml)
-        Stop-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -Confirm:$false -ErrorAction Stop
+        try {
+            Stop-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -Confirm:$false -ErrorAction Stop
+        } catch {
+            $pc = ([string]$i.Local).TrimEnd('\')
+            if (-not $pc) { $pc = '\' }
+            $dir = (Connect-MDTaskService).GetFolder($pc)
+            if (-not $xml) { try { $dados['Xml'] = [string]$dir.GetTask($i.Nome).Xml } catch { } }
+            try { $dir.GetTask($i.Nome).Stop(0) } catch { }
+            $dir.DeleteTask($i.Nome, 0)
+        }
+    } elseif ($i.Tipo -eq 'WMI') {
+        # Tira a ligação e o gatilho. Não é recriado ao restaurar; o comando fica guardado no histórico.
+        Get-CimInstance -Namespace 'root/subscription' -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue |
+            Where-Object { $_.Consumer -and [string]$_.Consumer.Name -eq $i.Nome } | Remove-CimInstance -ErrorAction SilentlyContinue
+        Get-CimInstance -Namespace 'root/subscription' -ClassName $i.Local -ErrorAction Stop | Where-Object { [string]$_.Name -eq $i.Nome } | Remove-CimInstance -ErrorAction Stop
     } elseif ($i.Tipo -eq 'Inicializacao') {
         Remove-ItemProperty -LiteralPath $i.Local -Name $i.Nome -Force -ErrorAction Stop
     } elseif ($i.Tipo -eq 'Atalho') {
@@ -5743,7 +6091,7 @@ function Invoke-MDThreatRemoval {
             $r = Remove-MDPersistItem -Item $i
             if ($r) {
                 $itens.Add($r)
-                $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
+                $rot = $script:MDPersistNames[$i.Tipo]
                 $feito.Add("$rot '$($i.Nome)' excluído(a)")
             }
         } catch { Write-MDLog "Remoção: falha ao excluir $($i.Tipo) '$($i.Nome)': $($_.Exception.Message)" }
@@ -5884,24 +6232,37 @@ function Get-MDProcessChain {
 
 function Test-MDMinerFile {
     # Procura no arquivo do programa textos que só minerador tem (pega XMRig com o nome trocado).
+    # Lê em pedaços de 4 MB, até 40 MB: minerador inflado com lixo não escapa pelo tamanho e a memória não sobe.
     param([string]$Caminho)
+    $rapidas = @('stratum', 'randomx', 'mining.s')   # programa comum não tem nenhuma e sai na primeira leitura
+    $todas = @('stratum+tcp://', 'stratum+ssl://', 'donate-level', 'xmrig', 'randomx', 'cryptonight', 'kawpow', 'ethash', 'nicehash', 'mining.subscribe', 'mining.authorize')
+    $fs = $null
     try {
-        $fi = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop
-        if ($fi.Length -gt 40MB -or $fi.Length -lt 1KB) { return '' }
         $fs = New-Object IO.FileStream($Caminho, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-        try {
-            $b = New-Object byte[] ([int]$fs.Length)
-            $lidos = 0
-            while ($lidos -lt $b.Length) { $r = $fs.Read($b, $lidos, $b.Length - $lidos); if ($r -le 0) { break }; $lidos += $r }
-        } finally { $fs.Dispose() }
-        $t = [Text.Encoding]::GetEncoding(28591).GetString($b)
+        if ($fs.Length -lt 1KB) { return '' }
+        $latin = [Text.Encoding]::GetEncoding(28591)
+        $b = New-Object byte[] (4MB)
         $achou = New-Object System.Collections.Generic.List[string]
-        foreach ($m in @('stratum+tcp://', 'stratum+ssl://', 'donate-level', 'xmrig', 'randomx', 'cryptonight', 'kawpow', 'ethash', 'nicehash', 'mining.subscribe', 'mining.authorize')) {
-            if ($t.IndexOf($m, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achou.Add($m) }
+        foreach ($lista in @(, $rapidas), @(, $todas)) {
+            $marcas = $lista[0]
+            $achou.Clear()
+            $fs.Position = 0
+            $resto = ''; $total = 0
+            while ($total -lt 40MB) {
+                $n = $fs.Read($b, 0, $b.Length)
+                if ($n -le 0) { break }
+                $total += $n
+                $t = $resto + $latin.GetString($b, 0, $n)
+                foreach ($m in $marcas) { if (-not $achou.Contains($m) -and $t.IndexOf($m, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achou.Add($m) } }
+                if ($marcas.Count -eq 3 -and $achou.Count -gt 0) { break }
+                # Guarda o fim do pedaço: o texto pode estar cortado entre dois.
+                $resto = $t.Substring([Math]::Max(0, $t.Length - 32))
+            }
+            if ($achou.Count -eq 0) { return '' }
         }
         # 3 ou mais marcas diferentes: um antivírus ou uma lista de bloqueio pode citar uma ou duas.
-        if ($achou.Count -ge 3) { return ($achou -join ', ') }
-    } catch { }
+        if ($achou.Count -ge 3) { return (@($todas | Where-Object { $achou.Contains($_) }) -join ', ') }
+    } catch { } finally { if ($fs) { $fs.Dispose() } }
     return ''
 }
 
@@ -5916,20 +6277,44 @@ function Test-MDMinerAllowed {
 }
 
 function Get-MDMinerPersistence {
-    # Serviços, tarefas e inicializações de mineração, mesmo com o programa parado agora.
-    param([object]$Policy)
+    # Serviços, tarefas, inicializações e gatilhos do WMI de mineração, mesmo com o programa parado agora.
+    param([object]$Policy, [hashtable]$Estado)
+    if (-not $Estado) { $Estado = New-MDMiningState }
     $saida = New-Object System.Collections.Generic.List[object]
-    foreach ($i in @(Get-MDPersistItem)) {
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
+    $todos = @(Get-MDPersistItem | Where-Object { $_ })
+    $Estado.InicioItens = $todos.Count
+    foreach ($i in $todos) {
         $m = Test-MDMinerCommand -Nome $i.Exe -Linha $i.Comando
-        if (-not $m -or (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)) { continue }
-        $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
         $prova = 'Linha'
-        if ($script:MDMinerNames -contains ([IO.Path]::GetFileNameWithoutExtension([string]$i.Exe)).ToLower()) { $prova = 'Nome' }
-        $nome = [string]$i.Exe
-        try { $nome = [IO.Path]::GetFileName([string]$i.Exe) } catch { }
+        if ($m -like 'programa de mineração conhecido*') { $prova = 'Nome' }
+        $forte = [bool]$m
+        $exe = [string]$i.Exe
+        $base = ''
+        try { $base = [IO.Path]::GetFileNameWithoutExtension($exe).ToLower() } catch { }
+        # Nome trocado: olha dentro do programa que o item liga.
+        if (-not $m -and $base -and $exe -match '(?i)\.(exe|com|scr)$' -and -not (Test-MDSystemPath $exe) -and ($script:MDHostPrograms -notcontains $base) -and [IO.File]::Exists($exe)) {
+            if ($relogio.Elapsed.TotalSeconds -lt 40) {
+                $f = Get-MDFileMark -Caminho $exe -Estado $Estado
+                if ($f -and $f.Quantas -ge 3) {
+                    $prova = 'Conteudo'
+                    $forte = ($f.Quantas -ge 4 -and $f.Assinatura -eq 'Invalida')
+                    $m = "o arquivo contém marcas de minerador ($($f.Marcas))"
+                }
+            } else { $Estado.ProxPersistencia = (Get-Date).AddMinutes(1) }   # muitos arquivos: continua na próxima rodada
+        }
+        if (-not $m) {
+            $aberto = Expand-MDCommand $i.Comando
+            if ($aberto -match $script:MDDownloadPattern) { $m = "baixa programa da internet sozinho ($($Matches[0])); confira se é seu" }
+            elseif ($i.Tipo -eq 'WMI' -and (Test-MDUserWritablePath $aberto)) { $m = 'gatilho escondido do Windows (WMI) que abre programa de pasta temporária ou de usuário; confira' }
+        }
+        if (-not $m -or (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)) { continue }
+        $rot = $script:MDPersistNames[$i.Tipo]
+        $nome = $exe
+        try { $nome = [IO.Path]::GetFileName($exe) } catch { }
         $idProc = 0
         if ($i.Tipo -eq 'Servico' -and [string]$i.Local -and (Get-MDExeFromCommand $i.Local) -ieq $i.Exe) { $idProc = $i.Pid }
-        $saida.Add([pscustomobject]@{ Pid = $idProc; Nome = $nome; Caminho = [string]$i.Exe; Motivo = "$rot '$($i.Nome)': $m"; Forte = $true; Ips = @(); Cpu = 0; Prova = $prova; Item = "$($i.Tipo)|$($i.Local)|$($i.Nome)" })
+        $saida.Add([pscustomobject]@{ Pid = $idProc; Nome = $nome; Caminho = $exe; Motivo = "$rot '$($i.Nome)': $m"; Forte = $forte; Ips = @(); Cpu = 0; Prova = $prova; Item = "$($i.Tipo)|$($i.Local)|$($i.Nome)" })
     }
     return $saida.ToArray()
 }
@@ -6530,6 +6915,7 @@ function Uninstall-MDProtection {
     $mortos = Stop-MDSentinelProcess
     if ($mortos -gt 0) { $feitas++ }
     Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'sentinela.json') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'mineracao.json') -Force -ErrorAction SilentlyContinue
     $pastaModulo = Join-Path (Get-MDDataPath) 'modulo'
     Remove-Item -LiteralPath $pastaModulo -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'nativo') -Recurse -Force -ErrorAction SilentlyContinue
@@ -6566,7 +6952,7 @@ Export-ModuleMember -Function @(
     'Get-MDProtectionStatus', 'Get-MDSuggestedAllowlist', 'Install-MDProtection', 'Uninstall-MDProtection', 'Unblock-MDIP',
     'Get-MDProtectAlert', 'Update-MDThreatList', 'Get-MDThreatListStatus',
     'Install-MDCanary', 'Install-MDRansomwareProtection', 'Start-MDRansomwareWatch', 'Invoke-MDRansomwareResponse',
-    'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDMiningStatus', 'Get-MDMiningScan', 'Invoke-MDMiningResponse', 'Test-MDMinerCommand', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig',
+    'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDMiningStatus', 'Get-MDMiningScan', 'Start-MDMinerTest', 'Update-MDMinerTest', 'Invoke-MDMiningResponse', 'Test-MDMinerCommand', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig',
     'Stop-MDBlocking', 'Start-MDBlocking',
     'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
     'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder',

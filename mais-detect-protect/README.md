@@ -104,7 +104,7 @@ Com a proteção instalada, programa confirmado como minerador ou ransomware é 
 
 **O que conta como confirmado**
 
-- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo com CPU alta (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
+- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo, qualquer que seja a CPU (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
 - Ransomware: programa sem assinatura digital que grava no disco durante uma criptografia em massa ou que mandou apagar todas as cópias de sombra, rodando de pasta de usuário/temporária ou recém-chegado à máquina.
 - Criptografia em massa: além do conteúdo cifrado, agora bastam 3 arquivos renomeados para uma das 868 extensões conhecidas (`contrato.docx.akira`, `.lockbit`, `.play`, `.medusa`...) ou com o e-mail do criminoso no nome.
 
@@ -123,8 +123,8 @@ Fontes das listas (22/12/2026): [MISP galaxy](https://github.com/MISP/misp-galax
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
 
-- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
-- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) conexão a pool conhecido (pelo DNS, em qualquer porta), ou porta de pool com CPU acima de 30% por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
+- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 30% por 10 minutos em pasta de usuário ou temporária, programa sem assinatura com CPU alta e internet, ou CPU ocupada que nenhum programa visível explica (possível programa escondido). Nesse caso só alerta, no máximo uma vez a cada 6 h.
 
 Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.
 

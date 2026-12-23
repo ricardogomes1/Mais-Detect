@@ -833,3 +833,99 @@ Describe 'Autoproteção' {
         }
     }
 }
+
+Describe 'Vigia de mineração inteligente' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        $script:d = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($script:d)
+        $script:falso = Join-Path $script:d 'atualizador.exe'
+        [IO.File]::WriteAllBytes($script:falso, ([byte[]](77, 90) + (New-Object byte[] 4000) + [Text.Encoding]::ASCII.GetBytes(' stratum+tcp:// donate-level xmrig randomx cryptonight ')))
+        $script:bom = Join-Path $script:d 'erp.exe'; [IO.File]::WriteAllBytes($script:bom, (New-Object byte[] 4000))
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Invalida' }
+        Mock -ModuleName MaisDetect.Protect Get-MDPersistItem { }
+        Mock -ModuleName MaisDetect.Protect Get-MDOutboundConnection { }
+        Mock -ModuleName MaisDetect.Protect Get-MDPoolAddress { @{} }
+        $global:MDProcs = @()
+        Mock -ModuleName MaisDetect.Protect Get-MDProcessTable { $global:MDProcs }
+        function global:MDP($id, $nome, $cam, $linha = '', $cpu = 0) { [pscustomobject]@{ ProcessId = $id; Name = $nome; ExecutablePath = $cam; CommandLine = $linha; KernelModeTime = [long]$cpu; UserModeTime = 0 } }
+        function global:MDScan([int]$Rodadas = 1, [double]$Pct = 0, [scriptblock]$Antes) {
+            InModuleScope MaisDetect.Protect -Parameters @{ r = $Rodadas; p = $Pct } {
+                param($r, $p)
+                $pol = Get-MDDefaultPolicy; $st = New-MDMiningState; $x = @()
+                for ($k = 0; $k -lt $r; $k++) {
+                    $x = @(Get-MDMiningScan -Estado $st -Policy $pol)
+                    foreach ($c in @($st.Cpu.Keys)) { $st.Cpu[$c].Quando = $st.Cpu[$c].Quando.AddSeconds(-60) }
+                    $st.Ultima = $st.Ultima.AddSeconds(-60)
+                    foreach ($q in $global:MDProcs) { if ($q.ProcessId -gt 100) { $q.KernelModeTime += [long]($p / 100 * 600000000 * [Environment]::ProcessorCount) } elseif ($q.ProcessId -eq 0) { $q.KernelModeTime += [long]($global:MDOcioso / 100 * 600000000 * [Environment]::ProcessorCount) } }
+                }
+                $x
+            }
+        }
+        $global:MDOcioso = 100
+    }
+    It 'minerador com nome trocado é pego sem usar CPU; programa comum não' {
+        $global:MDProcs = @((MDP 200 'atualizador.exe' $script:falso), (MDP 201 'erp.exe' $script:bom))
+        $r = @(MDScan)
+        $r.Count | Should -Be 1
+        $r[0].Pid | Should -Be 200; $r[0].Forte | Should -BeTrue; $r[0].Prova | Should -Be 'Conteudo'
+        $j = Get-Content (Join-Path $env:MAISDETECT_HOME 'mineracao.json') -Raw | ConvertFrom-Json
+        $j.Processos | Should -Be 2; $j.Examinados | Should -Be 2; @($j.Suspeitos).Count | Should -Be 1
+    }
+    It 'assinado que cita mineração (antivírus) não é tocado; assinatura duvidosa só alerta' {
+        $global:MDProcs = @(MDP 200 'atualizador.exe' $script:falso)
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Valida' }
+        @(MDScan).Count | Should -Be 0
+        Mock -ModuleName MaisDetect.Protect Get-MDFileSignature { 'Duvidosa' }
+        $r = @(MDScan); $r.Count | Should -Be 1; $r[0].Forte | Should -BeFalse
+    }
+    It 'processo do Windows usado como esconderijo' {
+        $global:MDProcs = @((MDP 300 'svchost.exe' 'C:\Windows\System32\svchost.exe' 'C:\Windows\system32\svchost.exe -k netsvcs'), (MDP 301 'svchost.exe' 'C:\Windows\System32\svchost.exe' 'svchost.exe -o stratum+tcp://x:3333'), (MDP 302 'svchost.exe' 'C:\Windows\System32\svchost.exe' 'C:\Windows\System32\svchost.exe'))
+        $r = @(MDScan)
+        $r.Count | Should -Be 2
+        ($r | Where-Object Pid -eq 301).Prova | Should -Be 'Injetado'
+        ($r | Where-Object Pid -eq 302).Forte | Should -BeFalse
+    }
+    It 'fecha só o processo do esconderijo, sem mexer no arquivo do Windows' {
+        InModuleScope MaisDetect.Protect {
+            Mock Stop-Process { }; Mock Write-MDAlert { }; Mock Invoke-MDThreatRemoval { }; Mock New-NetFirewallRule { }
+            $d = [pscustomobject]@{ Pid = 999999; Nome = 'svchost.exe'; Caminho = 'C:\Windows\System32\svchost.exe'; Motivo = 'x'; Forte = $true; Ips = @(); Cpu = 1; Prova = 'Injetado' }
+            Invoke-MDMiningResponse -Deteccao $d -Policy (Get-MDDefaultPolicy) -Estado (New-MDMiningState) -Confirm:$false | Should -BeTrue
+            Should -Invoke Stop-Process -Times 1 -Exactly
+            Should -Invoke Invoke-MDThreatRemoval -Times 0 -Exactly
+            Should -Invoke New-NetFirewallRule -Times 0 -Exactly
+        }
+    }
+    It 'pool conhecido na porta 443 com CPU de 35%, e pool em porta comum sem CPU' {
+        Mock -ModuleName MaisDetect.Protect Get-MDPoolAddress { @{ '203.0.113.9' = 'xmr.nanopool.org' } }
+        Mock -ModuleName MaisDetect.Protect Get-MDOutboundConnection { [pscustomobject]@{ Pid = 201; Ip = '203.0.113.9'; Porta = 443 } }
+        $global:MDProcs = @((MDP 0 'System Idle Process' ''), (MDP 201 'erp.exe' $script:bom))
+        $r = @(MDScan 4 35); $r.Count | Should -Be 1; $r[0].Prova | Should -Be 'Rede'; $r[0].Forte | Should -BeTrue
+        $r = @(MDScan 1 0); $r[0].Forte | Should -BeFalse
+        Mock -ModuleName MaisDetect.Protect Get-MDOutboundConnection { [pscustomobject]@{ Pid = 201; Ip = '203.0.113.9'; Porta = 9000 } }
+        $r = @(MDScan 1 0); $r[0].Forte | Should -BeTrue
+    }
+    It 'CPU que nenhum processo explica vira alerta após 10 min; normal não' {
+        $global:MDProcs = @((MDP 0 'System Idle Process' ''), (MDP 201 'erp.exe' $script:bom))
+        $global:MDOcioso = 40
+        $r = @(MDScan 13 5); $r.Count | Should -Be 1; $r[0].Motivo | Should -BeLike '*escondido*'; $r[0].Forte | Should -BeFalse
+        $global:MDOcioso = 95; @(MDScan 13 5).Count | Should -Be 0
+    }
+    It 'comando codificado, config.json de minerador e serviço com nome trocado' {
+        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('x.exe -o stratum+tcp://a:3333'))
+        Test-MDMinerCommand -Nome 'powershell.exe' -Linha "powershell -nop -enc $enc" | Should -Not -BeNullOrEmpty
+        Set-Content (Join-Path $script:d 'config.json') '{"donate-level":1,"pools":[{"url":"a"}]}'
+        $global:MDProcs = @((MDP 0 'System Idle Process' ''), (MDP 201 'erp.exe' $script:bom))
+        (@(MDScan 1 0))[0].Forte | Should -BeFalse
+        (@(MDScan 4 40))[0].Forte | Should -BeTrue
+        InModuleScope MaisDetect.Protect -Parameters @{ f = $script:falso } { param($f)
+            Mock Get-MDPersistItem { New-MDPersistItem -Tipo 'Servico' -Nome 'bom' -Comando 'C:\Windows\System32\svchost.exe -k x'; New-MDPersistItem -Tipo 'Tarefa' -Nome 'baixa' -Comando 'powershell -c "IEX (New-Object Net.WebClient).DownloadString(1)"'; New-MDPersistItem -Tipo 'Servico' -Nome 'ruim' -Comando "`"$f`"" }
+            $r = @(Get-MDMinerPersistence -Policy (Get-MDDefaultPolicy)); $r.Count | Should -Be 2
+            ($r | Where-Object Motivo -like '*ruim*').Forte | Should -BeTrue
+            ($r | Where-Object Motivo -like '*baixa*').Forte | Should -BeFalse
+        }
+    }
+    It 'política antiga com 70% passa para 30%' {
+        $a = Join-Path $script:d 'p.json'; Set-Content $a '{"ClientId":"t","Mineracao":{"Ativo":true,"CpuLimite":70}}'
+        (Import-MDPolicy -Path $a).Mineracao.CpuLimite | Should -Be 30
+    }
+}

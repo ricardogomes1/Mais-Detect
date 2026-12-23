@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.18.0'
+$VersaoAgente = '0.19.1'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -47,20 +47,72 @@ $Script = $PSCommandPath
 if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
 $Pasta = Split-Path -Parent $Script
 
-# Navegador para abrir o painel. O Internet Explorer (padrão no Server 2012/2012 R2) não abre o painel:
-# se houver Chrome, Edge ou Firefox instalado, usa ele; senão, o navegador padrão mostra o aviso do que instalar.
-function Open-Painel([string]$Endereco) {
-    if ([Environment]::OSVersion.Version.Major -lt 10) {
-        foreach ($n in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
-            foreach ($raiz in 'HKLM:', 'HKCU:') {
-                $exe = ''
-                try { $exe = [string](Get-Item -LiteralPath "$raiz\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$n" -ErrorAction Stop).GetValue('') } catch { }
-                $exe = $exe.Trim('"')
-                if ($exe -and (Test-Path -LiteralPath $exe)) { Start-Process -FilePath $exe -ArgumentList "`"$Endereco`""; return }
-            }
+# Navegadores que mostram o painel (o Internet Explorer não mostra), procurados no registro e nas pastas de costume.
+function Get-NavegadorPainel {
+    $achados = @()
+    foreach ($n in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
+        $cands = @()
+        foreach ($raiz in 'HKLM:', 'HKCU:') {
+            try { $cands += ([string](Get-Item -LiteralPath "$raiz\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$n" -ErrorAction Stop).GetValue('')).Trim('"') } catch { }
         }
+        foreach ($base in $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) {
+            if (-not $base) { continue }
+            foreach ($sub in 'Google\Chrome\Application', 'Microsoft\Edge\Application', 'Mozilla Firefox') { $cands += (Join-Path (Join-Path $base $sub) $n) }
+        }
+        foreach ($c in $cands) { if ($c -and [IO.File]::Exists($c) -and $achados -notcontains $c) { $achados += $c } }
     }
-    Start-Process $Endereco
+    return $achados
+}
+# Navegador padrão do usuário é o Internet Explorer (ou nenhum)?
+function Test-PadraoNaoServe {
+    try {
+        $id = [string](Get-ItemProperty -LiteralPath 'HKCU:\SOFTWARE\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice' -ErrorAction Stop).ProgId
+        return (-not $id -or $id -like 'IE.*')
+    } catch { return $true }
+}
+# Quantas vezes um navegador já pediu a página do painel (-1 = o painel não respondeu)
+function Get-AberturasPainel([string]$Endereco) {
+    try {
+        $r = [Net.HttpWebRequest]::Create($Endereco + 'api/status')
+        $r.Proxy = $null; $r.Timeout = 5000
+        $resp = $r.GetResponse()
+        $n = [string]$resp.Headers['X-MaisDetect-Aberturas']
+        $resp.Close()
+        if ($n) { return [int]$n }
+    } catch { }
+    return -1
+}
+# Abre o painel e confere, pelo próprio painel, se um navegador carregou a página. Se não carregou, tenta outro caminho.
+function Open-Painel([string]$Endereco, [switch]$Conferir) {
+    $navs = @(Get-NavegadorPainel)
+    $formas = @()
+    foreach ($n in $navs) { $formas += , @($n, "`"$Endereco`"") }
+    $padrao = , @($Endereco, '')
+    if (Test-PadraoNaoServe) { $formas = @($formas + $padrao) } else { $formas = @($padrao + $formas) }
+    $formas += , @((Join-Path $env:SystemRoot 'explorer.exe'), "`"$Endereco`"")
+    $formas += , @((Join-Path $env:SystemRoot 'System32\rundll32.exe'), "url.dll,FileProtocolHandler $Endereco")
+    $antes = -1
+    if ($Conferir) {
+        $antes = Get-AberturasPainel $Endereco
+        if ($antes -lt 0) { $Conferir = $false }   # painel de versão antiga ou ocupado: não dá para conferir
+    }
+    foreach ($f in $formas) {
+        try {
+            if ($f[1]) { Start-Process -FilePath $f[0] -ArgumentList $f[1] -ErrorAction Stop } else { Start-Process -FilePath $f[0] -ErrorAction Stop }
+        } catch { Write-Host "Não abriu por $($f[0]): $($_.Exception.Message)" -ForegroundColor DarkGray; continue }
+        if (-not $Conferir) { return $true }
+        # Só tenta outro caminho se o painel está respondendo: ocupado não quer dizer que o navegador falhou
+        $livres = 0
+        $fim = (Get-Date).AddSeconds(60)
+        while ($livres -lt 12 -and (Get-Date) -lt $fim) {
+            Start-Sleep -Seconds 1
+            $agora = Get-AberturasPainel $Endereco
+            if ($agora -gt $antes) { return $true }
+            if ($agora -ge 0) { $livres++ }
+        }
+        Write-Host "Mandei abrir por $($f[0]), mas o painel não foi carregado. Tentando de outro jeito..." -ForegroundColor DarkGray
+    }
+    return $false
 }
 
 # O painel responde neste endereço? (sem proxy). Com -Versao, só vale se for essa versão respondendo.
@@ -134,7 +186,21 @@ $NomeTarefa = 'Mais Detect'
 # ---------------------------------------------------------------- Elevação
 $EhAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $EhAdmin -and -not $Servico) {
-    Write-Host 'Pedindo permissão de administrador...' -ForegroundColor Yellow
+    Write-Host 'Pedindo permissão de administrador. Confirme na janela do Windows...' -ForegroundColor Yellow
+    # Pasta de rede ou disco redirecionado (Área de Trabalho Remota) some na janela de administrador, que fecharia sem dizer nada
+    $rede = $Script.StartsWith('\\')
+    if (-not $rede) { try { $rede = ((New-Object IO.DriveInfo($Script.Substring(0, 1))).DriveType -eq [IO.DriveType]::Network) } catch { } }
+    if ($rede) {
+        try {
+            $local = Join-Path ([IO.Path]::GetTempPath()) ('MaisDetect-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+            Write-Host 'Os arquivos estão em uma pasta de rede. Copiando para este computador...'
+            [void][IO.Directory]::CreateDirectory($local)
+            Copy-Item -LiteralPath $Pasta -Destination (Join-Path $local 'mais-detect') -Recurse -Force -ErrorAction Stop
+            $protRede = Join-Path (Split-Path -Parent $Pasta) 'mais-detect-protect'
+            if (Test-Path -LiteralPath $protRede) { Copy-Item -LiteralPath $protRede -Destination (Join-Path $local 'mais-detect-protect') -Recurse -Force -ErrorAction Stop }
+            $Script = Join-Path (Join-Path $local 'mais-detect') (Split-Path -Leaf $Script)
+        } catch { Write-Host "Não consegui copiar: $($_.Exception.Message). Copie a pasta do zip para o disco C: e tente de novo." -ForegroundColor Red; Read-Host 'Tecle Enter para sair' | Out-Null; exit 1 }
+    }
     $argsLista = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$Script`"")
     foreach ($k in $PSBoundParameters.Keys) {
         $v = $PSBoundParameters[$k]
@@ -142,7 +208,14 @@ if (-not $EhAdmin -and -not $Servico) {
         else { $argsLista += "-$k"; $argsLista += "`"$v`"" }
     }
     try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($argsLista -join ' ') -ErrorAction Stop
+        $elevado = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($argsLista -join ' ') -PassThru -ErrorAction Stop
+        # Essa janela fica aberta. Se sumir logo, algo a impediu de rodar.
+        Start-Sleep -Seconds 4
+        if ($elevado -and $elevado.HasExited) {
+            Write-Host 'A janela de administrador abriu e fechou sozinha. O antivírus ou uma regra do Windows impediu o Mais Detect de rodar.' -ForegroundColor Red
+            Read-Host 'Tecle Enter para sair' | Out-Null
+            exit 1
+        }
     } catch {
         Write-Host 'Sem permissão de administrador, o Mais Detect não pode continuar.' -ForegroundColor Red
         Read-Host 'Tecle Enter para sair'
@@ -279,7 +352,27 @@ if ($Desinstalar) {
     Start-Sleep -Seconds 5
     return
 }
+# Tudo o que aparece na janela da instalação fica gravado. Se der errado, a cópia vai para a Área de Trabalho e abre sozinha.
+$ArqInstalacao = Join-Path $DirDados 'instalacao.log'
+function Stop-Instalacao([bool]$Falhou) {
+    try { Stop-Transcript -ErrorAction Stop | Out-Null } catch { }
+    if (-not $Falhou) { return }
+    try {
+        $txt = ''
+        foreach ($a in 'instalacao.log', 'maisdetect.log', 'auto.log') {
+            $c = Join-Path $DirDados $a
+            if ([IO.File]::Exists($c)) { $txt += "===== $a`r`n" + ((Get-Content -LiteralPath $c -ErrorAction SilentlyContinue | Select-Object -Last 200) -join "`r`n") + "`r`n`r`n" }
+        }
+        $erroTxt = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MaisDetect-erro.txt'
+        [IO.File]::WriteAllText($erroTxt, $txt, (New-Object Text.UTF8Encoding($true)))
+        Write-Host "Gravei os detalhes em $erroTxt. Mande esse arquivo." -ForegroundColor Yellow
+        if (-not $SemNavegador) { Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$erroTxt`"" }
+    } catch { Write-Host "Não consegui gravar o arquivo de erro: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
 if ($Instalar) {
+    try { Start-Transcript -Path $ArqInstalacao -Force -ErrorAction Stop | Out-Null } catch { }
+    Write-Host "Instalando o Mais Detect $VersaoAgente. Não feche esta janela." -ForegroundColor Cyan
+    Write-Host "Windows $([Environment]::OSVersion.Version), PowerShell $($PSVersionTable.PSVersion), pasta $Pasta" -ForegroundColor DarkGray
     $destDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
     $dest = Join-Path $destDir 'MaisDetect.ps1'
@@ -325,6 +418,7 @@ if ($Instalar) {
         if ($par[0] -eq $par[1] -or -not [IO.File]::Exists($par[0])) { continue }
         if (-not [IO.File]::Exists($par[1]) -or [IO.File]::ReadAllText($par[0]) -cne [IO.File]::ReadAllText($par[1])) {
             Write-Host "Não consegui gravar a versão nova em $($par[1]). Um antivírus pode estar bloqueando. Nada foi instalado." -ForegroundColor Red
+            Stop-Instalacao $true
             if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
             return
         }
@@ -378,6 +472,7 @@ if ($Instalar) {
         if (Test-Painel $Url) { Write-Host "A versão $VersaoAgente foi copiada, mas um Mais Detect antigo continua aberto e não fechou. Reinicie o Windows: a versão nova abre sozinha." -ForegroundColor Red }
         else { Write-Host "O Mais Detect foi copiado, mas o painel não respondeu em $Url." -ForegroundColor Red }
         Write-Host "Veja o motivo em $(Join-Path $DirDados 'maisdetect.log') e $(Join-Path $DirDados 'auto.log')."
+        Stop-Instalacao $true
         if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
         return
     }
@@ -385,8 +480,18 @@ if ($Instalar) {
     if ($soAgora) { Write-Host 'ATENÇÃO: ele está rodando agora, mas não vai iniciar sozinho quando o Windows reiniciar. O motivo está nos avisos acima.' -ForegroundColor Yellow }
     elseif ($registro -eq 'Servico') { Write-Host 'O Agendador de Tarefas desta máquina não funcionou: ele vai iniciar com o Windows pelo serviço "Mais Detect Reserva".' }
     else { Write-Host 'Ele roda em segundo plano sempre que o Windows inicia.' }
-    Start-Sleep -Seconds 3
-    if (-not $SemNavegador) { Open-Painel $Url }
+    if (-not $SemNavegador) {
+        Write-Host 'Abrindo o painel no navegador...'
+        $abriuNav = Open-Painel $Url -Conferir
+        if ($abriuNav) { Write-Host 'Painel aberto. Pode fechar esta janela.' -ForegroundColor Green }
+        else {
+            Write-Host 'O Mais Detect está instalado e funcionando, mas nenhum navegador carregou o painel.' -ForegroundColor Red
+            if (@(Get-NavegadorPainel).Count -eq 0) { Write-Host 'Não encontrei Chrome, Edge nem Firefox nesta máquina. Instale um deles (Server 2012: Chrome 109 ou Firefox ESR 115).' -ForegroundColor Yellow }
+            Write-Host "Abra o navegador e digite este endereço: $Url" -ForegroundColor Yellow
+        }
+        Stop-Instalacao (-not $abriuNav)
+        Read-Host 'Tecle Enter para sair' | Out-Null
+    } else { Stop-Instalacao $false }
     return
 }
 
@@ -2265,8 +2370,51 @@ function render(){
   C.innerHTML=`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
    `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
    `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
-   `<div class="box"><h3>Contas locais</h3>${tabela(['Conta','Ativa','Último logon'],arr(I.Contas).map(c=>`<tr><td>${esc(c.Nome)}</td><td>${c.Ativa?'Sim':'Não'}</td><td>${fmt(c.UltimoLogon)}</td></tr>`))}</div>`;
+   `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
+  ligarContas(C);
  }
+}
+
+// ---------- Contas locais: caixinha para desabilitar cada usuário
+let contas=null,contasLendo=false,contasMud=new Map(),contasMsg='',contasOcup=false;
+async function carregarContas(){
+ if(contasLendo)return;contasLendo=true;
+ try{contas=await (await fetch('/api/contas',{cache:'no-store'})).json()}catch(e){contas={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ contas._t=Date.now();contasLendo=false;
+ if(aba==='sistema')render();
+}
+function htmlContas(inv){
+ const simples=tabela(['Conta','Ativa','Último logon'],inv.map(c=>`<tr><td>${esc(c.Nome)}</td><td>${c.Ativa?'Sim':'Não'}</td><td>${fmt(c.UltimoLogon)}</td></tr>`));
+ if(MODO_ANALISE)return simples;
+ if(!contas||(Date.now()-contas._t>60000&&!contasOcup))carregarContas();
+ if(!contas)return simples;
+ if(!contas.Disponivel)return`<div class="aviso in"><b>Não dá para desabilitar contas aqui</b><span class="det">${esc(contas.Motivo)}</span></div>`+simples;
+ const l=arr(contas.Contas);
+ for(const[s,a]of[...contasMud]){const c=l.find(x=>x.Sid===s);if(!c||c.Ativa===a)contasMud.delete(s)}
+ let h=`<p class="sub">Marque a caixinha para desabilitar o usuário e clique em Aplicar. Desmarque para habilitar de novo. Nada é apagado.</p>`+contasMsg;
+ h+=tabela(['Desabilitar','Conta','Situação','Último logon'],l.map(c=>{
+  const novo=contasMud.has(c.Sid)?contasMud.get(c.Sid):c.Ativa;
+  const det=[c.Admin?'Administrador':'',c.Sessao?'Com sessão aberta agora':'',c.Servicos?'Usada pelos serviços: '+c.Servicos:'',c.Trava].filter(Boolean).map(esc).join('<br>');
+  return`<tr><td><input type="checkbox" data-conta="${esc(c.Sid)}" aria-label="Desabilitar ${esc(c.Nome)}" ${novo?'':'checked'} ${c.Trava||contasOcup?'disabled':''}></td><td><b>${esc(c.Nome)}</b><div class="det">${det}</div></td><td>${c.Ativa?'<span class="tag OK">Ativa</span>':'<span class="tag Info">Desabilitada</span>'}</td><td>${fmt(c.UltimoLogon)}</td></tr>`}));
+ if(contasMud.size){
+  const m=l.filter(c=>contasMud.has(c.Sid)),des=m.filter(c=>c.Ativa),hab=m.filter(c=>!c.Ativa),nm=x=>x.map(c=>esc(c.Nome)).join(', ');
+  const av=des.filter(c=>c.Sessao).map(c=>`${esc(c.Nome)} está com sessão aberta: ela continua até sair, depois não entra mais.`).concat(des.filter(c=>c.Servicos).map(c=>`Os serviços que usam ${esc(c.Nome)} param de iniciar: ${esc(c.Servicos)}.`));
+  h+=`<div class="aviso al" style="margin-top:12px"><b>${[des.length?'Desabilitar: '+nm(des):'',hab.length?'Habilitar: '+nm(hab):''].filter(Boolean).join(' · ')}</b><span class="det">${av.concat(des.length?['Quem estiver desabilitado não entra mais nesta máquina, nem pela Área de Trabalho Remota.']:[]).join('<br>')}</span>
+  <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="ctAplicar" ${contasOcup?'disabled':''}>${contasOcup?'Aplicando...':'Aplicar'}</button><button id="ctCancelar" ${contasOcup?'disabled':''}>Cancelar</button></div></div>`;
+ }
+ return h;
+}
+function ligarContas(C){
+ C.querySelectorAll('input[data-conta]').forEach(i=>i.onchange=()=>{contasMud.set(i.dataset.conta,!i.checked);contasMsg='';render()});
+ const a=$('#ctAplicar');if(a)a.onclick=aplicarContas;
+ const b=$('#ctCancelar');if(b)b.onclick=()=>{contasMud.clear();render()};
+}
+async function aplicarContas(){
+ contasOcup=true;render();
+ const r=await postJson('/api/contas/alterar',{Contas:[...contasMud].map(([Sid,Ativa])=>({Sid,Ativa}))});
+ contasMsg=(r.Feitas?`<div class="aviso ok"><b>Pronto</b><span class="det">${esc(r.Feitas)}.</span></div>`:'')+(r.Ok?'':`<div class="aviso er"><b>Não foi possível alterar</b><span class="det">${esc(r.Mensagem)}</span></div>`);
+ contasOcup=false;if(r.Ok||r.Feitas)contasMud.clear();
+ await carregarContas();render();
 }
 
 // ---------- Atualizações: diz claramente se está atualizado, aguardando ou com erro
@@ -2466,7 +2614,7 @@ function viewProt(C){
    ${S.ListasAmeacas?`<div class="card"><div class="l">Redes de atacantes bloqueadas</div><div class="n">${S.ListasAmeacas.Ativo?esc(S.ListasAmeacas.RedesBloqueadas??0):'<span style="font-size:16px">desligado</span>'}</div></div>`:''}
    ${S.Sentinela?`<div class="card"><div class="l">Monitor em segundo plano</div><div class="n" style="font-size:18px;padding-top:6px;color:${S.Sentinela.Rodando?'var(--ok)':snIni(S.Sentinela)?'var(--alerta)':'var(--critico)'}">${S.Sentinela.Rodando?'Rodando':snIni(S.Sentinela)?'Iniciando':S.Sentinela.Instalada?'Parado':'Não instalado'}</div>${!S.Sentinela.Rodando&&S.Sentinela.Instalada?`<div class="det">Tarefa: ${esc(S.Sentinela.Tarefa)} · ${esc(S.Sentinela.Estado)}${S.Sentinela.Etapa?' ('+esc(S.Sentinela.Etapa)+')':''}${S.Sentinela.SegundosDesdePulso>=0?` · sinal há ${esc(S.Sentinela.SegundosDesdePulso)} s`:''}${S.Sentinela.Erro?`<br><span style="color:var(--critico)">${esc(S.Sentinela.Erro)}</span>`:''}</div>`:''}</div>`:''}
    ${S.Ransomware?`<div class="card"><div class="l">Ransomware</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Ransomware.RespostasAtivas).length?'var(--critico)':S.Ransomware.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Ransomware.RespostasAtivas).length?'Resposta ativa':S.Ransomware.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
-   ${S.Mineracao?`<div class="card"><div class="l">Mineração</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Mineracao.RespostasAtivas).length?'var(--critico)':S.Mineracao.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Mineracao.RespostasAtivas).length?'Resposta ativa':S.Mineracao.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
+   ${S.Mineracao?`<div class="card"><div class="l">Mineração</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Mineracao.RespostasAtivas).length||(S.Mineracao.Ativo&&minParado(S.Mineracao))?'var(--critico)':S.Mineracao.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Mineracao.RespostasAtivas).length?'Resposta ativa':S.Mineracao.Ativo?(minParado(S.Mineracao)?'Sem verificar':'Vigiando'):'Desligado'}</div></div>`:''}
   </div>
   <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div>${S.Autoprotecao?`<div>Autoproteção</div><div>${S.Autoprotecao.Ativa?'Ligada: se algo desativar o Mais Detect, ele volta sozinho'+(S.Autoprotecao.Servico==='Rodando'?' (com serviço de vigia)':''):'Desligada'}</div>`:''}<div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
   <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button id="prEditar">Alterar configuração</button><button id="prRem">Remover proteção</button><button id="prAtual">Atualizar agora</button></div>`;
@@ -2491,8 +2639,9 @@ function viewProt(C){
   if(MN){
    const ma=arr(MN.RespostasAtivas);
    if(ma.length)h+=`<div class="aviso er" style="margin-top:14px"><b>Mineração de criptomoeda bloqueada</b><span class="det">Um programa suspeito de mineração foi suspenso e/ou teve a saída bloqueada. Confira a máquina (antivírus, quem instalou) antes de desfazer. "Desfazer" retoma o processo ou tira o bloqueio do firewall.</span></div>`+tabela(['Quando','Ação','Alvo','Motivo',''],ma.map(x=>`<tr><td class="nw">${fmt(x.CriadoEm)}</td><td>${x.Tipo==='BloqueioMineracao'?'Saída bloqueada':x.Tipo==='ProcessoSuspenso'?'Processo suspenso':esc(x.Tipo)}</td><td><b>${esc(x.Alvo)}</b></td><td class="det">${esc(x.Motivo)}</td><td><button data-r="${esc(x.Id)}" style="padding:3px 10px;font-size:12px">${desfazerId===x.Id?'Confirmar':'Desfazer'}</button></td></tr>`));
-   h+=`<h3>Vigia de mineração</h3><div class="box"><div class="kv"><div>Situação</div><div>${MN.Ativo?'Ligada':'Desligada'}</div><div>Resposta automática</div><div>${S.Remocao&&S.Remocao.Ativo?'fecha e exclui o minerador; na dúvida, ':''}${MN.SuspenderProcesso||MN.BloquearPool?[MN.SuspenderProcesso?'suspende o processo':'',MN.BloquearPool?'bloqueia a saída no firewall':''].filter(Boolean).join(' e '):'só alerta'}</div><div>CPU alta escondida</div><div>acima de ${esc(MN.CpuLimite)}% por ${esc(MN.CpuMinutos)} min (só alerta)</div><div>Programas liberados</div><div>${esc(arr(MN.ProcessosPermitidos).join(', ')||'nenhum')}</div><div>Último alerta</div><div>${MN.UltimoAlerta?esc((MN.UltimoAlerta.Mensagem||'')+' ('+fmt(MN.UltimoAlerta.Quando)+')'):'nenhum'}</div></div></div>`;
+   h+=`<h3>Vigia de mineração</h3><div class="box"><div class="kv"><div>Situação</div><div>${MN.Ativo?'Ligada':'Desligada'}</div><div>Resposta automática</div><div>${S.Remocao&&S.Remocao.Ativo?'fecha e exclui o minerador; na dúvida, ':''}${MN.SuspenderProcesso||MN.BloquearPool?[MN.SuspenderProcesso?'suspende o processo':'',MN.BloquearPool?'bloqueia a saída no firewall':''].filter(Boolean).join(' e '):'só alerta'}</div><div>Limite de CPU</div><div>${esc(MN.CpuLimite)}%. O exame por dentro dos programas não depende da CPU</div><div>Programas liberados</div><div>${esc(arr(MN.ProcessosPermitidos).join(', ')||'nenhum')}</div><div>Último alerta</div><div>${MN.UltimoAlerta?esc((MN.UltimoAlerta.Mensagem||'')+' ('+fmt(MN.UltimoAlerta.Quando)+')'):'nenhum'}</div></div></div>`;
   }
+  if(MN)h+=htmlVigiaMin(MN,S);
   const RM=S.Remocao;
   if(RM){
    const ri=arr(RM.Itens),vc=RM.ArquivosCifrados;
@@ -2545,8 +2694,45 @@ function viewProt(C){
  const br=g('prRem');if(br)br.onclick=()=>{protConfirmar='remover';protRemBloq=false;protMsg='';render()};
  const brb=g('prRemBloq');if(brb)brb.onchange=()=>{protRemBloq=brb.checked};
  const brc=g('prRemConf');if(brc)brc.onclick=removerProt;
+ const bt=g('minTestar');if(bt)bt.onclick=testarMin;
+ const bl3=g('minLimpeza');if(bl3)bl3.onclick=()=>{aba='limpeza';render()};
  const ba=g('prAtual');if(ba)ba.onclick=()=>{prot=null;carregarProt();render()};
  C.querySelectorAll('button[data-u]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.u){desfazerId=x.dataset.u;render();return}desbloquearIp(x.dataset.u)});
+}
+// Vigia de mineração: o que foi conferido, quem usa a CPU e o teste com minerador falso
+let minTeste=null;
+const minParado=m=>!(m.VerificacaoSegundos>=0&&m.VerificacaoSegundos<=300);
+function htmlVigiaMin(MN,S){
+ if(!MN.Ativo)return'';
+ const v=MN.Verificacao;let h='';
+ if(!v||minParado(MN))h+=`<div class="aviso er" style="margin-top:12px"><b>${v?'A vigia de mineração parou de verificar':'A vigia de mineração ainda não verificou nada'}</b><span class="det">${v?'Última verificação: '+fmt(v.Quando)+'. ':'A primeira verificação sai até 1 minuto depois de instalar. '}Se continuar assim, confira o "Monitor em segundo plano" acima.</span></div>`;
+ else{
+  const sus=arr(v.Suspeitos),fal=arr(v.Falhas);
+  h+=`<div class="aviso ${sus.length||fal.length?'al':'ok'}" style="margin-top:12px"><b>${sus.length?sus.length+' suspeita(s) na última verificação':fal.length?'Verificação incompleta':'Nenhum minerador na última verificação'}</b><span class="det">${fmt(v.Quando)}: ${esc(v.Processos)} processos, ${esc(v.Conexoes)} conexões com a internet, ${esc(v.Inicializacao)} serviços, tarefas e inicializações, e ${esc(v.Examinados)} programas examinados por dentro${v.NaFila?` (faltam ${esc(v.NaFila)}, continua no próximo minuto)`:''}. Repete a cada minuto.${sus.length?'<br>'+sus.map(esc).join('<br>')+'<br>O que era certeza já foi fechado e aparece em "Removidos automaticamente". O resto virou alerta.':''}${fal.length?'<br>Não consegui conferir: '+fal.map(esc).join('; '):''}</span></div>`;
+  if(arr(v.Top).length)h+=`<h3>Quem mais usa a CPU agora${v.Cpu>=0?` (total ${esc(v.Cpu)}%)`:''}</h3>`+tabela(['Programa','CPU','Conexões com a internet','Onde está'],arr(v.Top).map(t=>`<tr><td><b>${esc(t.Nome)}</b> <span class="det">PID ${esc(t.Pid)}</span></td><td class="nw">${esc(t.Cpu)}%</td><td>${esc(t.Externas)}</td><td class="det">${esc(t.Caminho||'-')}</td></tr>`));
+ }
+ const t=minTeste,and=t&&t.Andamento;
+ h+=`<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="minTestar" ${and?'disabled':''}>${and?'Testando...':'Testar com minerador falso'}</button><button id="minLimpeza">Procurar a fundo (Limpeza)</button></div><p class="det" style="margin-top:6px">O teste abre dois programas inofensivos, que não mineram nem usam internet: um com nome de minerador e outro disfarçado. O Mais Detect tem que fechar e excluir os dois sozinho. Leva até 4 minutos e gera alerta marcado como TESTE.</p>`;
+ if(t){
+  if(t.Mensagem)h+=`<div class="aviso er" style="margin-top:8px"><b>O teste não rodou</b><span class="det">${esc(t.Mensagem)}</span></div>`;
+  const it=arr(t.Itens);
+  if(it.length){
+   if(!and){const ok=it.every(i=>i.Resultado==='Pego'),fa=it.some(i=>i.Resultado==='Falhou');h+=`<div class="aviso ${ok?'ok':fa?'er':'al'}" style="margin-top:8px"><b>${ok?'Funcionou: os dois foram pegos':fa?'Atenção: o vigia deixou passar':'Teste sem conclusão'}</b></div>`}
+   const nm={Pego:'<span class="tag OK">Pego</span>',Falhou:'<span class="tag Critico">Não pegou</span>',Barrado:'<span class="tag Alerta">Outro programa agiu</span>'};
+   h+=tabela(['Teste','Resultado','Tempo','Detalhe'],it.map(i=>`<tr><td>${esc(i.Rotulo)}</td><td>${nm[i.Resultado]||'<span class="tag Info">Aguardando</span>'}</td><td class="nw">${i.Resultado?esc(i.Segundos)+' s':'-'}</td><td class="det">${esc(i.Detalhe||'')}</td></tr>`));
+  }
+ }
+ return h;
+}
+async function testarMin(){
+ minTeste={Andamento:true,Itens:[]};render();
+ minTeste=await postJson('/api/protecao/testeminerador',{});if(aba==='protecao')render();
+ while(minTeste&&minTeste.Andamento){
+  await new Promise(r=>setTimeout(r,4000));
+  try{minTeste=await (await fetch('/api/protecao/testeminerador',{cache:'no-store'})).json()}catch(e){}
+  if(aba==='protecao'&&!protEditar&&!protConfirmar)render();
+ }
+ prot=null;await carregarProt();if(aba==='protecao')render();
 }
 async function postJson(url,corpo){
  let senha='';
@@ -3256,7 +3442,10 @@ catch {
     }
     Write-Host 'O Mais Detect já está rodando nesta máquina.' -ForegroundColor Yellow
     Write-Host "Abrindo o painel: $Url"
-    if (-not $SemNavegador -and -not $Servico) { Open-Painel $Url }
+    if (-not $SemNavegador -and -not $Servico -and -not (Open-Painel $Url -Conferir)) {
+        Write-Host "Nenhum navegador carregou o painel. Abra o Chrome, o Edge ou o Firefox e digite: $Url" -ForegroundColor Yellow
+        Read-Host 'Tecle Enter para sair' | Out-Null
+    }
     return
 }
 
@@ -3553,6 +3742,32 @@ function Invoke-AtualizarListasPainel {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
+# Teste do vigia de mineração com programas inofensivos
+$script:TesteMin = $null
+function Get-TesteMineradorJson([bool]$Iniciar) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $msg = ''
+    $itens = New-Object System.Collections.ArrayList
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if ($Iniciar -and (-not $script:TesteMin -or $script:TesteMin.Fim)) {
+            $script:TesteMin = $null
+            $script:TesteMin = Start-MDMinerTest
+            $sync.Log.Enqueue(('[{0}] Teste do vigia de mineração iniciado pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
+        } elseif ($script:TesteMin) { $script:TesteMin = Update-MDMinerTest -Teste $script:TesteMin }
+    } catch { $msg = "$($_.Exception.Message)" }
+    if ($script:TesteMin) {
+        foreach ($t in @($script:TesteMin.Itens)) {
+            $i = New-Object System.Collections.Specialized.OrderedDictionary
+            foreach ($k in 'Rotulo', 'Resultado', 'Segundos', 'Detalhe') { $i.Add($k, $t.$k) }
+            [void]$itens.Add($i)
+        }
+    }
+    $andamento = [bool]($script:TesteMin -and -not $script:TesteMin.Fim)
+    $o.Add('Andamento', $andamento); $o.Add('Mensagem', $msg); $o.Add('Itens', $itens)
+    return (ConvertTo-Json -Compress -InputObject $o -Depth 4)
+}
+
 function Invoke-RemoverProtecaoPainel($req) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     try {
@@ -3597,6 +3812,164 @@ function Invoke-DesfazerPainel($req) {
         $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
     }
     $sync.VerificarAgora = $true
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+# ---------------------------------------------------------------- Contas locais: desabilitar e habilitar pelo painel
+function Get-ContasLocais {
+    # Lê na hora (não usa o inventário da última verificação). Funciona com e sem o módulo de contas (Server 2012).
+    if ([int](Get-CimInstance Win32_OperatingSystem -OperationTimeoutSec 15 -ErrorAction Stop).ProductType -eq 2) {
+        throw 'Esta máquina é controlador de domínio: as contas são do domínio inteiro. Use Usuários e Computadores do Active Directory.'
+    }
+    $brutas = @()
+    if (Get-Command -Name 'Get-LocalUser' -ErrorAction SilentlyContinue) {
+        $brutas = @(Get-LocalUser -ErrorAction Stop | ForEach-Object {
+            [pscustomobject]@{ Nome = [string]$_.Name; Sid = [string]$_.SID.Value; Ativa = [bool]$_.Enabled; Ultimo = $_.LastLogon }
+        })
+    } else {
+        $brutas = @(Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -OperationTimeoutSec 15 -ErrorAction Stop | ForEach-Object {
+            [pscustomobject]@{ Nome = [string]$_.Name; Sid = [string]$_.SID; Ativa = (-not [bool]$_.Disabled); Ultimo = $null }
+        })
+    }
+    # Quem administra a máquina (pelo SID, porque o nome do grupo muda com o idioma)
+    $admins = @(); $admOk = $true
+    try { $admins = @(Get-SidsAdministradores) } catch { $admOk = $false }
+    $locais = @($brutas | ForEach-Object { $_.Sid })
+    $admFora = $false   # administrador que não é conta local (domínio ou Microsoft/Azure) e ainda existe
+    foreach ($s in $admins) {
+        if ($locais -contains $s) { continue }
+        if ($s -like 'S-1-12-1-*') { $admFora = $true; continue }
+        if ($s -notlike 'S-1-5-21-*') { continue }
+        try { [void](New-Object Security.Principal.SecurityIdentifier($s)).Translate([Security.Principal.NTAccount]); $admFora = $true } catch {}
+    }
+    # Avisos: sessão aberta e serviços que entram com a conta
+    $sessoes = @{}
+    try {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -OperationTimeoutSec 15 -ErrorAction Stop)) {
+            $d = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+            if ($d -and $d.Sid) { $sessoes["$($d.Sid)"] = $true }
+        }
+    } catch {}
+    $servicos = @()
+    try { $servicos = @(Get-CimInstance Win32_Service -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object { $_.StartName }) } catch {}
+
+    $admAtivos = @($brutas | Where-Object { $_.Ativa -and ($admins -contains $_.Sid) })
+    foreach ($b in $brutas) {
+        $rid = $b.Sid.Split('-')[-1]
+        $adm = ($admins -contains $b.Sid)
+        $trava = ''
+        if ($b.Ativa) {
+            if (-not $admOk) { $trava = 'Não consegui conferir quem são os administradores desta máquina.' }
+            elseif ($adm -and -not $admFora -and $admAtivos.Count -le 1) { $trava = 'É o único administrador ativo. Sem ele ninguém administra mais a máquina.' }
+        } elseif ($rid -in '501', '503', '504') { $trava = 'Conta interna do Windows: o correto é ficar desabilitada.' }
+        $nomesConta = @(".\$($b.Nome)", "$env:COMPUTERNAME\$($b.Nome)")
+        $svc = @($servicos | Where-Object { $nomesConta -contains "$($_.StartName)" } | ForEach-Object { "$($_.DisplayName)" })
+        $ul = ''
+        if ($b.Ultimo) { $ul = $b.Ultimo.ToString('s') }
+        [pscustomobject]@{ Nome = $b.Nome; Sid = $b.Sid; Ativa = $b.Ativa; Admin = $adm; Sessao = [bool]$sessoes[$b.Sid]; Servicos = ($svc -join ', '); Trava = $trava; UltimoLogon = $ul }
+    }
+}
+
+function Get-SidsAdministradores {
+    if (Get-Command -Name 'Get-LocalGroupMember' -ErrorAction SilentlyContinue) {
+        # Falha quando o grupo tem conta apagada; nesse caso segue pelo ADSI
+        try { return @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { [string]$_.SID.Value }) } catch {}
+    }
+    $nomeGrupo = (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+    try {
+        $grp = [ADSI]"WinNT://$env:COMPUTERNAME/$nomeGrupo,group"
+        return @($grp.psbase.Invoke('Members') | ForEach-Object {
+            $bytes = $_.GetType().InvokeMember('objectSid', 'GetProperty', $null, $_, $null)
+            (New-Object Security.Principal.SecurityIdentifier([byte[]]$bytes, 0)).Value
+        })
+    } catch {}
+    # Último caminho: "net localgroup". Os nomes ficam entre a linha de traços e a frase final. Se um nome não puder
+    # ser convertido, dá erro de propósito: é melhor travar a caixinha do que errar quem é administrador.
+    $linhas = @(& net.exe localgroup $nomeGrupo 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    $ini = -1
+    for ($n = 0; $n -lt $linhas.Count; $n++) { if ($linhas[$n] -match '^-{10,}$') { $ini = $n } }
+    if ($ini -lt 0) { throw 'Não consegui ler o grupo Administradores.' }
+    $sids = @()
+    for ($n = $ini + 1; $n -lt $linhas.Count - 1; $n++) {
+        $sids += (New-Object Security.Principal.NTAccount($linhas[$n])).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    return $sids
+}
+
+function Set-ContaLocalAtiva($Conta, [bool]$Ativa) {
+    # Cada Windows aceita um caminho; só vale quando a conta, lida de novo, está como pedido.
+    $erro = ''
+    $caminhos = @('Modulo', 'ADSI', 'Net')
+    foreach ($c in $caminhos) {
+        try {
+            if ($c -eq 'Modulo') {
+                if (-not (Get-Command -Name 'Disable-LocalUser' -ErrorAction SilentlyContinue)) { continue }
+                if ($Ativa) { Enable-LocalUser -SID $Conta.Sid -ErrorAction Stop } else { Disable-LocalUser -SID $Conta.Sid -ErrorAction Stop }
+            } elseif ($c -eq 'ADSI') {
+                $u = [ADSI]"WinNT://$env:COMPUTERNAME/$($Conta.Nome),user"
+                $flags = [int]$u.UserFlags.Value
+                if ($Ativa) { $flags = $flags -band (-bnot 2) } else { $flags = $flags -bor 2 }   # 2 = conta desabilitada
+                $u.UserFlags.Value = $flags
+                $u.SetInfo()
+            } else {
+                $sn = 'no'
+                if ($Ativa) { $sn = 'yes' }
+                $saida = & net.exe user $Conta.Nome "/active:$sn" 2>&1
+                if ($LASTEXITCODE -ne 0) { throw "$($saida -join ' ')".Trim() }
+            }
+        } catch { $erro = "$($_.Exception.Message)" }
+        $agora = @(Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND SID='$($Conta.Sid)'" -OperationTimeoutSec 15 -ErrorAction SilentlyContinue)
+        if ($agora.Count -gt 0 -and ((-not [bool]$agora[0].Disabled) -eq $Ativa)) { return }
+    }
+    if (-not $erro) { $erro = 'O Windows não aplicou a mudança.' }
+    throw $erro
+}
+
+function Get-ContasJson {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $lista = New-Object System.Collections.ArrayList
+    $motivo = ''
+    try {
+        foreach ($c in @(Get-ContasLocais)) {
+            $i = New-Object System.Collections.Specialized.OrderedDictionary
+            foreach ($k in 'Nome', 'Sid', 'Ativa', 'Admin', 'Sessao', 'Servicos', 'Trava', 'UltimoLogon') { $i.Add($k, $c.$k) }
+            [void]$lista.Add($i)
+        }
+    } catch { $motivo = "$($_.Exception.Message)" }
+    $o.Add('Disponivel', (-not $motivo)); $o.Add('Motivo', $motivo); $o.Add('Contas', $lista)
+    return (ConvertTo-Json -Compress -InputObject $o -Depth 4)
+}
+
+function Invoke-ContasPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $feitas = @(); $falhas = @()
+    try {
+        $corpo = Read-Corpo $req
+        $pedidos = @($corpo.Contas | Where-Object { $_ })
+        if ($pedidos.Count -eq 0) { throw 'Nenhuma conta escolhida.' }
+        foreach ($p in $pedidos) { if ("$($p.Sid)" -notmatch '^S-1-5-21-[\d-]+$' -or $p.Ativa -isnot [bool]) { throw 'Pedido inválido.' } }
+        Assert-SenhaPainel $req
+        # Primeiro habilita, depois desabilita: assim dá para trocar de administrador num pedido só
+        foreach ($p in @(@($pedidos | Where-Object { $_.Ativa }) + @($pedidos | Where-Object { -not $_.Ativa }))) {
+            $nome = "$($p.Sid)"
+            try {
+                # Lê de novo a cada conta: a anterior pode ter deixado esta como único administrador
+                $conta = @(Get-ContasLocais | Where-Object { $_.Sid -eq "$($p.Sid)" })
+                if ($conta.Count -ne 1) { throw 'Conta não encontrada.' }
+                $conta = $conta[0]; $nome = $conta.Nome
+                if ($conta.Ativa -eq $p.Ativa) { continue }
+                if ($conta.Trava) { throw $conta.Trava }
+                Set-ContaLocalAtiva $conta $p.Ativa
+                $verbo = 'desabilitada'
+                if ($p.Ativa) { $verbo = 'habilitada' }
+                $feitas += "$nome $verbo"
+                Add-EventoExterno 'Info' "Conta $verbo" "Conta local '$nome' $verbo pelo painel."
+            } catch { $falhas += "${nome}: $($_.Exception.Message)" }
+        }
+        $o.Add('Ok', ($falhas.Count -eq 0)); $o.Add('Mensagem', ($falhas -join ' | '))
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    $o.Add('Feitas', ($feitas -join ', '))
+    if ($feitas.Count -gt 0) { $sync.VerificarAgora = $true }
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
@@ -3943,15 +4316,17 @@ if (-not $Servico) {
     }
     if (-not $Analise) { Write-Host "Para rodar sempre em segundo plano, use Instalar-MaisDetect.cmd." -ForegroundColor DarkGray }
     Write-Host ''
-    if (-not $SemNavegador) { Open-Painel $Url }
+    if (-not $SemNavegador) { [void](Open-Painel $Url) }
 }
 
+$script:Aberturas = 0
 function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($corpo)
     $ctx.Response.StatusCode = $codigo
     $ctx.Response.ContentType = $tipo
     $ctx.Response.Headers.Add('Cache-Control', 'no-store')
     $ctx.Response.Headers.Add('X-MaisDetect-Versao', $VersaoAgente)
+    $ctx.Response.Headers.Add('X-MaisDetect-Aberturas', "$script:Aberturas")
     # Nenhum site pode abrir o painel dentro de uma página dele
     $ctx.Response.Headers.Add('X-Frame-Options', 'DENY')
     $ctx.Response.Headers.Add('X-Content-Type-Options', 'nosniff')
@@ -4234,6 +4609,8 @@ try {
             $req = $ctx.Request
             $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
             if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
+            # O instalador usa esta conta para saber se o navegador abriu mesmo (ele próprio não manda User-Agent)
+            if ($req.Url.AbsolutePath -eq '/' -and $req.UserAgent) { $script:Aberturas++ }
             if ($req.Url.AbsolutePath -eq '/' -and (Test-NavegadorAntigo ([string]$req.UserAgent))) { Send-Resposta $ctx 200 'text/html; charset=utf-8' $NavegadorAntigoHtml; continue }
             # Cliente de análise: nenhuma rota que altera a máquina responde
             if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
@@ -4301,6 +4678,10 @@ try {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SalvarBloqueioPainel $req)
                 }
+                '/api/protecao/testeminerador' {
+                    if ($req.HttpMethod -eq 'POST' -and -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-TesteMineradorJson ($req.HttpMethod -eq 'POST'))
+                }
                 '/api/protecao/remover' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-RemoverProtecaoPainel $req)
@@ -4345,6 +4726,11 @@ try {
                 '/api/alertas/testar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-TestarAlertasPainel $req)
+                }
+                '/api/contas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ContasJson) }
+                '/api/contas/alterar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-ContasPainel $req)
                 }
                 '/api/desfazer' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }

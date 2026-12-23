@@ -1,10 +1,16 @@
-# Mais Detect v0.18.0: monitor contínuo
+# Mais Detect v0.19.1: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.18.0: o painel abre sem senha, e **desinstalar pede senha** (no `Desinstalar-MaisDetect.cmd`, em "Remover proteção" no painel e na desinstalação de emergência). A senha não fica escrita em nenhum arquivo, só o hash. Como qualquer programa da máquina alcança o painel, o que enfraquece a proteção também pede essa senha: parar os bloqueios, desligar "Manter a proteção sempre ativa", mudar a configuração da proteção ou do bloqueio, desfazer correções e restaurar arquivos removidos.
+Novo na 0.19.1: **o instalador confere se o painel abriu.** Ele só termina depois que um navegador carregou a página; se não carregar, tenta outros caminhos, mostra o endereço e deixa a janela aberta. Qualquer falha grava `MaisDetect-erro.txt` na Área de Trabalho. Também avisa quando o zip não foi extraído e funciona a partir de pasta de rede.
+
+Novo na 0.19.0: **vigia de mineração mais inteligente.** Ele não depende mais da CPU: a cada minuto examina por dentro todo programa em execução fora da pasta do Windows, os que serviços, tarefas, inicializações e gatilhos do WMI ligam, as conexões com pools (pelo nome, em qualquer porta) e processos do Windows usados como esconderijo. O limite de CPU caiu de 70% para 30%. A aba **Proteção** mostra o que foi verificado e quando, quem mais usa a CPU, e tem o botão **Testar com minerador falso**, que comprova o funcionamento na própria máquina.
+
+Na 0.18.1: na aba **Sistema**, em Contas locais, cada usuário tem uma caixinha para **desabilitar** (ou habilitar de novo) a conta. Pede a senha de desinstalação, não apaga nada e não deixa desabilitar o único administrador ativo. Em controlador de domínio fica indisponível.
+
+Na 0.18.0: o painel abre sem senha, e **desinstalar pede senha** (no `Desinstalar-MaisDetect.cmd`, em "Remover proteção" no painel e na desinstalação de emergência). A senha não fica escrita em nenhum arquivo, só o hash. Como qualquer programa da máquina alcança o painel, o que enfraquece a proteção também pede essa senha: parar os bloqueios, desligar "Manter a proteção sempre ativa", mudar a configuração da proteção ou do bloqueio, desfazer correções e restaurar arquivos removidos.
 
 **Autoproteção (0.18.0):** se um vírus ou minerador apagar ou desativar as tarefas, trocar o comando delas, parar o Agendador ou o serviço, ou apagar ou alterar os arquivos do Mais Detect, tudo é refeito e religado sozinho, com alerta crítico. Quatro vigias conferem: a Sentinela (a cada minuto), o painel (2 min), a tarefa periódica (5 min) e o serviço do Windows **Mais Detect Reserva** (5 min). Comando para desligar o Mais Detect, ou para reiniciar em modo de segurança, gera alerta na hora; o programa que mandou é fechado e vai para a quarentena se não tiver assinatura válida e estiver fora das pastas do Windows. Se o antivírus apagar algum arquivo, ele é refeito até 5 vezes por hora: crie a exclusão no antivírus. Limite: quem já tem controle total de administrador e conhece a ferramenta ainda consegue derrubar todos os vigias ao mesmo tempo.
 
@@ -105,7 +111,7 @@ Com a proteção instalada, programa confirmado como minerador ou ransomware é 
 
 **O que conta como confirmado**
 
-- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo com CPU alta (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
+- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo, qualquer que seja a CPU (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
 - Ransomware: programa sem assinatura digital que grava no disco durante uma criptografia em massa ou que mandou apagar todas as cópias de sombra, rodando de pasta de usuário/temporária ou recém-chegado à máquina.
 - Criptografia em massa: além do conteúdo cifrado, agora bastam 3 arquivos renomeados para uma das 868 extensões conhecidas (`contrato.docx.akira`, `.lockbit`, `.play`, `.medusa`...) ou com o e-mail do criminoso no nome.
 
@@ -141,8 +147,8 @@ O menu **Limpeza** procura mineradores, ransomware e outros malwares na máquina
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
 
-- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
-- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) conexão a pool conhecido (pelo DNS, em qualquer porta), ou porta de pool com CPU acima de 30% por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
+- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 30% por 10 minutos em pasta de usuário ou temporária, programa sem assinatura com CPU alta e internet, ou CPU ocupada que nenhum programa visível explica (possível programa escondido). Nesse caso só alerta, no máximo uma vez a cada 6 h.
 
 Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.
 
