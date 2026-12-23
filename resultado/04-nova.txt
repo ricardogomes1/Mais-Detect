@@ -1,0 +1,17 @@
+nova carga 223 ms, busca 3759 ms, 8 IPs
+
+Ip                        Situacao    Logons Conexoes Falhas24h Origens           Detalhes                        
+--                        --------    ------ -------- --------- -------           --------                        
+fe80::6785:aa88:1e71:5292 Recomendado      5        0         0 Logon com sucesso logon pela rede como runneradmin
+10.99.0.1                 Recomendado      1        0        20 Logon com sucesso logon pela rede como testeips   
+10.99.0.2                 Recomendado      1        0        20 Logon com sucesso logon pela rede como testeips   
+10.99.0.3                 Recomendado      1        0        20 Logon com sucesso logon pela rede como testeips   
+10.99.0.4                 Recomendado      1        0        20 Logon com sucesso logon pela rede como testeips   
+10.99.0.5                 Recomendado      1        0        20 Logon com sucesso logon pela rede como testeips   
+10.1.0.1                  Recomendado      0        0         0 Gateway           gateway da placa Ethernet 3     
+168.63.129.16             Recomendado      0        0         0 DNS               servidor DNS                    
+
+
+
+nova carga 208 ms, busca 4089 ms, 8 IPs
+nova carga 215 ms, busca 3672 ms, 8 IPs

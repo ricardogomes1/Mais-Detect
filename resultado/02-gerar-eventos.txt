@@ -1,0 +1,10 @@
+SMB certo: 5.1981154 s
+SMB errado: 2.8153241 s
+logons sem IP: 40000 em 17.9391797 s
+
+
+RecordCount : 221651
+FileSize    : 163647488
+
+
+

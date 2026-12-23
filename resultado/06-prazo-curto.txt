@@ -1,0 +1,12 @@
+nova carga 213 ms, busca 2218 ms, 2 IPs
+Logons (4624): o registro é grande e a busca para em 2 s; nenhum foi lido a tempo. Quem não aparecer pode ser incluído à mão.
+Senhas erradas (4625): a contagem de 24 h ficou parcial, porque o registro é grande.
+
+Ip            Situacao    Logons Conexoes Falhas24h Origens Detalhes                   
+--            --------    ------ -------- --------- ------- --------                   
+10.1.0.1      Recomendado      0        0         0 Gateway gateway da placa Ethernet 3
+168.63.129.16 Recomendado      0        0         0 DNS     servidor DNS               
+
+
+
+processo todo: 2.6268734 s
