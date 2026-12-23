@@ -1,0 +1,13 @@
+﻿[23/12 13:56:51] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 13:56:51] Iniciando verificação rápida...
+[23/12 13:57:09] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[23/12 13:57:09] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[23/12 13:57:09] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[23/12 13:57:09] Painel atualizado (20 KB).
+[23/12 13:57:09] Verificação concluída em 18s. Pontuação 64 | críticos 0 | alertas 18
+[23/12 13:57:09] Iniciando verificação completa...
+[23/12 13:57:10] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 13:57:31] [Alerta] Novo serviço instalado: Serviço 'Mais Detect Reserva': "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+[23/12 13:57:31] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[23/12 13:57:31] Painel atualizado (23 KB).
+[23/12 13:57:31] Verificação concluída em 22s. Pontuação 62 | críticos 0 | alertas 19

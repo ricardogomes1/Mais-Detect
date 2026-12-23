@@ -1,0 +1,6 @@
+== api/estado
+tamanho 23153
+== api/status
+tamanho 585
+== api/protecao
+tamanho 8047

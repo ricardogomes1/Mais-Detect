@@ -1,0 +1,7 @@
+Get-WinEvent : No events were found that match the specified selection criteria.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar.ps1:20 char:71
++ ... ,Resources; Get-WinEvent -FilterHashtable @{LogName='Microsoft-Window ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (:) [Get-WinEvent], Exception
+    + FullyQualifiedErrorId : NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand
+ 

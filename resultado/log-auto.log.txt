@@ -1,0 +1,18 @@
+﻿2026-12-23 13:57:01 Instalando a proteção: módulo 0.10.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-23 13:57:08 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.3A630A93EA8C8819.dll
+2026-12-23 13:57:09 Componente nativo pronto para a Sentinela.
+2026-12-23 13:57:11 Vigia: Sentinela estava 'Ready'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2026-12-23 13:57:13 Sentinela v0.10.0 iniciada (modo nativo): 9 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-23 13:57:16 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-23 13:57:16 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-23 13:57:16 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-23 13:57:16 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-23 13:57:16 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-23 13:57:16 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-23 13:57:16 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-23 13:57:16 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-23 13:57:16 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-23 13:57:17 Autoproteção: serviço de vigia ligado.
+2026-12-23 13:57:17 Proteção instalada para o cliente 'Teste' (lista liberada: 10.1.0.0/20).
+2026-12-23 13:57:22 Lista spamhaus-drop-v4 atualizada: 1767 redes bloqueadas (0 ignoradas pela lista liberada/redes locais).
+2026-12-23 13:57:22 Lista spamhaus-drop-v6 atualizada: 91 redes bloqueadas (0 ignoradas pela lista liberada/redes locais).

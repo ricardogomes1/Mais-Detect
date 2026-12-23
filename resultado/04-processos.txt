@@ -1,0 +1,110 @@
+
+
+ProcessId       : 1168
+ParentProcessId : 8760
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:22 PM
+Name            : powershell.exe
+CommandLine     : "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE" -command ". 'D:\a\_temp\953b0df8-7e52-4893-a0d6-bc44c866a1d4.ps1'"
+
+ProcessId       : 8736
+ParentProcessId : 2676
+SessionId       : 0
+CreationDate    : 12/23/2026 1:56:49 PM
+Name            : powershell.exe
+CommandLine     : "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+
+ProcessId       : 8996
+ParentProcessId : 736
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument http://localhost:8787/
+
+ProcessId       : 8552
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=crashpad-handler "--user-data-dir=C:\Users\runneradmin\AppData\Local\Microsoft\Edge\User Data" /prefetch:4 --monitor-self-annotation=ptype=crashpad-handler --user-stream-region=772,65568 
+                  "--database=C:\Users\runneradmin\AppData\Local\Microsoft\Edge\User Data\Crashpad" --annotation=IsOfficialBuild=1 --annotation=channel= --annotation=chromium-version=159.0.8154.59 "--annotation=exe=C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" 
+                  --annotation=plat=Win64 --annotation=prod=Edge --annotation=ver=159.0.4402.55 --initial-client-data=0x328,0x32c,0x330,0x308,0x140,0x7ffedbea6a20,0x7ffedbea6a30,0x7ffedbea6a40
+
+ProcessId       : 1440
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --ssd-skip-read-main-dll --metrics-shmem-handle=1992,i,18421004957736721606,91311989105297494,524288 
+                  --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 --trace-process-track-uuid=3190708989122997041 --mojo-platform-channel-handle=2300 /prefetch:11
+
+ProcessId       : 3868
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=gpu-process --gpu-recent-crash-count=0 
+                  --gpu-preferences=WAAAAAAAAABgAACBAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAAEAAAAAIAAAABAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA= --ssd-skip-read-main-dll 
+                  --metrics-shmem-handle=1836,i,1169686952292609914,1797581347250898258,262144 --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 
+                  --trace-process-track-uuid=3190708988185955192 --mojo-platform-channel-handle=2256 /prefetch:2
+
+ProcessId       : 6360
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=utility --utility-sub-type=storage.mojom.StorageService --lang=en-US --service-sandbox-type=service --ssd-skip-read-main-dll --metrics-shmem-handle=2768,i,18081592635945607254,4243895207834684646,524288 
+                  --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 --trace-process-track-uuid=3190708990060038890 --mojo-platform-channel-handle=2964 /prefetch:13
+
+ProcessId       : 6156
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=renderer --pdf-upsell-enabled --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=6 
+                  --ssd-skip-read-main-dll --launch-time-ticks=151962415 --metrics-shmem-handle=3776,i,12270656608624056343,12665135556502462585,1048576 --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version 
+                  --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 --trace-process-track-uuid=3190708991934122588 --mojo-platform-channel-handle=3676 /prefetch:1
+
+ProcessId       : 2740
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=renderer --pdf-upsell-enabled --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=5 
+                  --ssd-skip-read-main-dll --launch-time-ticks=152001897 --metrics-shmem-handle=1872,i,12467442388207960744,3519468837165187668,1048576 --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version 
+                  --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 --trace-process-track-uuid=3190708990997080739 --mojo-platform-channel-handle=3916 /prefetch:1
+
+ProcessId       : 8408
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:56:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=renderer --pdf-upsell-enabled --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1 --num-raster-threads=2 --enable-main-frame-before-activation --renderer-client-id=7 
+                  --ssd-skip-read-main-dll --launch-time-ticks=152458620 --metrics-shmem-handle=4488,i,5961240930970571415,4062400174370460229,1048576 --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version 
+                  --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 --trace-process-track-uuid=3190708992871164437 --mojo-platform-channel-handle=4504 /prefetch:1
+
+ProcessId       : 2264
+ParentProcessId : 2676
+SessionId       : 0
+CreationDate    : 12/23/2026 1:57:11 PM
+Name            : powershell.exe
+CommandLine     : "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+
+ProcessId       : 10004
+ParentProcessId : 936
+SessionId       : 0
+CreationDate    : 12/23/2026 1:57:12 PM
+Name            : MaisDetectReserva.exe
+CommandLine     : "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+
+ProcessId       : 6716
+ParentProcessId : 8996
+SessionId       : 2
+CreationDate    : 12/23/2026 1:57:55 PM
+Name            : msedge.exe
+CommandLine     : "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --type=utility --utility-sub-type=edge_search_indexer.mojom.SearchIndexerInterfaceBroker --lang=en-US --service-sandbox-type=search_indexer --message-loop-type-ui --ssd-skip-read-main-dll 
+                  --metrics-shmem-handle=5752,i,7632314292073813362,14085517192586635928,524288 --field-trial-handle=2260,i,14367126230286427,14078303884989171783,262144 --variations-seed-version --pseudonymization-salt-handle=2264,i,17452916052902036710,12635883804371696304,4 
+                  --trace-process-track-uuid=3190709012549043266 --mojo-platform-channel-handle=6240 /prefetch:14
+
+
+
