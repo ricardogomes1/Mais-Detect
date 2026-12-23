@@ -585,7 +585,7 @@ public class Dialogo : Window {
     // 'preparar' recebe o botao de confirmar, para liga-lo so quando a pessoa marcar o que precisa
     public static bool Confirmar(Window dono, string tit, string texto, string txtOk, Action<Button> preparar, params UIElement[] mais) {
         var p = Ui.Pilha(Ui.T(texto, 13)); foreach (var m in mais) if (m != null) { var f = m as FrameworkElement; if (f != null && f.Margin.Top < 8) f.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(m); }
-        var d = new Dialogo(dono, tit, p, txtOk, "Cancelar"); if (preparar != null) preparar(d.ok); d.ShowDialog(); return d.sim;
+        var d = new Dialogo(dono, tit, p, txtOk, txtOk == "Abrir a pasta" ? "Fechar" : "Cancelar"); if (preparar != null) preparar(d.ok); d.ShowDialog(); return d.sim;
     }
     public static void Info(Window dono, string tit, string texto) { new Dialogo(dono, tit, Ui.T(texto, 13), "Fechar", null).ShowDialog(); }
     public static string Senha(Window dono, string texto) {

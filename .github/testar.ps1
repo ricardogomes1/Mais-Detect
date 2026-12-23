@@ -40,6 +40,9 @@ function Fechar-Janelas { Get-CimInstance Win32_Process -Filter "Name='powershel
 $lnk = 'C:\Users\Public\Desktop\Mais Detect.lnk'
 Nota '10-janela-do-instalador' { $c0 = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'Mais Detect'); foreach ($x in $AE::RootElement.FindAll($TS::Children, $c0)) { "$($x.Current.ClassName) | $($x.Current.FrameworkId) | $($x.Current.ControlType.ProgrammaticName)" }; "sessao $((Get-Process -Id $PID).SessionId) interativo $([Environment]::UserInteractive)"; $w = Janela 5; if ($w) { "ABERTA $($w.Current.BoundingRectangle)" } else { 'NAO ACHEI A JANELA' }; Foto '00-depois-de-instalar'
   Get-ChildItem 'C:\Users\Public\Desktop' | Select-Object Name, Length; $a = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $a.TargetPath; $a.Arguments; $a.IconLocation; Get-ChildItem 'C:\Program Files\MaisDetect\janela' | Select-Object Name, Length }
+Nota '11a-abrir-10-vezes' { foreach ($i in 1..10) { Fechar-Janelas; Start-Sleep 2; $t0 = Get-Date; Start-Process explorer.exe "`"$lnk`""; $v = $null
+  while (-not $v -and ((Get-Date) - $t0).TotalSeconds -lt 40) { Start-Sleep -Milliseconds 200; $v = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Mais Detect' } }
+  $seg = ((Get-Date) - $t0).TotalSeconds; Start-Sleep 2; Foto "a$i"; "$i visivel: $([bool]$v) em $seg s" } }
 Nota '11-atalho' { Fechar-Janelas; Start-Sleep 2; $t0 = Get-Date; Start-Process explorer.exe "`"$lnk`""; $w = Janela 60; "pelo atalho: $([bool]$w) em $(((Get-Date)-$t0).TotalSeconds) s"
   if (-not $w) { $t0 = Get-Date; Start-Process powershell.exe -ArgumentList '-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1"'; $w = Janela 60; "direto: $([bool]$w) em $(((Get-Date)-$t0).TotalSeconds) s" } }
 Nota '12-telas' { $w = Janela 5; Start-Sleep 5; $n = 0
