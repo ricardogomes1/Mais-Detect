@@ -8,7 +8,7 @@
     configurações e eventos de segurança do Windows (força bruta, novas contas,
     novos administradores, novos serviços, ameaças do Defender, log apagado).
 
-    Enquanto roda, mostra um painel ao vivo no navegador em http://localhost:8787
+    Enquanto roda, mostra um painel ao vivo em janela própria (ou no navegador, em http://localhost:8787)
     O painel atualiza sozinho e registra o que mudou entre uma verificação e outra.
 
     Só muda algo na máquina quando você pede pelo painel (correções, fechar portas,
@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.19.1'
+$VersaoAgente = '0.20.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -82,8 +82,53 @@ function Get-AberturasPainel([string]$Endereco) {
     } catch { }
     return -1
 }
-# Abre o painel e confere, pelo próprio painel, se um navegador carregou a página. Se não carregou, tenta outro caminho.
-function Open-Painel([string]$Endereco, [switch]$Conferir) {
+# Janela própria (não usa navegador): a instalada ou a que está ao lado deste script
+function Get-JanelaPainel {
+    foreach ($d in $Pasta, (Join-Path $env:ProgramFiles 'MaisDetect')) {
+        $j = Join-Path $d 'MaisDetect.Janela.ps1'
+        if ([IO.File]::Exists($j) -and [IO.File]::Exists((Join-Path $d 'janela\Janela.cs'))) { return $j }
+    }
+    return $null
+}
+function Get-ArgumentosJanela([string]$Arquivo, [string]$Endereco) {
+    return "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Arquivo`" -Url `"$Endereco`""
+}
+# Atalho da Área de Trabalho: abre a janela própria. Sem ela, ou se o Windows não criar o atalho, vale o endereço do painel.
+function New-AtalhoPainel([string]$Janela, [string]$Endereco) {
+    $area = Join-Path $env:PUBLIC 'Desktop'
+    $lnk = Join-Path $area 'Mais Detect.lnk'
+    $url = Join-Path $area 'Mais Detect.url'
+    if ($Janela -and [IO.File]::Exists($Janela)) {
+        try {
+            $sh = New-Object -ComObject WScript.Shell
+            $a = $sh.CreateShortcut($lnk)
+            $a.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $a.Arguments = Get-ArgumentosJanela $Janela $Endereco
+            $a.WorkingDirectory = Split-Path -Parent $Janela
+            $a.IconLocation = (Join-Path (Split-Path -Parent $Janela) 'janela\maisdetect.ico') + ',0'
+            $a.WindowStyle = 7
+            $a.Description = 'Mais Detect: situação e proteção desta máquina'
+            $a.Save()
+            if ([IO.File]::Exists($lnk)) { Remove-Item -LiteralPath $url -Force -ErrorAction SilentlyContinue; return $lnk }
+        } catch { Write-Host "Aviso: atalho da janela não foi criado: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+    Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
+    "[InternetShortcut]`r`nURL=$Endereco`r`n" | Set-Content -Path $url -Encoding ASCII
+    return $url
+}
+# Fecha as janelas próprias abertas (só na desinstalação: elas seguram arquivos da pasta)
+function Stop-JanelaPainel {
+    $filtro = { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.Janela.ps1*' }
+    $ids = @()
+    try { $ids = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
+    catch { try { $ids = @(Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch { } }
+    foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    if ($ids.Count) { Start-Sleep -Seconds 1 }
+}
+# Abre o painel, primeiro na janela própria e depois nos navegadores, e confere pelo próprio painel se algum deles carregou.
+function Open-Painel([string]$Endereco, [switch]$Conferir, [string]$Atalho) {
+    $janela = $null
+    if (-not $Analise) { $janela = Get-JanelaPainel }
     $navs = @(Get-NavegadorPainel)
     $formas = @()
     foreach ($n in $navs) { $formas += , @($n, "`"$Endereco`"") }
@@ -96,20 +141,33 @@ function Open-Painel([string]$Endereco, [switch]$Conferir) {
         $antes = Get-AberturasPainel $Endereco
         if ($antes -lt 0) { $Conferir = $false }   # painel de versão antiga ou ocupado: não dá para conferir
     }
+    if ($janela) {
+        # Sem conferência (o painel ainda está subindo) vale a primeira forma: se a janela falhar, ela mesma abre o navegador.
+        # Pelo atalho a janela abre como o usuário comum, e não como administrador
+        $daJanela = @()
+        if ($Atalho -like '*.lnk') { $daJanela += , @((Join-Path $env:SystemRoot 'explorer.exe'), "`"$Atalho`"", 'janela') }
+        $daJanela += , @('powershell.exe', (Get-ArgumentosJanela $janela $Endereco), 'janela')
+        $formas = @($daJanela + $formas)
+    }
     foreach ($f in $formas) {
+        $ehJanela = ($f.Count -gt 2)
+        $espera = 12
+        if ($ehJanela) { $espera = 25 }
         try {
-            if ($f[1]) { Start-Process -FilePath $f[0] -ArgumentList $f[1] -ErrorAction Stop } else { Start-Process -FilePath $f[0] -ErrorAction Stop }
+            if ($f[0] -eq 'powershell.exe') { Start-Process -FilePath $f[0] -ArgumentList $f[1] -WindowStyle Hidden -ErrorAction Stop }
+            elseif ($f[1]) { Start-Process -FilePath $f[0] -ArgumentList $f[1] -ErrorAction Stop } else { Start-Process -FilePath $f[0] -ErrorAction Stop }
         } catch { Write-Host "Não abriu por $($f[0]): $($_.Exception.Message)" -ForegroundColor DarkGray; continue }
         if (-not $Conferir) { return $true }
         # Só tenta outro caminho se o painel está respondendo: ocupado não quer dizer que o navegador falhou
         $livres = 0
         $fim = (Get-Date).AddSeconds(60)
-        while ($livres -lt 12 -and (Get-Date) -lt $fim) {
+        while ($livres -lt $espera -and (Get-Date) -lt $fim) {
             Start-Sleep -Seconds 1
             $agora = Get-AberturasPainel $Endereco
             if ($agora -gt $antes) { return $true }
             if ($agora -ge 0) { $livres++ }
         }
+        if ($ehJanela) { Write-Host "A janela própria não abriu por $($f[0]) (motivo em %LOCALAPPDATA%\MaisDetect\janela.log)." -ForegroundColor DarkGray }
         Write-Host "Mandei abrir por $($f[0]), mas o painel não foi carregado. Tentando de outro jeito..." -ForegroundColor DarkGray
     }
     return $false
@@ -328,7 +386,8 @@ if ($Desinstalar) {
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $NomeTarefa -Confirm:$false -ErrorAction SilentlyContinue
     Stop-PainelAntigo $cfg.Porta
-    Remove-Item (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -ErrorAction SilentlyContinue
+    Stop-JanelaPainel
+    foreach ($a in 'Mais Detect.url', 'Mais Detect.lnk') { Remove-Item (Join-Path $env:PUBLIC "Desktop\$a") -Force -ErrorAction SilentlyContinue }
     # Proteção automática: sem o Mais Detect não há painel para controlá-la, então sai junto
     # (tarefas, listas, iscas e IPs bloqueados). Correções e portas fechadas ficam como estão.
     if ($protDir) {
@@ -386,7 +445,7 @@ if ($Instalar) {
         try {
             Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $vigiar = @(, @($Script, $dest))
-            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -404,6 +463,22 @@ if ($Instalar) {
             try { Copy-Item -Path (Join-Path $limpDirOrig '*') -Destination $limpDirDest -Recurse -Force -ErrorAction Stop }
             catch { Write-Host "Aviso: a aba Limpeza pode não funcionar. Não consegui copiar tudo: $($_.Exception.Message). O antivírus pode ter bloqueado." -ForegroundColor Yellow }
         }
+    }
+    # Janela própria do painel. Compila agora, para abrir rápido depois; se não der, ela compila ao abrir.
+    $janOrig = Join-Path $Pasta 'MaisDetect.Janela.ps1'
+    $janDest = Join-Path $destDir 'MaisDetect.Janela.ps1'
+    if (Test-Path -LiteralPath $janOrig) {
+        try {
+            if ($Pasta -ne $destDir) {
+                $janDirDest = Join-Path $destDir 'janela'
+                if (-not (Test-Path -LiteralPath $janDirDest)) { New-Item -ItemType Directory -Path $janDirDest -Force -ErrorAction Stop | Out-Null }
+                Copy-Item -Path (Join-Path (Join-Path $Pasta 'janela') '*') -Destination $janDirDest -Recurse -Force -Exclude '*.dll' -ErrorAction Stop
+                Copy-Item -LiteralPath $janOrig -Destination $janDest -Force -ErrorAction Stop
+            }
+            Write-Host 'Preparando a janela do painel...'
+            $saida = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $janDest -Compilar 2>&1)
+            if ($LASTEXITCODE -ne 0) { Write-Host "Aviso: a janela não ficou pronta agora e será montada ao abrir. $($saida -join ' ')" -ForegroundColor Yellow }
+        } catch { Write-Host "Aviso: a janela própria pode não abrir (o painel no navegador continua valendo): $($_.Exception.Message)" -ForegroundColor Yellow }
     }
     $protOrig = Find-ProtectDir
     $protDest = Join-Path $destDir 'protect'
@@ -448,7 +523,7 @@ if ($Instalar) {
             Start-ScheduledTask -TaskName $NomeTarefa -ErrorAction Stop
         }
     } catch { Write-Host "Aviso: $($_.Exception.Message)" -ForegroundColor Yellow }
-    "[InternetShortcut]`r`nURL=$Url`r`n" | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -Encoding ASCII
+    $atalho = New-AtalhoPainel $janDest $Url
 
     # Só diz que está pronto depois que o painel responder
     Write-Host 'Iniciando o painel (pode levar até um minuto)...'
@@ -481,11 +556,11 @@ if ($Instalar) {
     elseif ($registro -eq 'Servico') { Write-Host 'O Agendador de Tarefas desta máquina não funcionou: ele vai iniciar com o Windows pelo serviço "Mais Detect Reserva".' }
     else { Write-Host 'Ele roda em segundo plano sempre que o Windows inicia.' }
     if (-not $SemNavegador) {
-        Write-Host 'Abrindo o painel no navegador...'
-        $abriuNav = Open-Painel $Url -Conferir
+        Write-Host 'Abrindo o painel...'
+        $abriuNav = Open-Painel $Url -Conferir -Atalho $atalho
         if ($abriuNav) { Write-Host 'Painel aberto. Pode fechar esta janela.' -ForegroundColor Green }
         else {
-            Write-Host 'O Mais Detect está instalado e funcionando, mas nenhum navegador carregou o painel.' -ForegroundColor Red
+            Write-Host 'O Mais Detect está instalado e funcionando, mas nem a janela própria nem um navegador abriu o painel.' -ForegroundColor Red
             if (@(Get-NavegadorPainel).Count -eq 0) { Write-Host 'Não encontrei Chrome, Edge nem Firefox nesta máquina. Instale um deles (Server 2012: Chrome 109 ou Firefox ESR 115).' -ForegroundColor Yellow }
             Write-Host "Abra o navegador e digite este endereço: $Url" -ForegroundColor Yellow
         }
@@ -3443,7 +3518,7 @@ catch {
     Write-Host 'O Mais Detect já está rodando nesta máquina.' -ForegroundColor Yellow
     Write-Host "Abrindo o painel: $Url"
     if (-not $SemNavegador -and -not $Servico -and -not (Open-Painel $Url -Conferir)) {
-        Write-Host "Nenhum navegador carregou o painel. Abra o Chrome, o Edge ou o Firefox e digite: $Url" -ForegroundColor Yellow
+        Write-Host "Nem a janela própria nem um navegador abriu o painel. Abra o Chrome, o Edge ou o Firefox e digite: $Url" -ForegroundColor Yellow
         Read-Host 'Tecle Enter para sair' | Out-Null
     }
     return
@@ -4609,7 +4684,7 @@ try {
             $req = $ctx.Request
             $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
             if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
-            # O instalador usa esta conta para saber se o navegador abriu mesmo (ele próprio não manda User-Agent)
+            # O instalador usa esta conta para saber se a janela ou o navegador abriu mesmo (ele próprio não manda User-Agent)
             if ($req.Url.AbsolutePath -eq '/' -and $req.UserAgent) { $script:Aberturas++ }
             if ($req.Url.AbsolutePath -eq '/' -and (Test-NavegadorAntigo ([string]$req.UserAgent))) { Send-Resposta $ctx 200 'text/html; charset=utf-8' $NavegadorAntigoHtml; continue }
             # Cliente de análise: nenhuma rota que altera a máquina responde

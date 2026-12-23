@@ -1,12 +1,14 @@
-# Mais Detect v0.19.1: monitor contínuo
+# Mais Detect v0.20.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
-Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.19.1: **o instalador confere se o painel abriu.** Ele só termina depois que um navegador carregou a página; se não carregar, tenta outros caminhos, mostra o endereço e deixa a janela aberta. Qualquer falha grava `MaisDetect-erro.txt` na Área de Trabalho. Também avisa quando o zip não foi extraído e funciona a partir de pasta de rede.
+Novo na 0.20.0: **janela própria, sem navegador.** O atalho "Mais Detect" abre um programa do Windows com as mesmas 13 telas e os mesmos botões do painel, inclusive **Exportar PDF**. Funciona com o navegador quebrado ou sem nenhum navegador instalado, do Server 2012 ao Windows 11, usando só o que já vem no Windows (.NET). Se o Mais Detect parar, a janela avisa e mostra o último resultado. Se a janela não puder abrir, o painel abre no navegador e o motivo fica em `%LOCALAPPDATA%\MaisDetect\janela.log`.
 
-Novo na 0.19.0: **vigia de mineração mais inteligente.** Ele não depende mais da CPU: a cada minuto examina por dentro todo programa em execução fora da pasta do Windows, os que serviços, tarefas, inicializações e gatilhos do WMI ligam, as conexões com pools (pelo nome, em qualquer porta) e processos do Windows usados como esconderijo. O limite de CPU caiu de 70% para 30%. A aba **Proteção** mostra o que foi verificado e quando, quem mais usa a CPU, e tem o botão **Testar com minerador falso**, que comprova o funcionamento na própria máquina.
+Na 0.19.1: **o instalador confere se o painel abriu.** Ele só termina depois que um navegador carregou a página; se não carregar, tenta outros caminhos, mostra o endereço e deixa a janela aberta. Qualquer falha grava `MaisDetect-erro.txt` na Área de Trabalho. Também avisa quando o zip não foi extraído e funciona a partir de pasta de rede.
+
+Na 0.19.0: **vigia de mineração mais inteligente.** Ele não depende mais da CPU: a cada minuto examina por dentro todo programa em execução fora da pasta do Windows, os que serviços, tarefas, inicializações e gatilhos do WMI ligam, as conexões com pools (pelo nome, em qualquer porta) e processos do Windows usados como esconderijo. O limite de CPU caiu de 70% para 30%. A aba **Proteção** mostra o que foi verificado e quando, quem mais usa a CPU, e tem o botão **Testar com minerador falso**, que comprova o funcionamento na própria máquina.
 
 Na 0.18.1: na aba **Sistema**, em Contas locais, cada usuário tem uma caixinha para **desabilitar** (ou habilitar de novo) a conta. Pede a senha de desinstalação, não apaga nada e não deixa desabilitar o único administrador ativo. Em controlador de domínio fica indisponível.
 
@@ -22,7 +24,7 @@ Na 0.17.1: se o Agendador de Tarefas do Windows estiver parado ou com defeito, a
 
 Na 0.17.0: roda no Windows Server 2012 e 2012 R2 com o PowerShell que já vem neles (3.0 e 4.0), inclusive o menu Limpeza.
 
-Novo na 0.16.0: menu **Limpeza**, com a ferramenta LimpaMaquina 2.1 embutida (veja "Limpeza de malware").
+Na 0.16.0: menu **Limpeza**, com a ferramenta LimpaMaquina 2.1 embutida (veja "Limpeza de malware").
 
 Na 0.15.0: alerta de CPU e memória no limite, para achar máquinas com pouco recurso (veja "CPU e memória no limite").
 
@@ -36,10 +38,11 @@ Na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho 
 |---|---|
 | `Executar-MaisDetect.cmd` | Inicia o monitor numa janela e abre o painel. Pede o nome do cliente na primeira vez. Feche a janela para parar. |
 | `Instalar-MaisDetect.cmd` | Instala para rodar **sempre em segundo plano**, inclusive após reiniciar (tarefa agendada como SYSTEM). Cria o atalho "Mais Detect" na Área de Trabalho. |
+| `Abrir-MaisDetect.cmd` | Abre a janela do painel, igual ao atalho. O Mais Detect precisa estar instalado ou rodando. Não pede administrador. |
 | `Desinstalar-MaisDetect.cmd` | Pede a senha de desinstalação e remove a instalação em segundo plano, a proteção automática (tarefas, listas, iscas e IPs bloqueados) e o envio para o Central, se houver. Correções aplicadas e portas fechadas continuam valendo; o histórico fica em `C:\ProgramData\MaisDetect`. |
 | `Consolidar.cmd` | Gera um painel geral juntando várias máquinas e clientes. |
 
-Todos pedem permissão de administrador sozinhos.
+Os outros pedem permissão de administrador sozinhos.
 
 ## O que ele monitora
 
@@ -210,7 +213,7 @@ A configuração fica em `C:\ProgramData\MaisDetect\alertas.json`, e cada máqui
 
 ## Exportar PDF
 
-O botão **Exportar PDF** abre a impressão do navegador com o relatório completo (achados, atualizações, softwares, inventário, portas, eventos e correções). Escolha "Salvar como PDF".
+O botão **Exportar PDF** gera o relatório completo (achados, atualizações, softwares, inventário, portas, eventos e correções). Na janela própria, você escolhe onde salvar. No navegador, ele abre a impressão: escolha "Salvar como PDF".
 
 ## Configuração
 
@@ -235,7 +238,7 @@ Para coleta única via RMM/GPO, sem ficar rodando: `MaisDetect.ps1 -UmaVez`.
 ## Suposições
 
 - Windows Server 2012 a 2025 e Windows 10/11, com o PowerShell que já vem no Windows (3.0 ou mais novo).
-- **Server 2012 e 2012 R2:** o painel não abre no Internet Explorer. Instale o Chrome 109, o Edge 109 ou o Firefox ESR 115 (últimas versões para eles). O monitoramento e os bloqueios não dependem do navegador. Nesses Windows não existem winget, Windows Defender nem os reforços do Defender: esses itens aparecem como indisponíveis.
+- **Server 2012 e 2012 R2:** a janela própria funciona sem instalar nada. Só para usar o painel no navegador: ele não abre no Internet Explorer, então instale o Chrome 109, o Edge 109 ou o Firefox ESR 115 (últimas versões para eles). O monitoramento e os bloqueios não dependem do navegador. Nesses Windows não existem winget, Windows Defender nem os reforços do Defender: esses itens aparecem como indisponíveis.
 - O painel só é acessível pela própria máquina (localhost).
 - Instalado como serviço, ele roda como SYSTEM, e aí o winget não funciona. Nesse caso, a checagem de softwares desatualizados aparece como indisponível.
 - Datas de fim de suporte do Windows conferidas em 12/2026.
