@@ -1,0 +1,2 @@
+terminou codigo 0
+tempo 23 s

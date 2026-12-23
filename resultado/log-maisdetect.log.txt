@@ -1,0 +1,12 @@
+﻿[23/12 13:56:48] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[23/12 13:56:48] Iniciando verificação rápida...
+[23/12 13:57:01] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[23/12 13:57:01] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[23/12 13:57:01] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[23/12 13:57:02] Painel atualizado (22 KB).
+[23/12 13:57:02] Verificação concluída em 14s. Pontuação 62 | críticos 0 | alertas 19
+[23/12 13:57:02] Iniciando verificação completa...
+[23/12 13:57:02] Consultando o Windows Update (pode demorar alguns minutos)...
+[23/12 13:57:34] [Alerta] Novo serviço instalado: Serviço 'Mais Detect Reserva': "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+[23/12 13:57:34] Painel atualizado (24 KB).
+[23/12 13:57:34] Verificação concluída em 33s. Pontuação 62 | críticos 0 | alertas 19
