@@ -2754,7 +2754,7 @@ $RedeMotor = {
                         $msg = ($ps.Streams.Error | ForEach-Object { $_.ToString() }) -join ' | '
                         throw "Falha ao compilar o componente de análise: $msg"
                     }
-                } finally { try { $ps.Dispose() } catch { } }
+                } finally { if ($hd -and $hd.IsCompleted) { try { $ps.Dispose() } catch { } } }   # preso no compilador: Dispose travaria
                 Move-Item -LiteralPath $tmp -Destination $dll -Force
                 foreach ($velha in @(Get-ChildItem -LiteralPath $pasta -Filter 'MaisDetect.Rede.*.dll' -ErrorAction SilentlyContinue)) {
                     if ($velha.FullName -ne $dll) { Remove-Item -LiteralPath $velha.FullName -Force -ErrorAction SilentlyContinue }

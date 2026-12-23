@@ -1,0 +1,52 @@
+{
+  "versao": "2026-12-22",
+  "minerador": {
+    "nomesArquivo": ["xmrig.exe","xmrig-notls.exe","xmrig-cuda.exe","xmrig-nvidia.exe","xmrig-amd.exe","xmr-stak.exe","xmr-stak-cpu.exe","xmr-stak-rx.exe","minerd.exe","cpuminer.exe","cpuminer-avx2.exe","cpuminer-sse2.exe","cpuminer-opt.exe","cgminer.exe","bfgminer.exe","sgminer.exe","ccminer.exe","ethminer.exe","ethdcrminer64.exe","phoenixminer.exe","nbminer.exe","t-rex.exe","lolminer.exe","gminer.exe","nanominer.exe","srbminer-multi.exe","srbminer.exe","teamredminer.exe","wildrig.exe","wildrig-multi.exe","claymore.exe","zecminer64.exe","nsgpucnminer.exe","nscpucnminer64.exe","xmrigdaemon.exe","xmrigminer.exe","dvrctxctzmmr.exe","dp0miner.exe"],
+    "nomesSuspeitos": ["winring0x64.sys","winring0.sys","nssm.exe","djhtniluoblq.sys"],
+    "textos": ["xmrig","stratum+tcp://","stratum+ssl://","stratum+tls://","randomx","donate-level","cryptonight","--cpu-max-threads-hint","daemon+http://","--coin=monero","mining.authorize","mining.subscribe","nicehash","--randomx-1gb-pages","moneroocean","supportxmr","hashvault","nanopool","c3pool"],
+    "regexComando": ["stratum\\+(tcp|ssl|tls)://","--donate-level","--cpu-max-threads-hint","--randomx-","--coin[= ]monero","-a\\s+(rx/0|cn/|randomx|kawpow|ethash|etchash|ghostrider)","--algo[= ]\\S*(rx/|cn/|randomx|kawpow|ethash)","\\bxmrig\\b","-o\\s+\\S+:\\d{3,5}\\s+.*-u\\s+[48][0-9A-Za-z]{90,}","\\b[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}\\b"],
+    "dominiosPool": ["nanopool.org","minexmr.com","supportxmr.com","moneroocean.stream","c3pool.com","c3pool.org","hashvault.pro","2miners.com","nicehash.com","xmrpool.eu","herominers.com","f2pool.com","unmineable.com","ethermine.org","kryptex.network","monerohash.com","minergate.com","zpool.ca","prohashing.com","miningocean.org","dwarfpool.com","sslvalidcert.com","txtcdn.net","httptls.org","notif.su"],
+    "portasPool": [3333,3334,4444,5555,7777,9999,10128,10343,14433,14444,20128,45560,45700]
+  },
+  "ransomware": {
+    "nomesArquivo": ["tasksche.exe","mssecsvc.exe","@wanadecryptor@.exe","taskdl.exe","taskse.exe","wannacry.exe","wcry.exe","lb3.exe","lockbit.exe","lockbit_ransomware.exe","akira.exe","w.exe.akira","blackbasta.exe","conti.exe","cryptolocker.exe","locky.exe","cerber.exe","petya.exe","encryptor.exe","ransomware.exe","gentlemen.bmp"],
+    "textos": ["vssadmin delete shadows","vssadmin.exe delete shadows","shadowcopy delete","wbadmin delete catalog","wbadmin delete systemstatebackup","recoveryenabled no","bootstatuspolicy ignoreallfailures","delete shadows /all","win32_shadowcopy","files have been encrypted","files are encrypted","your files were encrypted","decrypt your files","recover your files","download tor browser","torproject.org",".onion","wevtutil cl","resize shadowstorage","seus arquivos foram criptografados"],
+    "regexComando": ["vssadmin(\\.exe)?\\W+delete\\s+shadows","vssadmin(\\.exe)?\\W+resize\\s+shadowstorage","shadowcopy\\W+delete","wbadmin(\\.exe)?\\W+delete\\s+(catalog|systemstatebackup|backup)","bcdedit.*recoveryenabled\\W+no","bcdedit.*ignoreallfailures","win32_shadowcopy.*(delete|remove-)"]
+  },
+  "persistencia": {
+    "nomesConfirmados": ["RunS2BatchScript","DJKONTAH","gentlemen_system","GupdateS","GupdateU","mssecsvc2.0","mssecsvc2.1"],
+    "nomesSuspeitos": ["UpdateSystem","UpdateUser","DefU","UpdateGU","UpdateGU2","DefSvc","UpdateSvc","UpdateSvc2"],
+    "chavesConfirmadas": ["HKLM:\\SOFTWARE\\uf42a9660377","HKLM:\\SOFTWARE\\$77config","HKLM:\\SOFTWARE\\WanaCrypt0r"],
+    "regexNomes": ["^\\$77"]
+  },
+  "nota": {
+    "frases": ["encrypted","decrypt",".onion","tor browser","torproject","bitcoin","monero"," btc","your files","your network","your data","recover","restore","private key","ransom","leak","stolen","exfiltrat","do not rename","do not modify","third party","third-party","contact us","negotiat","personal id","unique id","decryptor","decryption","seus arquivos","criptografad","descriptograf","resgate","tox id","qtox","onionmail","protonmail","tutanota","session id","compromised","publish","your company","payment","hacked"],
+    "minimo": 4,
+    "regexNome": "(?i)(read.?_?.?me|recover|restor|decrypt|decript|how.?to|instru|unlock|help|ransom|note|warning|attention|encrypt|leia|resgate|locked|hacked|files|contact|breach|info|follow|lockbit|akira|message|happened|important|data|alert|_r_e_a_d)"
+  },
+  "familias": [
+    {"nome":"WannaCry","ext":[".wncry",".wcry",".wnry"],"nota":"@please_read_me@","dica":"Se a máquina NÃO foi reiniciada, a chave pode estar na memória (ferramenta wanakiwi). Preserve 00000000.pky/.eky."},
+    {"nome":"Akira","ext":[".akira",".powerranges",".akiranew",".aki"],"nota":"akira_readme","dica":"A Avast publicou decryptor para as versões de 2023. Versões novas: sem decryptor público garantido."},
+    {"nome":"Phobos/8Base","ext":[".8base",".eking",".eight",".elbie",".devos",".faust",".phobos",".actin"],"nota":"info.hta","dica":"A polícia japonesa publicou decryptor para Phobos/8Base em 2025 (No More Ransom)."},
+    {"nome":"STOP/Djvu","ext":[".djvu",".stop",".gero",".hese",".nbes",".mado",".vvoo",".cdxx",".ldhy"],"nota":"_readme.txt","dica":"A Emsisoft tem decryptor para IDs de chave offline (ID terminado em t1)."},
+    {"nome":"Rhysida","ext":[".rhysida"],"nota":"criticalbreachdetected","dica":"A KISA (Coreia) publicou decryptor para versões de 2023."},
+    {"nome":"BianLian","ext":[".bianlian"],"nota":"look at this instruction","dica":"A Avast tem decryptor para variantes de 2022/2023."},
+    {"nome":"Black Basta","ext":[".basta"],"nota":"instructions_read_me","dica":"O SRLabs publicou o Black Basta Buster, que recupera arquivos em alguns casos."},
+    {"nome":"LockBit","ext":[".lockbit",".abcd"],"nota":"restore-my-files","dica":"Existe ferramenta policial para parte dos casos de LockBit 3.0 (No More Ransom)."},
+    {"nome":"REvil","ext":[".sodinokibi"],"nota":"","dica":"A Bitdefender publicou decryptor universal para ataques até julho de 2021."},
+    {"nome":"GandCrab","ext":[".gdcb",".krab",".crab"],"nota":"krab-decrypt","dica":"A Bitdefender tem decryptor para várias versões."},
+    {"nome":"TeslaCrypt","ext":[".vvv",".ecc",".ezz",".exx",".micro"],"nota":"help_recover_instructions","dica":"A chave mestra foi publicada, com decryptor da ESET."},
+    {"nome":"Hive","ext":[".hive"],"nota":"how_to_decrypt","dica":"O FBI obteve chaves em 2023. Há decryptor da KISA para as versões 1 a 4."},
+    {"nome":"The Gentlemen","ext":[".umc16h"],"nota":"readme-gentlemen","dica":"Sem decryptor público conhecido."},
+    {"nome":"Qilin","ext":[".qilin",".agenda"],"nota":"readme-recover","dica":"Sem decryptor público conhecido."},
+    {"nome":"Play","ext":[".play"],"nota":"","dica":"Sem decryptor público conhecido."},
+    {"nome":"INC/Lynx","ext":[".inc",".lynx"],"nota":"inc-readme","dica":"Sem decryptor público conhecido."},
+    {"nome":"SafePay","ext":[".safepay"],"nota":"readme_safepay","dica":"Sem decryptor público conhecido."},
+    {"nome":"Medusa","ext":[".medusa"],"nota":"read_me_medusa","dica":"Sem decryptor público conhecido."},
+    {"nome":"DragonForce","ext":[".dragonforce_encrypted"],"nota":"","dica":"Sem decryptor público conhecido."},
+    {"nome":"Interlock","ext":[".interlock",".1nt3rlock"],"nota":"","dica":"Sem decryptor público conhecido."},
+    {"nome":"Warlock","ext":[".x2anylock"],"nota":"how to decrypt my data","dica":"Sem decryptor público conhecido."},
+    {"nome":"Makop","ext":[".makop",".mkp"],"nota":"+readme-warning+","dica":"Sem decryptor público conhecido."},
+    {"nome":"Mallox","ext":[".mallox",".mallab",".malox"],"nota":"how to back files","dica":"A Avast tem decryptor para vítimas de 2023 e início de 2024."}
+  ]
+}

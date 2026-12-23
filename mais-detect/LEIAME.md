@@ -1,10 +1,26 @@
-# Mais Detect v0.14.0: monitor contínuo
+# Mais Detect v0.18.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.14.0: ransomware e mineradores confirmados são fechados e excluídos sozinhos (veja "Remoção automática").
+Novo na 0.18.0: o painel abre sem senha, e **desinstalar pede senha** (no `Desinstalar-MaisDetect.cmd`, em "Remover proteção" no painel e na desinstalação de emergência). A senha não fica escrita em nenhum arquivo, só o hash. Como qualquer programa da máquina alcança o painel, o que enfraquece a proteção também pede essa senha: parar os bloqueios, desligar "Manter a proteção sempre ativa", mudar a configuração da proteção ou do bloqueio, desfazer correções e restaurar arquivos removidos.
+
+**Autoproteção (0.18.0):** se um vírus ou minerador apagar ou desativar as tarefas, trocar o comando delas, parar o Agendador ou o serviço, ou apagar ou alterar os arquivos do Mais Detect, tudo é refeito e religado sozinho, com alerta crítico. Quatro vigias conferem: a Sentinela (a cada minuto), o painel (2 min), a tarefa periódica (5 min) e o serviço do Windows **Mais Detect Reserva** (5 min). Comando para desligar o Mais Detect, ou para reiniciar em modo de segurança, gera alerta na hora; o programa que mandou é fechado e vai para a quarentena se não tiver assinatura válida e estiver fora das pastas do Windows. Se o antivírus apagar algum arquivo, ele é refeito até 5 vezes por hora: crie a exclusão no antivírus. Limite: quem já tem controle total de administrador e conhece a ferramenta ainda consegue derrubar todos os vigias ao mesmo tempo.
+
+Na 0.17.3: no PowerShell 3.0 e 4.0 a proteção grava seus arquivos sem depender do ConvertTo-Json do Windows; o instalador confere se a versão nova foi copiada e é ela que está respondendo; e uma falha gera o arquivo `MaisDetect-erro.txt` na Área de Trabalho.
+
+Na 0.17.2: corrige o erro "A cadeia de caracteres JSON convertida possui formato inválido" ao instalar a proteção no Windows Server 2012 (PowerShell 3.0).
+
+Na 0.17.1: se o Agendador de Tarefas do Windows estiver parado ou com defeito, a instalação tenta outros caminhos e, em último caso, usa um serviço próprio (**Mais Detect Reserva**). A instalação da proteção não trava mais o painel, um passo secundário que falhe não cancela o resto, e o erro diz em que passo aconteceu (detalhes em `C:\ProgramData\MaisDetect\auto.log`).
+
+Na 0.17.0: roda no Windows Server 2012 e 2012 R2 com o PowerShell que já vem neles (3.0 e 4.0), inclusive o menu Limpeza.
+
+Novo na 0.16.0: menu **Limpeza**, com a ferramenta LimpaMaquina 2.1 embutida (veja "Limpeza de malware").
+
+Na 0.15.0: alerta de CPU e memória no limite, para achar máquinas com pouco recurso (veja "CPU e memória no limite").
+
+Na 0.14.0: ransomware e mineradores confirmados são fechados e excluídos sozinhos (veja "Remoção automática").
 
 Na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho no topo, abas numa barra só, selos de status mais suaves), no tema claro e no escuro do Windows. Só mudou a aparência.
 
@@ -14,7 +30,7 @@ Na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho 
 |---|---|
 | `Executar-MaisDetect.cmd` | Inicia o monitor numa janela e abre o painel. Pede o nome do cliente na primeira vez. Feche a janela para parar. |
 | `Instalar-MaisDetect.cmd` | Instala para rodar **sempre em segundo plano**, inclusive após reiniciar (tarefa agendada como SYSTEM). Cria o atalho "Mais Detect" na Área de Trabalho. |
-| `Desinstalar-MaisDetect.cmd` | Remove a instalação em segundo plano, a proteção automática (tarefas, listas, iscas e IPs bloqueados) e o envio para o Central, se houver. Correções aplicadas e portas fechadas continuam valendo; o histórico fica em `C:\ProgramData\MaisDetect`. |
+| `Desinstalar-MaisDetect.cmd` | Pede a senha de desinstalação e remove a instalação em segundo plano, a proteção automática (tarefas, listas, iscas e IPs bloqueados) e o envio para o Central, se houver. Correções aplicadas e portas fechadas continuam valendo; o histórico fica em `C:\ProgramData\MaisDetect`. |
 | `Consolidar.cmd` | Gera um painel geral juntando várias máquinas e clientes. |
 
 Todos pedem permissão de administrador sozinhos.
@@ -104,6 +120,23 @@ Política `Remocao` (em `policy.json`): `Ativo`, `GuardarCopiaDias` (30; 0 = apa
 
 Fontes das listas (22/12/2026): [MISP galaxy](https://github.com/MISP/misp-galaxy), [mthcht/awesome-lists](https://github.com/mthcht/awesome-lists) (licença MIT) e [noransom.net](https://noransom.net/en/ransomware/extensions/); mineradores: [Elastic](https://www.elastic.co/security-labs/fake-installers-to-monero) e [Trellix](https://www.trellix.com/blogs/research/technical-deep-dive-the-monero-mining-campaign/).
 
+## Limpeza de malware
+
+O menu **Limpeza** procura mineradores, ransomware e outros malwares na máquina inteira ou só numa pasta. O motor é o LimpaMaquina 2.1, que fica na pasta `limpeza`.
+
+1. **Começar a varredura.** Ela só lê: arquivos, processos, memória, tarefas, serviços, registro e WMI. Pode ser parada no meio.
+2. **Escolher.** O resultado mostra o que foi confirmado, o que é suspeito e o que vale conferir. Desmarque o que não quer mexer. Clique numa linha para ver assinatura, linha de comando e SHA-256.
+3. **Limpar.** Antes de começar, a limpeza confere tudo de novo. Por padrão, o que sai fica guardado e volta pela aba **Guardados**. A opção "Apagar de vez os confirmados" não guarda cópia. Uma limpeza em andamento não pode ser interrompida.
+
+- **Arquivos criptografados** nunca são apagados: vão para a pasta `_LimpaMaquina` do mesmo disco. A ferramenta tenta recuperar com as chaves e as cópias de sombra que encontrar. Se você conseguir a chave depois, informe na aba "Arquivos criptografados".
+- **Opções extras da limpeza:** varredura do Defender (a offline reinicia a máquina), reparo do Windows (DISM e SFC), reforço das defesas e desligar a rede. Com a rede desligada você perde o acesso remoto, e ela só volta pelo painel, na frente da máquina.
+- **Requisitos:** PowerShell 3.0 de 64 bits ou mais novo, que já vem no Windows desde o Server 2012. As DLLs do Visual C++ que o YARA usa (da Microsoft) vão na pasta `limpeza\bin`: não precisa instalar nada.
+- **Antivírus:** a pasta `limpeza` tem as regras que descrevem malwares, e o antivírus pode confundir com um. Libere `C:\Program Files\MaisDetect\limpeza` no console (Trellix ePO, por exemplo). Se ele remover a pasta, só o menu Limpeza para.
+- **Regras de detecção:** o botão "Atualizar regras" baixa as novas da internet.
+- **Dados:** `C:\ProgramData\MaisDetect\limpeza`, só para administradores e SYSTEM.
+- **Licenças:** o YARA, as regras e as listas são de terceiros (veja `limpeza\bin` e `limpeza\dados`). As regras da Elastic usam a Elastic License 2.0, que não permite oferecer o software a terceiros como serviço gerenciado. Confira isso antes de usar em clientes.
+- O agente de análise gerado pela Central não leva a limpeza.
+
 ## Mineração de criptomoeda (Detect 0.9 / Protect 0.8)
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
@@ -150,9 +183,15 @@ A aba **Inventário** mostra o espaço livre de cada unidade (alerta abaixo de 1
 
 **Garantia:** a data exata de fim de garantia só sai pela API de cada fabricante, que exige cadastro. Por isso o painel mostra o número de série e um botão que abre a consulta no site do fabricante. Em máquinas Dell, o link já abre a página da própria máquina.
 
+## CPU e memória no limite
+
+O Mais Detect mede a CPU e a memória a cada 30 segundos, sem precisar da proteção automática. Quando a **média de 5 minutos** chega a **90%**, ele registra um evento, mostra o achado "CPU no limite" ou "Memória no limite" (que também vai para a Central) com os programas que mais usam, e envia o aviso pelos canais da aba Alertas. Picos curtos não avisam. O evento é um só por ocorrência, e outro registra quando o uso volta ao normal (5 pontos abaixo do limite). O envio sai na verificação seguinte, em geral até 5 minutos depois.
+
+Os limites (CPU, memória e minutos) mudam na aba **Alertas**. A aba **Inventário** mostra média, pico e tempo no limite nas últimas 24 h (recomeça quando o Mais Detect reinicia). Em servidor com SQL Server, que costuma reservar quase toda a memória, suba o limite de memória ou limite a memória do SQL. O cliente de análise, que roda uma vez e sai, não faz essa medição.
+
 ## Alertas na hora
 
-Na aba **Alertas**, ligue o envio e escolha o que avisa: força bruta, novo administrador, Defender desligado ou ameaça detectada, suspeita de ransomware, qualquer outro problema crítico novo e, se quiser, também os de nível Alerta. Cada verificação junta tudo numa mensagem só, e o mesmo aviso não se repete dentro do intervalo escolhido (padrão 1 hora). Eventos com mais de 1 hora (por exemplo, de quando a máquina estava desligada) não são enviados.
+Na aba **Alertas**, ligue o envio e escolha o que avisa: força bruta, novo administrador, Defender desligado ou ameaça detectada, suspeita de ransomware, mineração, CPU ou memória no limite, qualquer outro problema crítico novo e, se quiser, também os de nível Alerta. Cada verificação junta tudo numa mensagem só, e o mesmo aviso não se repete dentro do intervalo escolhido (padrão 1 hora). Eventos com mais de 1 hora (por exemplo, de quando a máquina estava desligada) não são enviados.
 
 Canais, todos opcionais e ao mesmo tempo:
 - **E-mail:** servidor SMTP com STARTTLS na porta 587 (a porta 465 não funciona). No Gmail e no Microsoft 365, use uma senha de app.
@@ -189,7 +228,8 @@ Para coleta única via RMM/GPO, sem ficar rodando: `MaisDetect.ps1 -UmaVez`.
 
 ## Suposições
 
-- Windows 10/11 ou Server 2016+, com o PowerShell 5.1 que já vem no Windows.
+- Windows Server 2012 a 2025 e Windows 10/11, com o PowerShell que já vem no Windows (3.0 ou mais novo).
+- **Server 2012 e 2012 R2:** o painel não abre no Internet Explorer. Instale o Chrome 109, o Edge 109 ou o Firefox ESR 115 (últimas versões para eles). O monitoramento e os bloqueios não dependem do navegador. Nesses Windows não existem winget, Windows Defender nem os reforços do Defender: esses itens aparecem como indisponíveis.
 - O painel só é acessível pela própria máquina (localhost).
 - Instalado como serviço, ele roda como SYSTEM, e aí o winget não funciona. Nesse caso, a checagem de softwares desatualizados aparece como indisponível.
 - Datas de fim de suporte do Windows conferidas em 12/2026.

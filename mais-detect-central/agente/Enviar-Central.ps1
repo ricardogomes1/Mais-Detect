@@ -21,11 +21,12 @@ param(
     [switch]$Configurar,
     [string]$Url,
     [string]$Token,
+    [string]$Pin,          # SHA-256 do certificado da Central (CertPin em central.json), quando ela usa certificado próprio
     [switch]$Remover,
     [switch]$Forcar
 )
 
-$VersaoEnvio = '0.2.0'
+$VersaoEnvio = '0.2.1'
 $NomeTarefa = 'Mais Detect - Envio Central'
 $DirDados = Join-Path $env:ProgramData 'MaisDetect'
 $ArqCfg = Join-Path $DirDados 'central-envio.json'
@@ -90,7 +91,7 @@ if ($Configurar) {
         Start-Sleep 8; exit 1
     }
     if ($Token -notmatch '^md_[A-Za-z0-9_-]{20,}$') { Write-Host 'Token inválido. Copie de novo do painel central.' -ForegroundColor Red; Start-Sleep 6; exit 1 }
-    if (Elevar "-Configurar -Url `"$Url`" -Token `"$Token`"") { exit 0 }
+    if (Elevar "-Configurar -Url `"$Url`" -Token `"$Token`" -Pin `"$Pin`"") { exit 0 }
 
     # Copia este script para a pasta do Mais Detect, para a tarefa não depender da pasta de onde foi rodado
     $destDir = Join-Path $env:ProgramFiles 'MaisDetect'
@@ -98,16 +99,21 @@ if ($Configurar) {
     $dest = Join-Path $destDir 'Enviar-Central.ps1'
     if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
 
-    $cfg = [ordered]@{ Url = $Url; Token = $Token; ConfiguradoEm = (Get-Date).ToString('s') }
-    [IO.File]::WriteAllText($ArqCfg, (ConvertTo-Json -InputObject $cfg), $Utf8)
+    $cfg = [ordered]@{ Url = $Url; Token = $Token; Pin = ("$Pin" -replace '[^0-9A-Fa-f]', '').ToUpperInvariant(); ConfiguradoEm = (Get-Date).ToString('s') }
+    [IO.File]::WriteAllText($ArqCfg, (ConvertTo-Json -Compress -InputObject $cfg), $Utf8)
     Proteger-Arquivo $ArqCfg
 
+    try {
     $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest`""
-    $g1 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    # Server 2012/2012 R2 não aceitam repetição sem duração (usa 10 anos); do Windows 10 em diante, sem duração = sem fim
+    $rep = @{ Once = $true; At = (Get-Date).AddMinutes(1); RepetitionInterval = (New-TimeSpan -Minutes 5) }
+    if ([Environment]::OSVersion.Version.Major -lt 10) { $rep['RepetitionDuration'] = New-TimeSpan -Days 3650 }
+    $g1 = New-ScheduledTaskTrigger @rep
     $g2 = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $conf = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger @($g1, $g2) -Principal $principal -Settings $conf -Description 'Envia o estado do Mais Detect para o servidor central' -Force | Out-Null
+    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger @($g1, $g2) -Principal $principal -Settings $conf -Description 'Envia o estado do Mais Detect para o servidor central' -Force -ErrorAction Stop | Out-Null
+    } catch { Write-Host "O envio NÃO foi configurado: o Agendador de Tarefas recusou ($($_.Exception.Message))." -ForegroundColor Red; Start-Sleep 15; exit 1 }
 
     Write-Host "Envio configurado para $Url (a cada 5 minutos)." -ForegroundColor Green
     if (-not (Test-Path -LiteralPath (Join-Path $DirDados 'estado.json'))) {
@@ -212,6 +218,39 @@ $bytes = $Utf8.GetBytes($corpo)
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $destino = "$($cfgLida.Url)/api/coleta"
+if ("$($cfgLida.Pin)" -and -not ('MaisDetectPin' -as [type])) {
+    # Certificado próprio da Central: confere a impressão digital, só para o endereço dela
+    try {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+public static class MaisDetectPin {
+    static string host;
+    static string pin;
+    public static void Ativar(string h, string p) {
+        host = h.ToLowerInvariant();
+        pin = p.Replace(":", "").Replace(" ", "").ToUpperInvariant();
+        ServicePointManager.ServerCertificateValidationCallback = Validar;
+    }
+    static bool Validar(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors erros) {
+        HttpWebRequest req = sender as HttpWebRequest;
+        if (req != null && host != null && string.Equals(req.RequestUri.Host, host, StringComparison.OrdinalIgnoreCase)) {
+            if (cert == null) { return false; }
+            using (SHA256 sha = SHA256.Create()) {
+                string h = BitConverter.ToString(sha.ComputeHash(cert.GetRawCertData())).Replace("-", "");
+                return h == pin;
+            }
+        }
+        return erros == SslPolicyErrors.None;
+    }
+}
+'@
+        [MaisDetectPin]::Ativar(([Uri][string]$cfgLida.Url).Host, [string]$cfgLida.Pin)
+    } catch { Log "[Aviso] Conferência do certificado da Central não foi ativada: $($_.Exception.Message)" }
+}
 $cab = @{ Authorization = "Bearer $($cfgLida.Token)" }
 $ok = $false
 for ($t = 1; $t -le 3 -and -not $ok; $t++) {
@@ -231,7 +270,7 @@ for ($t = 1; $t -le 3 -and -not $ok; $t++) {
 if ($ok) {
     $enviadoEm = (Get-Date).ToString('s')
     $u = [ordered]@{ DataColeta = [string]$estado.DataColeta; EnviadoEm = $enviadoEm; UltimoAlerta = $ultimoAlertaId }
-    [IO.File]::WriteAllText($ArqUlt, (ConvertTo-Json -InputObject $u), $Utf8)
+    [IO.File]::WriteAllText($ArqUlt, (ConvertTo-Json -Compress -InputObject $u), $Utf8)
     if ($Configurar) { Write-Host 'Teste OK: a máquina já aparece no painel central.' -ForegroundColor Green; Start-Sleep -Seconds 6 }
     exit 0
 }

@@ -72,6 +72,9 @@ if ($Verificar) { Show-MDSituacao; return }
 $cert = $null
 if ($CriarCertificadoTeste) {
     Write-Host "Criando certificado de TESTE '$NomeTeste' (válido por 3 anos)..." -ForegroundColor Yellow
+    if (-not (Get-Command New-SelfSignedCertificate).Parameters.ContainsKey('KeyAlgorithm')) {
+        throw 'O certificado de teste só pode ser criado no Windows 10, Server 2016 ou mais novo. Rode a assinatura lá: os scripts assinados valem em qualquer Windows.'
+    }
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$NomeTeste" -CertStoreLocation Cert:\CurrentUser\My `
         -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(3)
     $cer = Join-Path $Pasta 'MaisDetect-teste.cer'

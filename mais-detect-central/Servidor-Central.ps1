@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.3.5'
+$VersaoCentral = '0.3.8'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
@@ -76,7 +76,7 @@ function Ler-Json([string]$arq) {
 }
 
 function Gravar-Json($obj, [string]$arq, [int]$prof = 10) {
-    $json = ConvertTo-Json -InputObject $obj -Depth $prof
+    $json = ConvertTo-Json -Compress -InputObject $obj -Depth $prof
     $tmp = "$arq.tmp"
     [IO.File]::WriteAllText($tmp, $json, $Utf8)
     if (Test-Path -LiteralPath $arq) { [IO.File]::Delete($arq) }
@@ -126,7 +126,10 @@ function Criar-Slug([string]$nome) {
     return $s
 }
 
-function Nome-Arquivo-Maquina([string]$m) { return (($m.ToUpperInvariant()) -replace '[^A-Z0-9._-]', '_') }
+function Nome-Arquivo-Maquina([string]$m) { 
+    # "X.RESUMO" viraria X.RESUMO.json, lido depois como resumo confiável
+    return ((($m.ToUpperInvariant()) -replace '[^A-Z0-9._-]', '_') -replace '\.(?=RESUMO$)', '_')
+}
 
 function Para-Utc([string]$txt) {
     # Texto de data (ISO) para DateTime UTC; $null se inválido
@@ -320,7 +323,7 @@ function Gerar-PacoteWindows($cli, [string]$url) {
             Zip-Adicionar $zip ('mais-detect/' + $f) ([IO.File]::ReadAllBytes((Join-Path $pDetect $f)))
         }
         $info = [ordered]@{ Cliente = $cli.Nome; ClienteId = $cli.Id; Url = $url; Token = $token; Pin = [string]$Cfg.CertPin; GeradoEm = (Iso (Get-Date)); Central = $VersaoCentral }
-        $infoJson = ConvertTo-Json -InputObject $info
+        $infoJson = ConvertTo-Json -Compress -InputObject $info
         Zip-Adicionar $zip 'cliente.json' ($Utf8.GetBytes($infoJson))
     } finally { $zip.Dispose() }
     $zipBytes = $ms.ToArray()
@@ -817,7 +820,8 @@ function Html-Relatorio([string]$id, [string]$mesTxt) {
 }
 
 function Achar-Edge {
-    foreach ($p in @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe")) {
+    foreach ($p in @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe")) {
         if ($p -and (Test-Path -LiteralPath $p)) { return $p }
     }
     return $null
@@ -844,15 +848,15 @@ function Html-Para-Pdf([string]$conteudo, [string]$dirR, [string]$nomeBase) {
     $pdf = Join-Path $dirR "$nomeBase.pdf"
     [IO.File]::WriteAllText($html, $conteudo, $Utf8)
     $edge = Achar-Edge
-    if (-not $edge) { throw 'Microsoft Edge não encontrado: não dá para gerar o PDF. O relatório em HTML foi gerado e pode ser salvo em PDF pelo navegador.' }
+    if (-not $edge) { throw 'Microsoft Edge ou Google Chrome não encontrado: não dá para gerar o PDF. O relatório em HTML foi gerado e pode ser salvo em PDF pelo navegador.' }
     $perfil = Join-Path $Dados 'edge-perfil'
     if (Test-Path -LiteralPath $pdf) { Remove-Item -LiteralPath $pdf -Force }
     $url = ([Uri]$html).AbsoluteUri
     $argumentos = "--headless --disable-gpu --no-first-run --disable-extensions --no-pdf-header-footer --print-to-pdf-no-header --virtual-time-budget=8000 --user-data-dir=`"$perfil`" --print-to-pdf=`"$pdf`" `"$url`""
     $proc = Start-Process -FilePath $edge -ArgumentList $argumentos -PassThru -WindowStyle Hidden
-    if (-not $proc.WaitForExit(90000)) { try { $proc.Kill() } catch {}; throw 'O Edge demorou demais para gerar o PDF.' }
+    if (-not $proc.WaitForExit(90000)) { try { $proc.Kill() } catch {}; throw 'O navegador demorou demais para gerar o PDF.' }
     for ($i = 0; $i -lt 10 -and -not (Test-Path -LiteralPath $pdf); $i++) { Start-Sleep -Milliseconds 500 }
-    if (-not (Test-Path -LiteralPath $pdf)) { throw 'O Edge não gerou o PDF.' }
+    if (-not (Test-Path -LiteralPath $pdf)) { throw 'O navegador não gerou o PDF.' }
     Log "Relatório gerado: $pdf"
     return $pdf
 }
@@ -914,6 +918,21 @@ function Eh-Https($req) {
     if ($v -and $v -match 'https') { return $true }
     return $false
 }
+
+# O Internet Explorer não roda o painel: em vez de tela em branco, mostra o que instalar (página sem script).
+function Test-NavegadorAntigo([string]$Agente) { return ($Agente -match 'MSIE |Trident/') }
+$NavegadorAntigoHtml = @'
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Mais Detect</title></head>
+<body style="margin:0;background:#f1f4fa;color:#14203d;font:16px/1.5 'Segoe UI',sans-serif">
+<div style="max-width:620px;margin:60px auto;background:#fff;border:1px solid #dfe5f0;border-top:6px solid #1e44d8;padding:28px 32px">
+<h1 style="margin:0 0 10px;font-size:24px">Abra o painel em outro navegador</h1>
+<p>O Internet Explorer n&atilde;o consegue mostrar este painel. O monitoramento continua funcionando normalmente.</p>
+<p>Instale um destes e abra este mesmo endere&ccedil;o nele:</p>
+<ul><li><b>Google Chrome 109</b> ou <b>Microsoft Edge 109</b>: &uacute;ltimas vers&otilde;es para o Windows Server 2012 e 2012 R2.</li>
+<li><b>Firefox ESR 115</b>: &uacute;ltima vers&atilde;o do Firefox para eles.</li></ul>
+</div></body></html>
+'@
 
 function Responder($ctx, [int]$status, [string]$tipo, $conteudo, [hashtable]$cab) {
     $res = $ctx.Response
@@ -1060,6 +1079,7 @@ function Atender($ctx) {
     if ($req.IsSecureConnection -and -not [bool]$Cfg.PainelNaInternet) { Erro-Json $ctx 404 'Não encontrado.'; return }
 
     if ($caminho -eq '/' -or $caminho -eq '/index.html') {
+        if (Test-NavegadorAntigo ([string]$req.UserAgent)) { Responder $ctx 200 'text/html; charset=utf-8' $NavegadorAntigoHtml $null; return }
         Responder $ctx 200 'text/html; charset=utf-8' ([IO.File]::ReadAllText((Join-Path $Raiz 'painel.html'), $Utf8)) $null
         return
     }

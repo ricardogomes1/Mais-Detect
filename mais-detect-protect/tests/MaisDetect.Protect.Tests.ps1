@@ -777,11 +777,59 @@ Describe 'Remoção automática' {
         Invoke-MDMiningResponse -Deteccao $d -Confirm:$false | Out-Null
         Should -Invoke -ModuleName MaisDetect.Protect Invoke-MDThreatRemoval -Times 1 -Exactly -ParameterFilter { $SoFechar }
     }
+    It 'YARA da aba Limpeza só é liberado pelo arquivo exato; arquivos isolados não disparam a Sentinela' {
+        $falso = Join-Path $script:dir 'yara64.exe'; Set-Content $falso 'xmrig'
+        InModuleScope MaisDetect.Protect -Parameters @{ falso = $falso; dir = $script:dir } { param($falso, $dir)
+            Test-MDLimpezaYara 'yara64' $falso | Should -BeFalse
+            Test-MDLimpezaYara 'yara64' '' | Should -BeFalse
+            Test-MDLimpezaYara 'xmrig' $falso | Should -BeFalse
+            $script:MDLimpezaYara.Count | Should -Be 2
+            'D:\_LimpaMaquina\2026\a.docx' -match $script:MDSentinelIgnore | Should -BeTrue
+            'D:\Dados\a.docx' -match $script:MDSentinelIgnore | Should -BeFalse
+        }
+        $real = Join-Path $PSScriptRoot '../../mais-detect/limpeza/bin/yara64.exe'
+        if (Test-Path $real) { InModuleScope MaisDetect.Protect -Parameters @{ r = $real } { param($r) Test-MDLimpezaYara 'yara64' $r | Should -BeTrue } }
+    }
     It 'reinstalar mantém a configuração de remoção' {
         InModuleScope MaisDetect.Protect {
             $tmp = Join-Path ([IO.Path]::GetTempPath()) "md-$(New-MDId).json"
             '{"ClientId":"t","Remocao":{"GuardarCopiaDias":7}}' | Set-Content $tmp
             try { $p = Import-MDPolicy -Path $tmp; $p.Remocao.GuardarCopiaDias | Should -Be 7; $p.Remocao.Ativo | Should -BeTrue } finally { Remove-Item $tmp }
+        }
+    }
+}
+
+Describe 'Autoproteção' {
+    It 'reconhece comando contra o Mais Detect' {
+        Test-MDTamperCommand 'schtasks.exe' 'schtasks /delete /tn "\MaisDetect\Protecao sentinela" /f' | Should -Not -BeNullOrEmpty
+        Test-MDTamperCommand 'bcdedit.exe' 'bcdedit /set {default} safeboot network' | Should -Not -BeNullOrEmpty
+    }
+    It 'ignora consulta e os comandos do próprio Mais Detect' {
+        Test-MDTamperCommand 'schtasks.exe' 'schtasks /query /tn "Mais Detect"' | Should -BeNullOrEmpty
+        InModuleScope MaisDetect.Protect {
+            Test-MDTamperCommand 'powershell.exe' "powershell.exe $(Get-MDGuardArgs)" | Should -BeNullOrEmpty
+            Test-MDTamperCommand 'powershell.exe' "powershell.exe $(Get-MDPeriodicArgs)" | Should -BeNullOrEmpty
+        }
+    }
+    It 'remove o programa sem assinatura que mandou desligar e avisa' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-CimInstance { }
+            Mock Get-MDProcessChain { [pscustomobject]@{ Pid = 4321; Nome = 'mal.exe'; Caminho = 'C:\Users\ana\mal.exe'; Inicio = $null } }
+            Mock Get-MDRemovalDecision { [pscustomobject]@{ Remover = ($Prova -eq 'Sabotagem'); Motivo = 't' } }
+            Mock Invoke-MDThreatRemoval { [pscustomobject]@{ Fez = $true; Texto = 'ok'; Id = 'x' } }
+            Mock Write-MDAlert { }
+            $xml = [xml]'<Event><EventData><Data Name="NewProcessId">0x99</Data><Data Name="NewProcessName">C:\Windows\System32\sc.exe</Data><Data Name="ProcessId">0x10e1</Data><Data Name="CommandLine">sc stop MaisDetectReserva</Data></EventData></Event>'
+            Invoke-MDTamperResponse -Xml $xml -Processo (ConvertFrom-MDProcessEvent -Xml $xml) -Policy (Get-MDDefaultPolicy) | Should -Not -BeNullOrEmpty
+            Should -Invoke Invoke-MDThreatRemoval -Times 1
+            Should -Invoke Write-MDAlert -Times 2
+        }
+    }
+    It 'nome de arquivo trocado não conta como cifrado' {
+        InModuleScope MaisDetect.Protect {
+            $b = New-Object byte[] 4096; (New-Object Random 7).NextBytes($b)
+            Test-MDEncryptedBytes -Bytes $b -Extensao '.jpg' | Should -BeTrue
+            $b[0] = 0x89; $b[1] = 0x50; $b[2] = 0x4E; $b[3] = 0x47
+            Test-MDEncryptedBytes -Bytes $b -Extensao '.jpg' | Should -BeFalse
         }
     }
 }

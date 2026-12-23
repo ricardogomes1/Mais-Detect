@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.9.0)
+# Mais Detect — Módulo de proteção (v0.10.0)
 
 Uma ferramenta **Mais Dados**.
 
@@ -181,7 +181,7 @@ Os testes simulam o firewall e usam uma chave em `HKCU`, então não mudam a má
 
 ## Suposições desta versão (a confirmar)
 
-1. **PowerShell 5.1+** (vem em todo Windows 10/11 e Server 2016+). Sem instalar nada.
+1. **PowerShell 3.0+** (já vem no Windows Server 2012; o 2012 R2 traz o 4.0 e o Windows 10/11 e Server 2016+ trazem o 5.1). Sem instalar nada.
 2. **Só a força bruta é automática.** Portas e reforços continuam pedindo confirmação. O modo automático vem ligado no padrão para todos os clientes (decisão do Ricardo em 04/12/2026).
 3. **Bloqueio de porta vale para qualquer origem.** O Windows dá prioridade a regras de bloqueio sobre regras de permissão, então "bloquear para todos menos a allowlist" exige outro desenho (v2).
 4. **Rajada de 2 falhas em 3 s pode pegar máquinas legítimas da rede**: um Windows que tenta mapear uma pasta com senha errada às vezes gera 2 eventos 4625 seguidos. Por isso a rede interna do cliente deve estar na allowlist (o exemplo já tem 192.168.0.0/16 e 10.0.0.0/8).

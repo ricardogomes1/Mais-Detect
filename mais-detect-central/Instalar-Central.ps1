@@ -51,7 +51,8 @@ try {
 } catch {}
 Start-Sleep -Seconds 2
 foreach ($f in @('Servidor-Central.ps1', 'painel.html', 'relatorio-modelo.html', 'relatorio-maquina.html')) {
-    Copy-Item -LiteralPath (Join-Path $Raiz $f) -Destination (Join-Path $destDir $f) -Force
+    try { Copy-Item -LiteralPath (Join-Path $Raiz $f) -Destination (Join-Path $destDir $f) -Force -ErrorAction Stop }
+    catch { Write-Host "A Central NÃO foi instalada: não consegui copiar $f ($($_.Exception.Message))." -ForegroundColor Red; Start-Sleep -Seconds 15; exit 1 }
 }
 $servidor = Join-Path $destDir 'Servidor-Central.ps1'
 
@@ -66,6 +67,9 @@ foreach ($par in @(@($Raiz, 'modelos'), @($pai, 'mais-detect'), @($pai, 'mais-de
     if (Test-Path -LiteralPath $orig) { Copy-Item -LiteralPath $orig -Destination (Join-Path $pacote $par[1]) -Recurse -Force }
     else { $faltando += $par[1] }
 }
+# O agente gerado é só de análise: o motor da aba Limpeza não vai no pacote.
+$limpPac = Join-Path (Join-Path $pacote 'mais-detect') 'limpeza'
+if (Test-Path -LiteralPath $limpPac) { Remove-Item -LiteralPath $limpPac -Recurse -Force -ErrorAction SilentlyContinue }
 if ($faltando.Count -gt 0) {
     Write-Host "Aviso: não achei $($faltando -join ', ') ao lado desta pasta. Para gerar os clientes de análise pelo painel, instale a partir do MaisDetect.zip completo." -ForegroundColor Yellow
 }
@@ -121,7 +125,7 @@ if (-not $SemHttps -and $PortaHttps -gt 0) {
         foreach ($par in @(@('PortaHttps', $PortaHttps), @('CertThumbprint', $cert.Thumbprint), @('CertPin', $pin), @('UrlPublica', $urlPub))) {
             $cfgTxt | Add-Member NoteProperty $par[0] $par[1] -Force
         }
-        [IO.File]::WriteAllText($arqCfg, (ConvertTo-Json -InputObject $cfgTxt), (New-Object System.Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($arqCfg, (ConvertTo-Json -Compress -InputObject $cfgTxt), (New-Object System.Text.UTF8Encoding($false)))
         $cfg = $cfgTxt
         Write-Host "HTTPS ligado na porta $PortaHttps (regra no firewall do Windows criada)." -ForegroundColor Green
         Write-Host "Libere a TCP $PortaHttps de entrada também no firewall da nuvem (na Oracle Cloud: Security List da VCN)." -ForegroundColor Yellow
@@ -135,17 +139,38 @@ if (-not $SemHttps -and $PortaHttps -gt 0) {
 $porta = 8800
 if ($cfg.Porta) { $porta = [int]$cfg.Porta }
 
+try {
 $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$servidor`""
 $gatilho = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $conf = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Principal $principal -Settings $conf -Description 'Servidor central do Mais Detect (painel de todos os clientes)' -Force | Out-Null
-Start-ScheduledTask -TaskName $NomeTarefa
+Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Principal $principal -Settings $conf -Description 'Servidor central do Mais Detect (painel de todos os clientes)' -Force -ErrorAction Stop | Out-Null
+Start-ScheduledTask -TaskName $NomeTarefa -ErrorAction Stop
+} catch {
+    Write-Host "A Central NÃO foi instalada: o Agendador de Tarefas recusou ($($_.Exception.Message))." -ForegroundColor Red
+    Start-Sleep -Seconds 15
+    exit 1
+}
 
 $url = "http://localhost:$porta/"
 "[InternetShortcut]`r`nURL=$url`r`n" | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Mais Detect Central.url') -Encoding ASCII
 Write-Host "Mais Detect Central instalado. Painel: $url (atalho na Área de Trabalho)." -ForegroundColor Green
 Write-Host 'No painel, use "Baixar agente de análise" (Windows ou Linux) e rode o arquivo na máquina do cliente.' -ForegroundColor Cyan
 Start-Sleep -Seconds 4
-Start-Process $url
+# Navegador para abrir o painel. O Internet Explorer (padrão no Server 2012/2012 R2) não abre o painel:
+# se houver Chrome, Edge ou Firefox instalado, usa ele; senão, o navegador padrão mostra o aviso do que instalar.
+function Open-Painel([string]$Endereco) {
+    if ([Environment]::OSVersion.Version.Major -lt 10) {
+        foreach ($n in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
+            foreach ($raiz in 'HKLM:', 'HKCU:') {
+                $exe = ''
+                try { $exe = [string](Get-Item -LiteralPath "$raiz\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$n" -ErrorAction Stop).GetValue('') } catch { }
+                $exe = $exe.Trim('"')
+                if ($exe -and (Test-Path -LiteralPath $exe)) { Start-Process -FilePath $exe -ArgumentList "`"$Endereco`""; return }
+            }
+        }
+    }
+    Start-Process $Endereco
+}
+Open-Painel $url
 Start-Sleep -Seconds 4

@@ -39,13 +39,79 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.14.0'
+$VersaoAgente = '0.18.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
 $Script = $PSCommandPath
 if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
 $Pasta = Split-Path -Parent $Script
+
+# Navegador para abrir o painel. O Internet Explorer (padrão no Server 2012/2012 R2) não abre o painel:
+# se houver Chrome, Edge ou Firefox instalado, usa ele; senão, o navegador padrão mostra o aviso do que instalar.
+function Open-Painel([string]$Endereco) {
+    if ([Environment]::OSVersion.Version.Major -lt 10) {
+        foreach ($n in 'chrome.exe', 'msedge.exe', 'firefox.exe') {
+            foreach ($raiz in 'HKLM:', 'HKCU:') {
+                $exe = ''
+                try { $exe = [string](Get-Item -LiteralPath "$raiz\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$n" -ErrorAction Stop).GetValue('') } catch { }
+                $exe = $exe.Trim('"')
+                if ($exe -and (Test-Path -LiteralPath $exe)) { Start-Process -FilePath $exe -ArgumentList "`"$Endereco`""; return }
+            }
+        }
+    }
+    Start-Process $Endereco
+}
+
+# O painel responde neste endereço? (sem proxy). Com -Versao, só vale se for essa versão respondendo.
+function Test-Painel([string]$Endereco, [string]$Versao) {
+    try {
+        $r = [Net.HttpWebRequest]::Create($Endereco)
+        $r.Proxy = $null
+        $r.Timeout = 5000
+        $resp = $r.GetResponse()
+        $leitor = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+        $txt = $leitor.ReadToEnd()
+        $verResp = [string]$resp.Headers['X-MaisDetect-Versao']
+        $leitor.Dispose(); $resp.Close()
+        if ($Versao -and $verResp -ne $Versao) { return $false }
+        return ($txt -like '*Mais Detect*')
+    } catch { return $false }
+}
+function Wait-Painel([string]$Endereco, [int]$Segundos, [string]$Versao) {
+    $fim = (Get-Date).AddSeconds($Segundos)
+    do { if (Test-Painel $Endereco $Versao) { return $true }; Start-Sleep -Seconds 1 } while ((Get-Date) -lt $fim)
+    return $false
+}
+
+# Fecha qualquer Mais Detect aberto (tarefa ou janela), menos este. Três buscas, porque numa máquina com o WMI ruim a primeira falha.
+function Stop-PainelAntigo([int]$PortaPainel) {
+    $ids = @()
+    $filtro = { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.ps1*' -and "$($_.CommandLine)" -notlike '*-Analise*' -and "$($_.CommandLine)" -notlike '*-Instalar*' }
+    try { $ids += @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
+    catch { try { $ids += @(Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch {} }
+    # Quem segura a porta do painel no HTTP do Windows, mesmo que o WMI não responda
+    try {
+        $pids = @()
+        foreach ($l in @(& netsh.exe http show servicestate view=requestq 2>$null)) {
+            if ($l -match '^\S') { $pids = @() }
+            elseif ($l -match '^\s+(?:ID:\s*)?(\d+)\s*(?:,|$)') { $pids += [int]$Matches[1] }
+            elseif ($l -match "HTTP://[^/]*:$PortaPainel(:[^/]*)?/") { $ids += $pids }
+        }
+    } catch {}
+    foreach ($id in @($ids | Sort-Object -Unique)) {
+        if ($id -eq $PID) { continue }
+        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($p -and $p.ProcessName -eq 'powershell') { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# Em servidor de Terminal Server a pasta temporária da sessão some no logoff, e sem ela o PowerShell falha
+foreach ($vt in 'TEMP', 'TMP') {
+    $pt = [Environment]::GetEnvironmentVariable($vt)
+    try { if ($pt -and -not [IO.Directory]::Exists($pt)) { [void][IO.Directory]::CreateDirectory($pt) } }
+    catch { [Environment]::SetEnvironmentVariable($vt, (Join-Path $env:SystemRoot 'Temp')) }
+}
 
 $DirDados = Join-Path $env:ProgramData 'MaisDetect'
 # Cliente de análise: os dados ficam na pasta 'resultado' do pacote (nada em ProgramData, nada instalado)
@@ -86,6 +152,27 @@ if (-not $EhAdmin -and -not $Servico) {
 
 # ---------------------------------------------------------------- Configuração
 if (-not (Test-Path $DirDados)) { New-Item -ItemType Directory -Path $DirDados -Force | Out-Null }
+if (-not $Analise) {
+    # Só Administradores e SYSTEM gravam: o que está aqui é carregado com privilégio total.
+    # Componente deixado por usuário comum (antes desta trava) é descartado e feito de novo.
+    try { & icacls.exe $DirDados /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' 2>&1 | Out-Null } catch {}
+    foreach ($sub in 'nativo', 'modulo', 'reserva', 'guarda') {
+        $ps = Join-Path $DirDados $sub
+        if (-not (Test-Path -LiteralPath $ps)) { continue }
+        foreach ($i in @(Get-Item -LiteralPath $ps -Force) + @(Get-ChildItem -LiteralPath $ps -Recurse -Force -ErrorAction SilentlyContinue)) {
+            try {
+                $dono = (Get-Acl -LiteralPath $i.FullName -ErrorAction Stop).GetOwner([Security.Principal.SecurityIdentifier])
+                $nomeConta = $dono.Value
+                if ($nomeConta -in 'S-1-5-18', 'S-1-5-32-544') { continue }
+                # Administrador que instalou também pode ser o dono
+                $grupo = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                if ($nomeConta -eq $grupo) { continue }
+                & icacls.exe $i.FullName /setowner '*S-1-5-32-544' 2>&1 | Out-Null
+                if ($i.Extension -eq '.dll' -or $i.Extension -eq '.exe') { Remove-Item -LiteralPath $i.FullName -Force -ErrorAction SilentlyContinue }
+            } catch {}
+        }
+    }
+}
 $cfg = [ordered]@{ Cliente = ''; Intervalo = 5; IntervaloCompleto = 15; Porta = 8787; Central = ''; ProtecaoAutomatica = $true; ConfigVersao = 2 }
 if (Test-Path $ArqConfig) {
     try {
@@ -109,13 +196,35 @@ if (-not $cfg.Cliente -and -not $Servico -and -not $Desinstalar) {
     while (-not $cfg.Cliente) { $cfg.Cliente = (Read-Host 'Nome do cliente').Trim() }
 }
 if (-not $cfg.Cliente) { $cfg.Cliente = 'SemCliente' }
-$cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8
+$cfg | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8
 $Url = "http://localhost:$($cfg.Porta)/"
 
-# Senha para abrir o painel: só o hash fica aqui (PBKDF2-SHA1, 200.000 rodadas, salt aleatório). A senha não fica em nenhum arquivo.
-$SenhaPainelSalt = 'O5kXALh3P72/o6qzFYsKUg=='
-$SenhaPainelHash = 'veOdJwFQyKlkXvZjziMm+JY21wVg3q2K/CzMQP+fW+A='
-$NomeCookiePainel = "md_sessao_$($cfg.Porta)"
+# Senha para desinstalar: só o hash fica aqui (PBKDF2-SHA1, 200.000 rodadas, salt aleatório). A senha não fica em nenhum arquivo.
+$SenhaDesinstalarSalt = 'EXyur+RUMrOrxPnsasbXtA=='
+$SenhaDesinstalarHash = 'ZOkwH/ljig1klkxD9okfZVnPKDbBh9ZWOnyXKAKDNUE='
+function Test-SenhaDesinstalar([string]$Senha) {
+    if (-not $Senha) { return $false }
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $Senha, ([Convert]::FromBase64String($SenhaDesinstalarSalt)), 200000
+    $calc = $kdf.GetBytes(32)
+    $kdf.Dispose()
+    $esperado = [Convert]::FromBase64String($SenhaDesinstalarHash)
+    $dif = 0
+    for ($i = 0; $i -lt $esperado.Length; $i++) { $dif = $dif -bor ($calc[$i] -bxor $esperado[$i]) }
+    return ($dif -eq 0)
+}
+# Pergunta no console, até 3 vezes
+function Confirm-SenhaDesinstalar {
+    for ($t = 1; $t -le 3; $t++) {
+        $seg = $null
+        try { $seg = Read-Host 'Senha para desinstalar' -AsSecureString -ErrorAction Stop } catch { return $false }
+        if (-not $seg) { return $false }
+        $txt = (New-Object System.Net.NetworkCredential('', $seg)).Password
+        if (Test-SenhaDesinstalar $txt) { return $true }
+        Write-Host 'Senha incorreta.' -ForegroundColor Red
+        Start-Sleep -Seconds 2
+    }
+    return $false
+}
 
 # Módulo de correções (Mais Detect Protect): junto do script, na pasta irmã do zip, ou instalado
 function Find-ProtectDir {
@@ -128,15 +237,29 @@ function Find-ProtectDir {
 
 # ---------------------------------------------------------------- Instalação
 if ($Desinstalar) {
+    if (-not (Confirm-SenhaDesinstalar)) {
+        Write-Host 'Nada foi removido: a senha de desinstalação não foi confirmada.' -ForegroundColor Yellow
+        Start-Sleep -Seconds 3
+        exit 1
+    }
+    $protDir = Find-ProtectDir
+    if ($protDir) {
+        # Autoproteção primeiro, senão ela refaz o que for removido
+        try { Import-Module (Join-Path $protDir 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop; Disable-MDSelfGuard -Tudo }
+        catch { Write-Host "Aviso: autoproteção não foi desligada: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+    # Um painel aberto em janela reinstalaria a proteção sozinho
+    $cfg.ProtecaoAutomatica = $false
+    try { $cfg | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8 } catch {}
+    if ($protDir) { try { Stop-MDTask $NomeTarefa; Unregister-MDTask $NomeTarefa } catch { Write-Host "Aviso: $($_.Exception.Message)" -ForegroundColor Yellow } }
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $NomeTarefa -Confirm:$false -ErrorAction SilentlyContinue
+    Stop-PainelAntigo $cfg.Porta
     Remove-Item (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -ErrorAction SilentlyContinue
     # Proteção automática: sem o Mais Detect não há painel para controlá-la, então sai junto
     # (tarefas, listas, iscas e IPs bloqueados). Correções e portas fechadas ficam como estão.
-    $protDir = Find-ProtectDir
     if ($protDir) {
         try {
-            Import-Module (Join-Path $protDir 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $resProt = Uninstall-MDProtection -RemoverBloqueios -Confirm:$false -ErrorAction Stop
             Write-Host "Proteção automática removida ($($resProt.AcoesDesfeitas) ações desfeitas)." -ForegroundColor Green
             foreach ($e in @($resProt.Erros)) { Write-Host "  Erro: $e" -ForegroundColor Red }
@@ -150,6 +273,7 @@ if ($Desinstalar) {
     }
     $instDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if ((Test-Path -LiteralPath $instDir) -and ($Pasta -ne $instDir)) { Remove-Item -LiteralPath $instDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $instDir) { Write-Host "Sobraram arquivos em $instDir (nada mais roda deles). Pode apagar essa pasta." -ForegroundColor Yellow }
     Write-Host 'Mais Detect desinstalado. Os dados e o histórico continuam em' $DirDados -ForegroundColor Green
     Write-Host 'Correções aplicadas e portas fechadas pelo painel continuam valendo (desfaça pelo painel antes, se quiser).' -ForegroundColor DarkGray
     Start-Sleep -Seconds 5
@@ -161,33 +285,108 @@ if ($Instalar) {
     $dest = Join-Path $destDir 'MaisDetect.ps1'
     # Para a versão que estiver rodando (tarefa e janelas abertas), senão ela segura a porta e o painel antigo continua aparecendo
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
-    try {
-        Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
-            Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.ps1*' -and "$($_.CommandLine)" -notlike '*-Analise*' -and "$($_.CommandLine)" -notlike '*-Instalar*' } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    } catch {}
+    Stop-PainelAntigo $cfg.Porta
     Start-Sleep -Seconds 2
+    # Autoproteção: guarda primeiro a versão nova, para os vigias que já rodam aqui não devolverem a antiga
+    $protNovo = Find-ProtectDir
+    if ($protNovo) {
+        try {
+            Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
+            $vigiar = @(, @($Script, $dest))
+            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
+            Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
+        } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
     if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
     $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
     if ((Test-Path -LiteralPath $redeOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $redeOrig -Destination (Join-Path $destDir 'MaisDetect.Rede.ps1') -Force }
+    $limpOrig = Join-Path $Pasta 'MaisDetect.Limpeza.ps1'
+    if ((Test-Path -LiteralPath $limpOrig) -and ($Pasta -ne $destDir)) {
+        Copy-Item -LiteralPath $limpOrig -Destination (Join-Path $destDir 'MaisDetect.Limpeza.ps1') -Force
+        $limpDirOrig = Join-Path $Pasta 'limpeza'
+        $limpDirDest = Join-Path $destDir 'limpeza'
+        if (Test-Path -LiteralPath $limpDirOrig) {
+            if (-not (Test-Path -LiteralPath $limpDirDest)) { New-Item -ItemType Directory -Path $limpDirDest -Force | Out-Null }
+            try { Copy-Item -Path (Join-Path $limpDirOrig '*') -Destination $limpDirDest -Recurse -Force -ErrorAction Stop }
+            catch { Write-Host "Aviso: a aba Limpeza pode não funcionar. Não consegui copiar tudo: $($_.Exception.Message). O antivírus pode ter bloqueado." -ForegroundColor Yellow }
+        }
+    }
     $protOrig = Find-ProtectDir
     $protDest = Join-Path $destDir 'protect'
     if ($protOrig -and ($protOrig -ne $protDest)) {
         if (-not (Test-Path $protDest)) { New-Item -ItemType Directory -Path $protDest -Force | Out-Null }
         Copy-Item -Path (Join-Path $protOrig '*') -Destination $protDest -Recurse -Force
     }
-    Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
-    $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest`" -Servico"
-    $gatilho = New-ScheduledTaskTrigger -AtStartup
-    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $config = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Principal $principal -Settings $config -Description 'Monitor de vulnerabilidades Mais Detect' -Force | Out-Null
-    Start-ScheduledTask -TaskName $NomeTarefa
+    # Confere a cópia: antivírus ou arquivo preso pode deixar a versão velha no lugar, sem aviso
+    $conferir = @(, @($Script, $dest))
+    if ($protOrig) { $conferir += , @((Join-Path $protOrig 'MaisDetect.Protect.psm1'), (Join-Path $protDest 'MaisDetect.Protect.psm1')) }
+    foreach ($par in $conferir) {
+        if ($par[0] -eq $par[1] -or -not [IO.File]::Exists($par[0])) { continue }
+        if (-not [IO.File]::Exists($par[1]) -or [IO.File]::ReadAllText($par[0]) -cne [IO.File]::ReadAllText($par[1])) {
+            Write-Host "Não consegui gravar a versão nova em $($par[1]). Um antivírus pode estar bloqueando. Nada foi instalado." -ForegroundColor Red
+            if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
+            return
+        }
+    }
+    # O Windows pode ter religado a versão antiga durante a cópia: fecha de novo. Daqui em diante só existe a nova.
+    Stop-PainelAntigo $cfg.Porta
+    Write-Host "Versão $VersaoAgente copiada."
+    # Registro para iniciar com o Windows: Agendador ou, se ele não funcionar nesta máquina, o serviço de reserva.
+    $argsTarefa = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dest`" -Servico"
+    $registro = ''
+    $temReserva = $false
+    $psdInst = Join-Path $protDest 'MaisDetect.Protect.psd1'
+    try {
+        if (Test-Path -LiteralPath $psdInst) {
+            Import-Module $psdInst -Force -ErrorAction Stop
+            $temReserva = $true
+            Stop-MDTask $NomeTarefa
+            $registro = Register-MDTask -Nome $NomeTarefa -Argumentos $argsTarefa -AoLigar -Minutos 5 -Descricao 'Monitor de vulnerabilidades Mais Detect'
+            Start-MDTask $NomeTarefa
+        } else {
+            $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argsTarefa -ErrorAction Stop
+            $gatilho = New-ScheduledTaskTrigger -AtStartup -ErrorAction Stop
+            $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest -ErrorAction Stop
+            $config = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ErrorAction Stop
+            Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Principal $principal -Settings $config -Description 'Monitor de vulnerabilidades Mais Detect' -Force -ErrorAction Stop | Out-Null
+            $registro = 'Agendador'
+            Start-ScheduledTask -TaskName $NomeTarefa -ErrorAction Stop
+        }
+    } catch { Write-Host "Aviso: $($_.Exception.Message)" -ForegroundColor Yellow }
     "[InternetShortcut]`r`nURL=$Url`r`n" | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Mais Detect.url') -Encoding ASCII
-    Write-Host "Mais Detect instalado para o cliente '$($cfg.Cliente)'." -ForegroundColor Green
-    Write-Host "Ele roda em segundo plano sempre que o Windows inicia. Painel: $Url (atalho na Área de Trabalho)."
-    Start-Sleep -Seconds 8
-    if (-not $SemNavegador) { Start-Process $Url }
+
+    # Só diz que está pronto depois que o painel responder
+    Write-Host 'Iniciando o painel (pode levar até um minuto)...'
+    $abriu = $false
+    if ($registro) { $abriu = Wait-Painel $Url 60 $VersaoAgente }
+    if (-not $abriu -and $temReserva -and $registro -eq 'Agendador') {
+        Write-Host 'O Agendador de Tarefas não iniciou o Mais Detect. Tentando o serviço de reserva...' -ForegroundColor Yellow
+        try {
+            $registro = Register-MDTask -Nome $NomeTarefa -Argumentos $argsTarefa -AoLigar -Minutos 0 -SoServico
+            Start-MDTask $NomeTarefa
+            $abriu = Wait-Painel $Url 60 $VersaoAgente
+        } catch { Write-Host "Aviso: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+    $soAgora = $false
+    if (-not $abriu) {
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $argsTarefa -WindowStyle Hidden
+        $abriu = Wait-Painel $Url 60 $VersaoAgente
+        $soAgora = $abriu
+    }
+    if (-not $abriu) {
+        if (Test-Painel $Url) { Write-Host "A versão $VersaoAgente foi copiada, mas um Mais Detect antigo continua aberto e não fechou. Reinicie o Windows: a versão nova abre sozinha." -ForegroundColor Red }
+        else { Write-Host "O Mais Detect foi copiado, mas o painel não respondeu em $Url." -ForegroundColor Red }
+        Write-Host "Veja o motivo em $(Join-Path $DirDados 'maisdetect.log') e $(Join-Path $DirDados 'auto.log')."
+        if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
+        return
+    }
+    Write-Host "Mais Detect $VersaoAgente instalado para o cliente '$($cfg.Cliente)'. Painel: $Url (atalho na Área de Trabalho)." -ForegroundColor Green
+    if ($soAgora) { Write-Host 'ATENÇÃO: ele está rodando agora, mas não vai iniciar sozinho quando o Windows reiniciar. O motivo está nos avisos acima.' -ForegroundColor Yellow }
+    elseif ($registro -eq 'Servico') { Write-Host 'O Agendador de Tarefas desta máquina não funcionou: ele vai iniciar com o Windows pelo serviço "Mais Detect Reserva".' }
+    else { Write-Host 'Ele roda em segundo plano sempre que o Windows inicia.' }
+    Start-Sleep -Seconds 3
+    if (-not $SemNavegador) { Open-Painel $Url }
     return
 }
 
@@ -196,7 +395,7 @@ if ($Instalar) {
 $FuncoesAlerta = {
 Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
 $script:CamposSecretos = @('Email.Senha', 'Telegram.Token', 'WhatsApp.ApiKey', 'WhatsApp.Url')
-$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Mineracao":true,"Criticos":true,"Alertas":false},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
+$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Mineracao":true,"Recursos":true,"Criticos":true,"Alertas":false},"Recursos":{"Cpu":90,"Ram":90,"Minutos":5},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
 
 # Segredos cifrados com DPAPI da máquina: só esta máquina consegue ler
 function Protect-MDSegredo([string]$Texto) {
@@ -343,6 +542,7 @@ function Get-CategoriaAlerta($e) {
     $msg = "$($e.Mensagem)"
     if ($tipo -eq 'Proteção: ransomware') { return 'Ransomware' }
     if ($tipo -eq 'Proteção: mineração') { return 'Mineracao' }
+    if ($tipo -like 'Recursos: * no limite') { return 'Recursos' }
     if ($tipo -like 'Proteção: IP bloqueado*') { return 'ForcaBruta' }
     if ($tipo -like 'Possível força bruta*') { return 'ForcaBruta' }
     if ($msg -like 'Novo ADMINISTRADOR*') { return 'Administrador' }
@@ -369,11 +569,208 @@ try {
         }
         if ($precisaCifrar) {
             foreach ($campo in $script:CamposSecretos) { Set-CampoAlerta $cfgAl $campo (Protect-MDSegredo "$(Get-CampoAlerta $cfgAl $campo)") }
-            [IO.File]::WriteAllText($ArqAlertas, (ConvertTo-Json -InputObject $cfgAl -Depth 4), (New-Object Text.UTF8Encoding($false)))
+            [IO.File]::WriteAllText($ArqAlertas, (ConvertTo-Json -Compress -InputObject $cfgAl -Depth 4), (New-Object Text.UTF8Encoding($false)))
             try { & icacls.exe $ArqAlertas /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' 2>&1 | Out-Null } catch {}
         }
     }
 } catch { Write-Host "Configuração de alertas: $($_.Exception.Message)" -ForegroundColor Yellow }
+
+# ---------------------------------------------------------------- CPU e memória no limite
+# Um vigia leve, em thread própria, mede a cada 30 s. A CPU sai do tempo ocioso do Windows entre duas medidas
+# (Win32_Process 0), sem contador de desempenho nem compilação: igual em qualquer Windows e idioma.
+$FuncoesRecursos = {
+function New-EstadoRecursos {
+    return @{ Ocioso = $null; Relogio = $null; Nucleos = 0; Procs = $null; ProcsRelogio = $null
+        Amostras = (New-Object System.Collections.ArrayList); Horas = @{}; CpuAlta = $false; RamAlta = $false; CpuDesde = ''; RamDesde = '' }
+}
+
+# Limites válidos, mesmo com arquivo de configuração incompleto ou errado
+function Get-LimitesRecursos($c) {
+    $l = @{ Cpu = 90; Ram = 90; Minutos = 5 }
+    foreach ($k in @('Cpu', 'Ram', 'Minutos')) {
+        $v = 0
+        try { $v = [int]$c.Recursos.$k } catch { $v = 0 }
+        $min = 50; $max = 99
+        if ($k -eq 'Minutos') { $min = 2; $max = 60 }
+        if ($v -ge $min -and $v -le $max) { $l[$k] = $v }
+    }
+    return $l
+}
+
+# Uso de CPU (%) entre duas leituras do tempo ocioso (em unidades de 100 ns, soma de todos os núcleos)
+function Get-UsoCpu([double]$ociosoAntes, [double]$ociosoAgora, [double]$segundos, [int]$nucleos) {
+    if ($segundos -le 0 -or $nucleos -le 0) { return $null }
+    $livre = 100.0 * ($ociosoAgora - $ociosoAntes) / 1e7 / ($segundos * $nucleos)
+    if ($livre -lt -5) { return $null }
+    return [math]::Round([math]::Max(0, [math]::Min(100, 100 - $livre)), 1)
+}
+
+# Lê o Windows. Devolve $null se ainda não dá para calcular (primeira leitura, máquina voltando da suspensão).
+function Read-AmostraRecursos($est, $lim) {
+    if ($est.Nucleos -le 0) {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -Property NumberOfLogicalProcessors -OperationTimeoutSec 30 -ErrorAction Stop
+        $est.Nucleos = [int]$cs.NumberOfLogicalProcessors
+        if ($est.Nucleos -le 0) { $est.Nucleos = [Environment]::ProcessorCount }
+    }
+    $oc = Get-CimInstance -Query 'SELECT Handle, KernelModeTime FROM Win32_Process WHERE ProcessId = 0' -OperationTimeoutSec 30 -ErrorAction Stop | Select-Object -First 1
+    $agora = [Diagnostics.Stopwatch]::GetTimestamp() / [double][Diagnostics.Stopwatch]::Frequency
+    $ocioso = 0.0
+    if ($oc) { $ocioso = [double]$oc.KernelModeTime }
+    $antes = $est.Ocioso
+    $relAntes = $est.Relogio
+    $est.Ocioso = $ocioso
+    $est.Relogio = $agora
+    if ($null -eq $relAntes) { return $null }
+    $seg = $agora - $relAntes
+    # Intervalo grande demais: a máquina dormiu ou ficou pausada, e o tempo parado pareceria CPU cheia
+    if ($seg -gt 180) { return $null }
+    $cpu = $null
+    if ($ocioso -gt 0) { $cpu = Get-UsoCpu $antes $ocioso $seg $est.Nucleos }
+    else {
+        $m = Get-CimInstance -ClassName Win32_Processor -Property LoadPercentage -OperationTimeoutSec 30 -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average
+        if ($null -ne $m.Average) { $cpu = [math]::Round([double]$m.Average, 1) }
+    }
+    $so = Get-CimInstance -ClassName Win32_OperatingSystem -Property TotalVisibleMemorySize, FreePhysicalMemory -OperationTimeoutSec 30 -ErrorAction Stop
+    $total = [double]$so.TotalVisibleMemorySize
+    if ($null -eq $cpu -or $total -le 0) { return $null }
+    $livre = [double]$so.FreePhysicalMemory
+    $am = @{ Fim = (Get-Date); Segundos = $seg; Cpu = $cpu; Ram = [math]::Round(100 * ($total - $livre) / $total, 1)
+        LivreGB = [math]::Round($livre / 1MB, 1); TotalGB = [math]::Round($total / 1MB, 1); TopCpu = @{}; TopRam = @{} }
+
+    # Quem está usando: só lista os programas quando há aperto, para não gastar CPU à toa
+    if ($am.Cpu -ge $lim.Cpu -or $am.Ram -ge $lim.Ram) {
+        try {
+            $atual = @{}
+            $lista = @(Get-CimInstance -Query 'SELECT Handle, ProcessId, Name, KernelModeTime, UserModeTime, WorkingSetSize FROM Win32_Process' -OperationTimeoutSec 30 -ErrorAction Stop)
+            $relP = [Diagnostics.Stopwatch]::GetTimestamp() / [double][Diagnostics.Stopwatch]::Frequency
+            $segP = 0.0
+            if ($null -ne $est.ProcsRelogio) { $segP = $relP - $est.ProcsRelogio }
+            foreach ($p in $lista) {
+                if ([int64]$p.ProcessId -eq 0) { continue }
+                $nome = "$($p.Name)"
+                $chave = "$($p.ProcessId)|$nome"
+                $tempo = [double]$p.KernelModeTime + [double]$p.UserModeTime
+                $atual[$chave] = $tempo
+                $am.TopRam[$nome] = [double]$am.TopRam[$nome] + [double]$p.WorkingSetSize / 1GB
+                if ($segP -gt 0 -and $segP -le 180 -and $est.Procs.ContainsKey($chave)) {
+                    $d = $tempo - $est.Procs[$chave]
+                    if ($d -gt 0) { $am.TopCpu[$nome] = [double]$am.TopCpu[$nome] + 100.0 * $d / 1e7 / ($segP * $est.Nucleos) }
+                }
+            }
+            $est.Procs = $atual
+            $est.ProcsRelogio = $relP
+        } catch {}
+    } else { $est.Procs = $null; $est.ProcsRelogio = $null }
+    return $am
+}
+
+# Os 3 programas que mais usam, ex.: "chrome.exe 45%, sqlservr.exe 30%"
+function Get-TextoTop($amostras, [string]$campo) {
+    $soma = @{}; $n = 0
+    foreach ($a in $amostras) {
+        if ($a[$campo].Count -eq 0) { continue }
+        $n++
+        foreach ($k in $a[$campo].Keys) { $soma[$k] = [double]$soma[$k] + $a[$campo][$k] }
+    }
+    if ($n -eq 0) { return '' }
+    $partes = @()
+    foreach ($x in @($soma.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 3)) {
+        $v = $x.Value / $n
+        if ($campo -eq 'TopCpu') { if ($v -ge 1) { $partes += ('{0} {1:N0}%' -f $x.Key, $v) } }
+        elseif ($v -ge 0.1) { $partes += ('{0} {1:N1} GB' -f $x.Key, $v) }
+    }
+    return ($partes -join ', ')
+}
+
+# Junta a amostra, decide se passou do limite e devolve @{ Eventos; Resumo }.
+# Entra em alerta quando a média dos últimos N minutos chega ao limite; só sai 5 pontos abaixo, para não ficar piscando.
+function Add-AmostraRecursos($est, $am, $lim) {
+    $eventos = @()
+    $agora = $am.Fim
+    [void]$est.Amostras.Add($am)
+    $corte = $agora.AddMinutes(-1 * $lim.Minutos)
+    while ($est.Amostras.Count -gt 1 -and $est.Amostras[0].Fim -le $corte) { $est.Amostras.RemoveAt(0) }
+    $jan = @($est.Amostras.ToArray())
+    $seg = 0.0; $sc = 0.0; $sr = 0.0
+    foreach ($a in $jan) { $seg += $a.Segundos; $sc += $a.Cpu * $a.Segundos; $sr += $a.Ram * $a.Segundos }
+    $mCpu = [math]::Round($sc / $seg, 0)
+    $mRam = [math]::Round($sr / $seg, 0)
+    # Só decide com a janela quase toda medida (logo ao ligar, a CPU cheia é normal)
+    $cheia = $seg -ge (60 * $lim.Minutos * 0.9)
+    $topCpu = Get-TextoTop $jan 'TopCpu'
+    $topRam = Get-TextoTop @($am) 'TopRam'
+    $detCpu = "Média de $mCpu% nos últimos $($lim.Minutos) min (limite $($lim.Cpu)%)."
+    if ($topCpu) { $detCpu += " Quem mais usa: $topCpu." }
+    $detRam = "Média de $mRam% nos últimos $($lim.Minutos) min (limite $($lim.Ram)%). Livre agora: {0:N1} de {1:N1} GB." -f $am.LivreGB, $am.TotalGB
+    if ($topRam) { $detRam += " Quem mais usa: $topRam." }
+
+    foreach ($q in @(@('Cpu', $mCpu, 'CPU', $detCpu), @('Ram', $mRam, 'memória', $detRam))) {
+        $alta = $q[0] + 'Alta'
+        $desde = $q[0] + 'Desde'
+        if (-not $est[$alta] -and $cheia -and $q[1] -ge $lim[$q[0]]) {
+            $est[$alta] = $true
+            $est[$desde] = $agora.ToString('s')
+            $eventos += [pscustomobject]@{ Data = $agora.ToString('s'); Status = 'Alerta'; Tipo = "Recursos: $($q[2]) no limite"; Mensagem = $q[3] }
+        } elseif ($est[$alta] -and $cheia -and $q[1] -lt ($lim[$q[0]] - 5)) {
+            $est[$alta] = $false
+            $est[$desde] = ''
+            $eventos += [pscustomobject]@{ Data = $agora.ToString('s'); Status = 'OK'; Tipo = "Recursos: $($q[2]) voltou ao normal"; Mensagem = "Média de $($q[1])% nos últimos $($lim.Minutos) min." }
+        }
+    }
+
+    # Resumo das últimas 24 h, guardado por hora
+    $hk = $agora.ToString('yyyy-MM-dd HH')
+    if (-not $est.Horas.ContainsKey($hk)) { $est.Horas[$hk] = @{ Seg = 0.0; Cpu = 0.0; Ram = 0.0; MaxCpu = 0.0; MaxRam = 0.0; LimCpu = 0.0; LimRam = 0.0 } }
+    $h = $est.Horas[$hk]
+    $h.Seg += $am.Segundos; $h.Cpu += $am.Cpu * $am.Segundos; $h.Ram += $am.Ram * $am.Segundos
+    if ($am.Cpu -gt $h.MaxCpu) { $h.MaxCpu = $am.Cpu }
+    if ($am.Ram -gt $h.MaxRam) { $h.MaxRam = $am.Ram }
+    if ($am.Cpu -ge $lim.Cpu) { $h.LimCpu += $am.Segundos }
+    if ($am.Ram -ge $lim.Ram) { $h.LimRam += $am.Segundos }
+    $velha = $agora.AddHours(-23).ToString('yyyy-MM-dd HH')
+    foreach ($k in @($est.Horas.Keys)) { if ([string]::CompareOrdinal($k, $velha) -lt 0) { $est.Horas.Remove($k) } }
+    $t = @{ Seg = 0.0; Cpu = 0.0; Ram = 0.0; MaxCpu = 0.0; MaxRam = 0.0; LimCpu = 0.0; LimRam = 0.0 }
+    foreach ($x in $est.Horas.Values) {
+        foreach ($k in @('Seg', 'Cpu', 'Ram', 'LimCpu', 'LimRam')) { $t[$k] += $x[$k] }
+        if ($x.MaxCpu -gt $t.MaxCpu) { $t.MaxCpu = $x.MaxCpu }
+        if ($x.MaxRam -gt $t.MaxRam) { $t.MaxRam = $x.MaxRam }
+    }
+    $resumo = [pscustomobject]@{
+        Em = $agora.ToString('s'); Cpu = [int]$am.Cpu; Ram = [int]$am.Ram; LivreGB = $am.LivreGB; TotalGB = $am.TotalGB
+        LimiteCpu = $lim.Cpu; LimiteRam = $lim.Ram; Minutos = $lim.Minutos
+        CpuAlta = $est.CpuAlta; CpuDesde = $est.CpuDesde; CpuDetalhe = $detCpu
+        RamAlta = $est.RamAlta; RamDesde = $est.RamDesde; RamDetalhe = $detRam
+        Horas = [math]::Round($t.Seg / 3600, 1)
+        CpuMedia = [int]($t.Cpu / $t.Seg); CpuMax = [int]$t.MaxCpu; CpuMinLimite = [int]($t.LimCpu / 60)
+        RamMedia = [int]($t.Ram / $t.Seg); RamMax = [int]$t.MaxRam; RamMinLimite = [int]($t.LimRam / 60)
+    }
+    return @{ Eventos = $eventos; Resumo = $resumo }
+}
+}
+
+$VigiaRecursos = {
+param($sync, $opts)
+. ([scriptblock]::Create($opts.FuncoesAlerta))
+. ([scriptblock]::Create($opts.FuncoesRecursos))
+$est = New-EstadoRecursos
+$falhou = $false
+while (-not $sync.Parar) {
+    try {
+        $lim = Get-LimitesRecursos (Read-ConfigAlertas $opts.ArqAlertas)
+        $am = Read-AmostraRecursos $est $lim
+        if ($am) {
+            $res = Add-AmostraRecursos $est $am $lim
+            $sync.Recursos = $res.Resumo
+            foreach ($e in $res.Eventos) { $sync.EventosExternos.Enqueue($e) }
+        }
+        $falhou = $false
+    } catch {
+        if (-not $falhou) { $sync.Log.Enqueue(('[{0}] [Erro] Medindo CPU e memória: {1}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $_.Exception.Message)) }
+        $falhou = $true
+    }
+    for ($i = 0; $i -lt 30 -and -not $sync.Parar; $i++) { Start-Sleep -Seconds 1 }
+}
+}
 
 # =================================================================== MOTOR
 # Roda em uma thread separada para o painel continuar respondendo durante a verificação.
@@ -416,6 +813,7 @@ function Invoke-AlertasCiclo($novos) {
         try { if ($e.Data) { $quando = [datetime]$e.Data } } catch {}
         if (($agora - $quando).TotalMinutes -gt 60) { continue }   # não avisa coisa antiga (ex.: máquina estava desligada)
         $chave = "$($e.Tipo)|$($e.Mensagem)"
+        if ($cat -eq 'Recursos') { $chave = "$($e.Tipo)" }   # a mensagem muda a cada vez (percentual e programas)
         if ($script:AlertasEnviados.ContainsKey($chave) -and (($agora - $script:AlertasEnviados[$chave]).TotalMinutes -lt $silencio)) { continue }
         $script:AlertasEnviados[$chave] = $agora
         $rot = "$($e.Status)"
@@ -616,6 +1014,7 @@ function Invoke-Verificacao {
             UltimaVarreduraDias = $mp.QuickScanAge; Modo = "$($mp.AMRunningMode)"
         }
         if ("$($mp.AMRunningMode)" -match 'Passive|EDR') { Add-Finding 'Antivírus' 'Defender em modo passivo' 'Info' 'Outro antivírus está ativo como principal.'; return }
+        if ($temOutro -and -not $mp.AntivirusEnabled) { Add-Finding 'Antivírus' 'Windows Defender' 'Info' 'Desligado; outro antivírus está ativo.'; return }
         if (-not $mp.AntivirusEnabled -or -not $mp.RealTimeProtectionEnabled) {
             Add-Finding 'Antivírus' 'Proteção em tempo real desativada' 'Critico' "Antivírus: $($mp.AntivirusEnabled), tempo real: $($mp.RealTimeProtectionEnabled)" 'Ativar a proteção em tempo real do Defender.'
         } else { Add-Finding 'Antivírus' 'Proteção em tempo real' 'OK' 'Ativa.' }
@@ -865,7 +1264,9 @@ function Invoke-Verificacao {
             else { Add-Finding 'Configurações' 'Secure Boot desativado' 'Alerta' '' 'Ativar o Secure Boot na UEFI.' }
         } catch { Add-Finding 'Configurações' 'Secure Boot' 'Info' 'Não suportado (BIOS legado) ou sem permissão.' }
 
-        if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'UseLogonCredential') -eq 1) {
+        # No Server 2012 (6.2) o Windows guarda a senha também quando o valor não existe
+        $wdg = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'UseLogonCredential'
+        if ($wdg -eq 1 -or ($null -eq $wdg -and [Environment]::OSVersion.Version -lt [version]'6.3')) {
             Add-Finding 'Configurações' 'WDigest guardando senhas em memória' 'Critico' 'Ferramentas como Mimikatz conseguem ler senhas.' 'Definir UseLogonCredential = 0.'
         }
         if ((Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'RunAsPPL') -notin 1, 2) {
@@ -1097,6 +1498,7 @@ function Get-EventosProtect {
         if ($tp -eq 'ForcaBruta') { $tipo = 'Proteção: IP bloqueado (força bruta)' }
         elseif ($tp -eq 'Ransomware') { $tipo = 'Proteção: ransomware' }
         elseif ($tp -eq 'Mineracao') { $tipo = 'Proteção: mineração' }
+        elseif ($tp -eq 'Autoprotecao') { $tipo = 'Proteção: tentativa de desativar o Mais Detect' }
         elseif ($tp -eq 'ListaAmeaca') { $tipo = 'Proteção: lista de ameaças' }
         $ev += Novo-Evento $st $tipo "$($a.Mensagem)" $quando.ToString('s')
     }
@@ -1183,7 +1585,7 @@ function Ler-Json([string]$arq) {
 }
 function Gravar-Json($obj, [string]$arq, [int]$prof = 8) {
     try {
-        $json = ConvertTo-Json -InputObject $obj -Depth $prof -ErrorAction Stop
+        $json = ConvertTo-Json -Compress -InputObject $obj -Depth $prof -ErrorAction Stop
         [IO.File]::WriteAllText($arq, $json, (New-Object Text.UTF8Encoding($false)))
     } catch { Log "[Erro] Ao gravar ${arq}: $($_.Exception.Message)" }
 }
@@ -1259,9 +1661,14 @@ $Ciclo = {
                 $novosEventos += Novo-Evento $f.Status 'Novo problema' "$($f.Item). $($f.Detalhe)"
             }
         }
+        # Verificação que falhou agora não prova que o problema acabou
+        $semLeitura = @{}
+        foreach ($f in $achadosLista) { if ($f.Status -eq 'Erro') { $semLeitura["$($f.Categoria)"] = 1 } }
         foreach ($k in $antes.Keys) {
             $f = $antes[$k]
+            if ($semLeitura.ContainsKey("$($f.Categoria)")) { continue }
             if ("$($f.Item)" -like 'Possível força bruta*') { continue }   # já avisada pelos eventos
+            if ("$($f.Categoria)" -eq 'Desempenho') { continue }   # o vigia de recursos já avisa quando normaliza
             if ($f.Status -in 'Critico', 'Alerta' -and (-not $agora.ContainsKey($k) -or $agora[$k].Status -notin 'Critico', 'Alerta')) {
                 $novosEventos += Novo-Evento 'OK' 'Resolvido' "$($f.Item)"
             }
@@ -1269,6 +1676,7 @@ $Ciclo = {
         $portasAntes = @{}; foreach ($p in @($anterior.Inventario.Portas)) { if ($p) { $portasAntes["$($p.Protocolo)$($p.Porta)"] = 1 } }
         if ($portasAntes.Count -gt 0) {
             foreach ($p in @($invAtual['Portas'])) {
+                if ($p -and [int]$p.Porta -ge 49152) { continue }   # portas sorteadas pelo Windows a cada reinício
                 if ($p -and -not $portasAntes.ContainsKey("$($p.Protocolo)$($p.Porta)")) {
                     $novosEventos += Novo-Evento 'Alerta' 'Nova porta aberta' "$($p.Protocolo) $($p.Porta) em $($p.Endereco) ($($p.Processo))"
                 }
@@ -1289,6 +1697,13 @@ $Ciclo = {
     $fbAchados = @()
     foreach ($fb in @($script:ForcaBruta)) {
         $fbAchados += [pscustomobject]@{ Categoria = 'Contas'; Item = "$($fb.Titulo): $($fb.Chave)"; Status = $fb.Status; Detalhe = $fb.Mensagem; Recomendacao = 'Confira se a origem é conhecida. Bloqueie o IP no firewall (módulo Protect) e use senhas fortes.' }
+    }
+    # CPU ou memória no limite também, enquanto durar
+    $rec = $sync.Recursos
+    if ($rec) {
+        $invAtual['Recursos'] = $rec
+        if ($rec.CpuAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'CPU no limite'; Status = 'Alerta'; Detalhe = $rec.CpuDetalhe; Recomendacao = 'Veja se o programa que mais usa é esperado. Se acontece sempre, a máquina precisa de mais processador ou de menos carga.' } }
+        if ($rec.RamAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'Memória no limite'; Status = 'Alerta'; Detalhe = $rec.RamDetalhe; Recomendacao = 'Feche o que não é usado. Se acontece sempre, aumente a memória. Banco de dados (SQL Server) costuma reservar quase toda a memória: nesse caso, limite a memória dele ou suba o limite na aba Alertas.' } }
     }
     if ($fbAchados.Count -gt 0) { $achadosLista = [object[]]($achadosLista + $fbAchados) }
     # Contagens calculadas antes: nada de pipeline ou if dentro dos literais (o PowerShell 5.1 falha com isso)
@@ -1410,14 +1825,14 @@ $sync.Status = 'Parado'
 $sync = [hashtable]::Synchronized(@{
     Log = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
     Status = 'Iniciando'; Proxima = ''; UltimaVerificacao = ''; Completa = $false
-    JsonEstado = ''; Parar = $false; VerificarAgora = $false; ForcarCompleto = $false; Etapa = ''; ErroPainel = ''; AlertaUltimo = ''
+    JsonEstado = ''; Parar = $false; VerificarAgora = $false; ForcarCompleto = $false; Etapa = ''; ErroPainel = ''; AlertaUltimo = ''; Recursos = $null
     EventosExternos = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
     ArqEstado = (Join-Path $DirDados 'estado.json')
 })
 $opts = @{
     Versao = $VersaoAgente; Cliente = $cfg.Cliente; DirDados = $DirDados; Central = $cfg.Central
     Intervalo = [int]$cfg.Intervalo; IntervaloCompleto = [int]$cfg.IntervaloCompleto; UmaVez = [bool]$UmaVez
-    ArqAlertas = $ArqAlertas; FuncoesAlerta = $FuncoesAlerta.ToString()
+    ArqAlertas = $ArqAlertas; FuncoesAlerta = $FuncoesAlerta.ToString(); FuncoesRecursos = $FuncoesRecursos.ToString()
 }
 
 function Show-Log {
@@ -1686,6 +2101,12 @@ header.barra button.pri:hover{filter:brightness(1.1);color:#fff;background:var(-
  header.barra{position:static}
  .postura{padding:12px 14px}.saude-c{flex-direction:column;align-items:stretch}.anel{margin:0 auto}
 }
+/* aba Limpeza */
+.lp-ini{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(240px,1fr);gap:24px}.lp-lado{border-left:1px solid var(--bd);padding-left:24px}
+.lp-lado select,.lp-conf select{padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit}.lp-lado select{width:100%;margin-top:4px}
+.lp-fer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.lp-fer input[type=search]{flex:1 1 200px;padding:7px 10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit}
+.lp-onde{min-width:270px}.lp-conf{border-color:var(--acc)}.lp-op{display:flex;gap:9px;align-items:flex-start;margin:8px 0}.lp-op input{flex:none;margin-top:2px}.lp-op .det{display:block}
+@media (max-width:1000px){.lp-ini{grid-template-columns:1fr}.lp-lado{border-left:0;padding-left:0}}
 /* ===== Relatório exportado (PDF) v0.12.1: mesmo visual do painel, segue o tema claro/escuro do Windows ===== */
 @media print{
  @page{size:A4;margin:0}
@@ -1731,7 +2152,7 @@ header.barra button.pri:hover{filter:brightness(1.1);color:#fff;background:var(-
  <div class="marca"><img src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwMDAgQDAwMEBAQFBgoGBgUFBgwICQcKDgwPDg4MDQ0PERYTDxAVEQ0NExoTFRcYGRkZDxIbHRsYHRYYGRj/2wBDAQQEBAYFBgsGBgsYEA0QGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBj/wAARCACAAIADASIAAhEBAxEB/8QAHAAAAgMBAQEBAAAAAAAAAAAAAQIAAwYFBwQI/8QANxAAAQMDAwIEBQEFCQAAAAAAAQACAwQFEQYSITFBBxNRYRQiMnGBoRUWYpHBCCMkQlNyscLw/8QAGwEAAgMBAQEAAAAAAAAAAAAAAgMAAQQFBgf/xAAsEQACAgEDAwIEBwEAAAAAAAABAgADEQQhMQUSQVFxBhOB8FKRobHB0fHh/9oADAMBAAIRAxEAPwD8U5Kiii+nETi5xK3bhwl57q0jISEbeqqGDFQIRI9Sp3woYWYhGQVURgq8hIW57KpcrTtd2SkEIKSS4HumB45VTXdASnypJLA70ThxwqspgVJJaHHCdryFSCnBRAyRQUUgOUwKYyxbLCgRlFRLIgcSpwIPPRDkq0gEcpCCDjsqBjBF7coEInqooYQMrc3I4VZBCvIwkc3KqXK07XcdUinQqSS7KcH3VLXZTgqSSwH3TtVQPdM0qSQ9UUqbj1H5W5lkIhzwiDlICCeqbpwUhhFssKBGRhFQ8BKIggysjHGEpAwrSARykI2nB5VCGDF7oEI91O+FUIGVuaDk90hGCrSgRnspLlSdrueiQjBwjg5wOqkktB7phyqmu7EpwVJJYvSfAu22m5+LAp7zbaWvphQ1D/JqohIzcA3BweMjleaDhaHR02qoNTNfo8yi5+S/Bi2Z2YG76+MdF0rE7h2zD1ihrtDdUj9hKkdxOANuc+J+hLjX+E7deO0c3StrbcgduBbGCPOzfjfj0WI1z4c2Ooo5a3TlKygrGAu8iMnypvYA/SfTHHsvOJ6jWI8TH1NQ+b95PNySdm4P2Y/2/T+F6Ja7nfRp5o1BI51cJHZLtudufl+nhdHpegXUH5RU+/35nhX6Xf0g1X6fUFtlyCxPcfJA/D6Tyez0D7lfaeh6b3/OT2aOT+i9BuOlbRLaqhtHQRQz7CY3tByHDkd/wvk0rbmOvN1u4aNjp3ww+mN2XEfldO3X2Ov1LX21paBBjyz3djh36rqdN0FFdPbqACXJA9t+PT/J2Opay6y4mgkCsAn9Pz/2eXUzN1bDHI3IMjQ5p9yMhepTac03EC6W20jGZwC84H25Kxeord+z9asLG7Yp5GSsx2JcMj+ef5rUa7AOl3ZAP+IZ1H3WPptC6WvUm1AxT1Hv+8f1C1tQ9AqcqH9Pp+0quGi7NXUTnW4MpZerJInboyfQjJ4+yw1FY66t1AbRs8uZriJC7owDqf8A3XK1mgY61rKtz2vFIcbd3A398fhdSgMB8RrsGbd/w8Qz3J/zf9U19Fp9atN4Ts7jgj15/qCmtv0bXUlu/tGQfy/uSHTGmrVTNFVFTyEjBmq3DJPtk4C+K96Kt9ZROqbMxtPOBuaxhzHL7D0+4XC14yr/AHlEk4cYDG0QHHyj1H3z/RaTQUdYzTTviWvERl/uA7sMc49sp1Z0+o1L6A0AKM7+dvP2YlxqNPp11wuJJxt438fYma0fpmmu0k9XcGudDA8RiEHbvdjJz7D0Wimg0CKqWgmjt0UrDtfkOZtI7blxqLU8Fj1TdIXxOloZqpzt0fVrs4yB3BWj8rS2rI3ujZBPIBl7mtMcrPQk9f8AlK6emnNHyqQhsBOQw59v+Zjdc94uNt3cKyBjtPHvPLro2jZe6lluc51IJCInHnLV87XepXQv9qNmv81CJDIxoD2OPBLT0z7rmLyd6MljKwwQTt6T1FLB61ZTkEDefQth4aXKkteuRU1lTFTx/Cys3yuDW5IGBkrHDqiuojdrBvSXrNMNTS9DHAYEfnPXa+XSL9VP1Cy5wmtJ3ZFWCzO3bnb9lnL9q2B0T4rfN5sjsjzAPlZ757rDDHojnK6g6xZWhSlAufPmcqjoVdbK1jF+0YGfQcCehRaoslq0uyit9S6eojiLWDy3DLz1cSR68rG2e5SWy+U9w+Z5Y75x3cDw5c9HjoubqNdbayE7dnGJqo6dVSHUZPfzmbnUd6sN1paSWmqz8RTzNcA6NwJaSNwPH5Xddq/Thc5prSRknmFx/ovKs9kQcDCeOuXo7WBVy2M7Hx9ZhfodDIqFjhc43Hn6T0W4a5t0NK5lta+eYj5S5mxjffnk/ZYqku9bR3v9psk3Tlxc8u5D89QfYrReFGm7XrHxv0tpa9Cd1vuVwjpqgQSeW8sOSdrux46rf6f0BoDXc+j75Z7NetP22v1jSaXr7fU3H4sVLJvmMtNP5bXBzQ0te0ghu5hB5wuP1Hrt1loNhx27jHA/nO02aTpVNKEIOec+ZmqbWOn6ynHxkgp39THNHuGfYgEFc+964pGUT6azOdLK5u0SuaWtZ7jPJK2Wm9A6CotOaeq9T2uru82pbncKKCV97baaW3R0sgZtMpjeH1L87g12G4LODu45N20NprQ2kqq9amsdwuVTbdZ11gq7e24iAvghpWva3zGMcGvD3ZLmgg4IAwtD/Ft9imsYzxkDc/r/ABEV/DunRw5yQPBO0wmlLjZaCpqTeYQ/zQAx7ovMDeuc/fjlaqLUGi7UJZ6B0TXvHLaeJwc/25GFu6/ws0RqD+0fR+HGkdIX6lordTMu93qWXN1dNPSfBRVT44o/LbskzIImnnLnt4XJvng1bLB4m66tNworxS26j0hPqmxx1jjFUMa4ROiZPkcuYXyRvHGXRlZ9J8SnTItaoM4yMjff6/YmjU9FTUOXZmweQDttPGr5cn3m9T172eXvIDGZztaOgXLPBV2QeWkEHuDlKW57BIssaxi7HJM2oi1qEUYAjA+iOUiZdBWzNEZEFKCimcyRuqiUHHCZAywCIR+qn3QHBR68pDLAIn3Wm73OxXulvNmr6iguFJKJqeqp3bJInjo5p7Fdy6+I+vb7f7Ze7xrG9VtxtcgloKmapcXUjw4ODouzDuAOQM5AWVBTDqsz1KTkjeASQMAzT6d8RdeaSiqYtMavvFpjqpfiJmUlQWNfL/qEdA/+IYPuuRVXy9Vtofa6y7VtTRvq3174JpnPa6oe0NfMc8l5aAC48lfAolfKUHIG8HvbgmdafV+qp57nNUaiuT5LpBFS10hnIdVRRbPLjeRyWt8uPA/gb6L67T4i68sU9HPZ9X3iikoaaWjpXxVBzDDK/fJE0nOGOd8xb0zys6QD1SEEHnoh+UhGCojA59Z09Ram1Bq29G76nvFXda90bYjU1T9zyxv0tz6Dlckj0RxzhQZ7owoUYEmc8ytRAEFFa1aNBjBHKRMtCtCjKDhAIpnMkbqolHBTIGWARCDlTPOEEQkMsAiMD2RS55RBSWWLZYUCMjBRUSiIGcSsjHHZKQFaRkKst2qowGfMCR0Tg5SKA4KMGNlimUAcjKK0K0IGMD6I5SZwmT1aFGUycoAopnMkZRLnCZLIgEQ9fuj90vTkJh0SmWARCD6opAmBSGWLZYVCAeqiiURABn//2Q==" alt="Mais Dados"><div><div class="produto">MAIS DETECT</div><div class="empresa">Mais Dados · Segurança</div></div></div>
  <div class="maq"><span class="maq-ic"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg></span><div class="maq-t"><b id="maqNome">-</b><span id="maqSo">Carregando...</span></div><span class="dot" id="dot"></span></div>
  <nav class="tabs" id="tabs"></nav>
- <div class="lado-pe"><span class="av" id="avCli">MD</span><div><b id="cliNome">-</b><span>Cliente</span></div><button id="bSair" title="Fechar o painel e pedir a senha de novo"><svg class="ic" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
+ <div class="lado-pe"><span class="av" id="avCli">MD</span><div><b id="cliNome">-</b><span>Cliente</span></div></div>
 </aside>
 <main class="principal">
 <header class="barra">
@@ -1765,8 +2186,6 @@ header.barra button.pri:hover{filter:brightness(1.1);color:#fff;background:var(-
 </div>
 <div id="impressao"></div>
 <script>
-// Sessão expirada ou painel reiniciado: volta para a tela de senha
-(()=>{const f0=window.fetch.bind(window);window.fetch=async(...a)=>{const r=await f0(...a);if(r.status===401&&!String(a[0]).includes('/api/login'))location.reload();return r}})();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const arr=x=>Array.isArray(x)?x:(x==null?[]:[x]);
@@ -1777,12 +2196,12 @@ const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLoc
 const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
 let E=null,st=null,aba='achados',filtro='*',ultVista=null;
 const MODO_ANALISE=/*MD_ANALISE*/false;
-const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['alertas','Alertas'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','bloqueio','alertas'].includes(a[0]));
+const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['limpeza','Limpeza'],['alertas','Alertas'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','bloqueio','limpeza','alertas'].includes(a[0]));
 if(MODO_ANALISE){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('conteudo');if(t){const d=document.createElement('div');d.className='aviso in';d.innerHTML='<b>Cliente de análise</b>Só leitura: o Mais Detect analisa esta máquina e a rede e manda o resultado para a Central. Nada é instalado nem alterado. Ao terminar, feche a janela preta.';t.parentNode.insertBefore(d,t)}})}
 
-const ICP={achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
+const ICP={achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',limpeza:'M20 4l-8.5 8.5M9 10l5 5M9 10c-3 0-4.5 2-6 6 2 .5 3 0 3 0s0 2 1 4c3 0 5.5-1.5 7-5',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
 const icone=d=>`<svg class="ic" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
-const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','bloqueio','alertas']],['Sistema',['sistema']]];
+const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','bloqueio','limpeza','alertas']],['Sistema',['sistema']]];
 let gPer=0;
 
 function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
@@ -1837,6 +2256,8 @@ function render(){
   viewInv(C,R);
  }else if(aba==='rede'){
   viewRede(C);
+ }else if(aba==='limpeza'){
+  viewLimp(C);
  }else if(aba==='alertas'){
   viewAlertas(C);
  }else{
@@ -1927,7 +2348,7 @@ async function aplicarCorr(lista){
 }
 async function desfazer(id){
  const naPortas=aba==='portas';
- let r;try{r=await (await fetch('/api/desfazer',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Id:id})})).json()}catch(e){r={Ok:false,Mensagem:e.message}}
+ const r=await postJson('/api/desfazer',{Id:id});
  const m=r.Ok?'<div class="aviso ok"><b>Desfeito</b><span class="det">'+(naPortas?'A porta foi reaberta no firewall.':'A configuração voltou ao valor anterior.')+'</span></div>':`<div class="aviso er"><b>Não foi possível desfazer</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  if(naPortas)portMsg=m;else corrMsg=m;
  desfazerId='';corrSel=null;corr=null;carregarCorr();render();
@@ -2028,7 +2449,7 @@ function viewProt(C){
   </div>`;
   if(protConfirmar==='instalar'){
    h+=`<div class="aviso al" style="margin-top:12px"><b>Confirmar a instalação?</b><span class="det">Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon.${f.Listas?' Redes de atacantes conhecidos também serão bloqueadas.':''}${f.Ransom?' Com sinal de ransomware, o programa suspeito é fechado e excluído (ou suspenso, na dúvida) e a máquina fica isolada na rede até você desfazer aqui.':''}${f.Miner?' Minerador de criptomoeda é fechado e excluído sem perguntar.':''} O que for excluído fica guardado por alguns dias para restaurar em caso de engano. Rede liberada: ${esc(f.Allowlist.split(/\s+/).filter(Boolean).join(', ')||'nenhuma')}.</span>
-   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prConf" ${protOcupado?'disabled':''}>${protOcupado?'Instalando...':'Sim, instalar'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prConf" ${protOcupado?'disabled':''}>${protOcupado?'Instalando (até 3 minutos)...':'Sim, instalar'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
   }else{
    h+=`<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="prInst" ${idOk&&prot.Suportado?'':'disabled'}>${inst?'Salvar alterações':'Instalar proteção'}</button><button id="prDesc" ${protDescOcupado?'disabled':''}>${protDescOcupado?'Procurando IPs...':'Descobrir IPs que acessam esta máquina'}</button>${inst?'<button id="prVoltar">Cancelar</button>':''}</div>`;
   }
@@ -2047,11 +2468,11 @@ function viewProt(C){
    ${S.Ransomware?`<div class="card"><div class="l">Ransomware</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Ransomware.RespostasAtivas).length?'var(--critico)':S.Ransomware.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Ransomware.RespostasAtivas).length?'Resposta ativa':S.Ransomware.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
    ${S.Mineracao?`<div class="card"><div class="l">Mineração</div><div class="n" style="font-size:18px;padding-top:6px;color:${arr(S.Mineracao.RespostasAtivas).length?'var(--critico)':S.Mineracao.Ativo?'var(--ok)':'var(--mut)'}">${arr(S.Mineracao.RespostasAtivas).length?'Resposta ativa':S.Mineracao.Ativo?'Vigiando':'Desligado'}</div></div>`:''}
   </div>
-  <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div><div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
+  <div class="box"><div class="kv"><div>Identificador</div><div>${esc(S.ClientId)}</div><div>Verifica a cada</div><div>${esc(S.IntervaloMinutos)} min</div>${S.Autoprotecao?`<div>Autoproteção</div><div>${S.Autoprotecao.Ativa?'Ligada: se algo desativar o Mais Detect, ele volta sozinho'+(S.Autoprotecao.Servico==='Rodando'?' (com serviço de vigia)':''):'Desligada'}</div>`:''}<div>Rede liberada</div><div>${esc(arr(S.Allowlist).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join(', ')||'nenhuma')}</div></div>
   <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button id="prEditar">Alterar configuração</button><button id="prRem">Remover proteção</button><button id="prAtual">Atualizar agora</button></div>`;
   if(protConfirmar==='remover'){
    h+=`<div class="aviso al" style="margin-top:12px"><b>Remover a proteção automática?</b><span class="det">As tarefas agendadas serão removidas e os IPs deixam de ser bloqueados automaticamente. As correções e as portas fechadas pelo painel continuam como estão.</span>
-   <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="prRemBloq" ${protRemBloq?'checked':''}> Também desbloquear os ${arr(S.Bloqueios).length} IP(s) bloqueado(s) agora</label>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="prRemBloq" ${protRemBloq?'checked':''}> Também desbloquear os ${arr(S.Bloqueios).length} IP(s) bloqueado(s) agora (sem marcar, eles ficam bloqueados até você desbloquear)</label>
    <div style="margin-top:10px;display:flex;gap:8px"><button class="pri" id="prRemConf" ${protOcupado?'disabled':''}>${protOcupado?'Removendo...':'Sim, remover'}</button><button id="prCanc" ${protOcupado?'disabled':''}>Cancelar</button></div></div>`;
   }
   h+=`</div>`;
@@ -2127,11 +2548,34 @@ function viewProt(C){
  const ba=g('prAtual');if(ba)ba.onclick=()=>{prot=null;carregarProt();render()};
  C.querySelectorAll('button[data-u]').forEach(x=>x.onclick=()=>{if(desfazerId!==x.dataset.u){desfazerId=x.dataset.u;render();return}desbloquearIp(x.dataset.u)});
 }
-async function postJson(url,corpo){try{return await (await fetch(url,{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify(corpo)})).json()}catch(e){return{Ok:false,Mensagem:e.message}}}
+async function postJson(url,corpo){
+ let senha='';
+ for(;;){
+  let r;
+  try{const h={'X-MaisDetect':'1','Content-Type':'application/json'};if(senha)h['X-MaisDetect-Senha']=encodeURIComponent(senha);
+   r=await (await fetch(url,{method:'POST',headers:h,body:JSON.stringify(corpo)})).json()}catch(e){return{Ok:false,Mensagem:e.message}}
+  const m=String((r&&r.Mensagem)||'');
+  if(!m.startsWith('SENHA:'))return r;
+  senha=await pedirSenha(m.slice(6));
+  if(!senha)return{Ok:false,Mensagem:'Cancelado: a senha não foi informada. Nada foi alterado.'};
+ }
+}
+// Janela de senha das ações que desligam a proteção. Devolve '' se a pessoa cancelar.
+function pedirSenha(txt){return new Promise(ok=>{
+ const d=document.createElement('div');d.id='mdSenha';d.style.cssText='position:fixed;inset:0;background:rgba(8,14,32,.6);display:flex;align-items:center;justify-content:center;z-index:9999';
+ d.innerHTML=`<form style="background:var(--card);color:var(--tx);border-radius:14px;padding:22px 24px;width:min(360px,90vw);box-shadow:0 18px 50px rgba(0,0,0,.35)"><b>Senha necessária</b><p style="margin:8px 0 12px">${esc(txt)}</p><input type="password" autocomplete="off" aria-label="Senha de desinstalação" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"><div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end"><button type="button">Cancelar</button><button type="submit" class="pri">Confirmar</button></div></form>`;
+ const f=d.querySelector('form'),i=d.querySelector('input'),fim=v=>{d.remove();ok(v)};
+ f.onsubmit=e=>{e.preventDefault();if(i.value)fim(i.value)};d.querySelector('button[type=button]').onclick=()=>fim('');
+ d.onkeydown=e=>{if(e.key==='Escape')fim('')};
+ document.body.appendChild(d);i.focus();
+})}
 async function instalarProt(){
  protOcupado=true;render();const f=protForm;
- const r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false,SemMineracao:f.Miner===false});
- protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ let r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false,SemMineracao:f.Miner===false});
+ let sem=0;
+ while(r.Ok&&r.Andamento){await new Promise(f=>setTimeout(f,2000));
+  try{const x=await (await fetch('/api/protecao/instalacao',{cache:'no-store'})).json();sem=0;r=x.Andamento?{Ok:true,Andamento:true}:x}catch(e){sem++;r=sem<20?{Ok:true,Andamento:true}:{Ok:false,Mensagem:'O Mais Detect parou de responder durante a instalação. Veja o arquivo auto.log em C:\\ProgramData\\MaisDetect.'}}}
+ protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.'+(r.Mensagem&&r.Mensagem.startsWith('Ficou')?'<br>'+esc(r.Mensagem):'')+'</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  protOcupado=false;protConfirmar='';if(r.Ok){protEditar=false;protForm=null}prot=null;carregarProt();render();
 }
 /* IP de rede local vira a rede /24 inteira; IP público fica sozinho, para não liberar vizinhos de fora */
@@ -2284,6 +2728,7 @@ function viewInv(C,R){
  const I=R.Inventario||{},H=I.Hardware,S=I.Sistema||{},dk=arr(I.Discos);
  let h='<p class="sub">Hardware, discos e rede desta máquina. O hardware é lido na verificação completa; o espaço em disco, em toda verificação.</p>';
  h+=`<h3>Espaço em disco</h3>`+tabela(['Unidade','Uso','Livre','Tamanho'],dk.map(d=>`<tr><td class="nw"><b>${esc(d.Unidade)}</b> <span class="det">${esc(d.Rotulo)}</span></td><td>${barra(+d.PctLivre)}<div class="det">${100-(+d.PctLivre)}% usado</div></td><td class="nw" style="color:${+d.PctLivre<5?'var(--critico)':+d.PctLivre<10?'var(--alerta)':'inherit'}"><b>${esc(d.LivreGB)} GB</b> (${esc(d.PctLivre)}%)</td><td class="nw">${esc(d.TamanhoGB)} GB</td></tr>`));
+ h+=viewRecursos((st&&st.Recursos)||I.Recursos);
  if(!H){C.innerHTML=h+'<div class="aviso in"><b>Hardware ainda não lido</b><span class="det">Aparece depois da primeira verificação completa, que começa logo após a primeira verificação.</span></div>';return}
  const G=H.Garantia||{};
  h+=`<div class="cards" style="margin-top:14px"><div class="card"><div class="l">Tipo</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.Tipo)}</div></div><div class="card"><div class="l">Memória</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.MemoriaGB)} GB</div></div><div class="card"><div class="l">Núcleos / threads</div><div class="n" style="font-size:18px;padding-top:6px">${esc(H.Nucleos)} / ${esc(H.Threads)}</div></div><div class="card"><div class="l">Programas instalados</div><div class="n" style="font-size:18px;padding-top:6px">${arr(I.Softwares).length}</div></div></div>`;
@@ -2401,14 +2846,178 @@ function exportarRedePdf(){
  setTimeout(()=>{document.title=tit},1000);
 }
 
+// ---------- Limpeza: varredura de malware, limpeza com cópia guardada e recuperação de arquivos criptografados
+let limp=null,limpBusy=false,limpT=0,limpAn=null,limpSel=new Set(),limpQuar=new Set(),limpVer='achados',limpNivel='*',limpBusca='',limpAberto={},limpMsg='',limpConf=false,limpRest=false,limpOcupado=false,limpPedida='';
+let limpF={Onde:'tudo',Pasta:'',Profunda:false},limpO={ApagarDeVez:false,Defender:'Nao',Reparar:false,Blindar:false,IsolarRede:false,Entendo:false},limpR={Chave:'',Decriptador:''};
+const LIMP_AC=Object.fromEntries('nao=não ja=já so=só esta=está sera=será ate=até tambem=também numero=número padrao=padrão usuario=usuário publica=pública publico=público temporaria=temporária memoria=memória codigo=código politica=política execucao=execução inicializacao=inicialização extensao=extensão extensoes=extensões conteudo=conteúdo maquina=máquina maquinas=máquinas familia=família familias=famílias mineracao=mineração endereco=endereço copias=cópias copia=cópia seguranca=segurança servico=serviço servicos=serviços tecnica=técnica configuracao=configuração parametros=parâmetros valida=válida invalida=inválida possivel=possível provavel=provável injecao=injeção conexao=conexão exclusao=exclusão executavel=executável execucoes=execuções disfarcado=disfarçado vulneravel=vulnerável area=área antivirus=antivírus virus=vírus alteracao=alteração restauracao=restauração recuperacao=recuperação verificacao=verificação historico=histórico analise=análise atualizacoes=atualizações protecao=proteção indicios=indícios indicio=indício ultimos=últimos ultimo=último remocao=remoção acao=ação binario=binário logica=lógica gravacoes=gravações gravacao=gravação integras=íntegras integro=íntegro impressao=impressão sessao=sessão responsavel=responsável codigos=códigos pagina=página invalido=inválido valido=válido historia=história varias=várias unico=único apos=após alem=além ha=há sao=são voce=você nucleo=núcleo permissao=permissão automatico=automático automatica=automática padroes=padrões serao=serão proprio=próprio propria=própria autenticacao=autenticação vigilancia=vigilância minerio=minério proxima=próxima proximo=próximo relatorio=relatório midia=mídia sensivel=sensível sensiveis=sensíveis inicio=início nivel=nível possiveis=possíveis invisivel=invisível verificavel=verificável versao=versão versoes=versões atencao=atenção binaria=binária basica=básica politicas=políticas eletronico=eletrônico dominio=domínio trafego=tráfego diretorio=diretório sinonimo=sinônimo intrusao=intrusão reinicio=reinício decriptacao=decriptação estao=estão entao=então porem=porém poderao=poderão instalacao=instalação atualizacao=atualização manutencao=manutenção descricao=descrição proximas=próximas'.split(' ').map(p=>p.split('=')));
+// O motor escreve sem acentos (funciona em qualquer Windows); aqui eles voltam. Caminhos e nomes de arquivo ficam como estão.
+const acen=t=>String(t??'').replace(/(?<![\w\\/.:-])[A-Za-z]+(?![\w\\/-]|:[\\/]|\.\w)/g,m=>{const v=LIMP_AC[m.toLowerCase()];return v?(m[0]!==m[0].toLowerCase()?v[0].toUpperCase()+v.slice(1):v):m});
+const limpNv={CONFIRMADO:['Critico','Confirmado'],SUSPEITO:['Alerta','Suspeito'],INFO:['Info','Conferir']};
+const limpTag=n=>{const x=limpNv[n]||['Info',n];return`<span class="tag ${x[0]}">${esc(x[1])}</span>`};
+const limpPl=(n,a,b)=>`${(+n||0).toLocaleString('pt-BR')} ${+n===1?a:b}`;
+const limpAlvo=a=>String(a??'').replace(/^1 arquivo\(s\) com /,'1 arquivo com ').replace(/^(\d+) arquivo\(s\) com /,'$1 arquivos com ');
+const limpPode=a=>a.Nivel!=='INFO'&&!!a.Acao&&a.Acao!=='manual';
+const limpAchados=()=>arr(limpAn&&limpAn.Relatorio&&limpAn.Relatorio.achados).map((a,i)=>({...a,i}));
+async function carregarLimp(){
+ if(limpBusy)return;limpBusy=true;let r;
+ try{r=await (await fetch('/api/limpeza',{cache:'no-store'})).json()}catch(e){r=null}
+ limpBusy=false;limpT=Date.now();
+ if(!r){if(!limp)limp={Disponivel:false,Motivo:'Sem resposta do Mais Detect.'};if(aba==='limpeza')render();return}
+ const rodava=limp&&limp.Rodando,mudou=JSON.stringify(r)!==JSON.stringify(limp);
+ limp=r;
+ if(rodava&&!r.Rodando){
+  const u=r.Ultima||{};
+  if(u.Mensagem)limpMsg=`<div class="aviso ${!u.Ok||u.Status==='Critico'?'er':{OK:'ok',Alerta:'al'}[u.Status]||'in'}"><b>${esc(u.Mensagem.replace(' Abra a aba Limpeza para tratar.',''))}</b>${u.Detalhe?`<span class="det" style="white-space:pre-line">${esc(acen(u.Detalhe))}</span>`:''}</div>`;
+  if(u.Nome){if(u.Tipo==='varrer'||u.Tipo==='limpar')limpVer='achados';await abrirLimp(u.Nome);return}
+ }else if(!limpAn&&!r.Rodando&&!limpPedida&&arr(r.Analises).length){await abrirLimp(r.Analises[0].Nome);return}
+ if(aba==='limpeza'&&(mudou||rodava))render();
+}
+async function abrirLimp(nome){
+ limpPedida=nome;let r;
+ try{r=await (await fetch('/api/limpeza/analise?nome='+encodeURIComponent(nome),{cache:'no-store'})).json()}catch(e){r={Ok:false,Mensagem:'Não consegui ler a análise: '+e.message}}
+ if(r.Ok){limpAn=r;limpSel=new Set(limpAchados().filter(limpPode).map(a=>a.i))}
+ else{limpAn=null;if(!limpMsg)limpMsg=`<div class="aviso er"><b>Não foi possível abrir a análise</b><span class="det">${esc(r.Mensagem)}</span></div>`}
+ limpQuar=new Set();limpAberto={};limpConf=false;limpRest=false;limpNivel='*';
+ if(aba==='limpeza')render();
+}
+async function pedirLimp(rota,corpo){
+ limpOcupado=true;limpMsg='';render();
+ const r=await postJson('/api/limpeza/'+rota,corpo||{});limpOcupado=false;
+ if(!r.Ok)limpMsg=`<div class="aviso er"><b>Não deu certo</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ else limpConf=false;
+ if(r.Ok&&limp&&rota!=='parar')limp.Rodando=true;
+ await carregarLimp();render();return r.Ok;
+}
+function limpTempo(s){s=+s||0;const h=Math.floor(s/3600),m=Math.floor(s/60)%60,p=x=>String(x).padStart(2,'0');return h?`${h}:${p(m)}:${p(s%60)}`:`${p(m)}:${p(s%60)}`}
+function viewLimp(C){
+ if(!limp){C.innerHTML='<div class="vazio">Carregando...</div>';carregarLimp();return}
+ if(limp.Disponivel===false){C.innerHTML=`<div class="aviso er"><b>Limpeza indisponível</b><span class="det">${esc(limp.Motivo)}</span></div>`;return}
+ if(Date.now()-limpT>15000&&!limp.Rodando)carregarLimp();
+ // Não perde o que está sendo digitado nem a posição do cursor quando o painel se atualiza
+ const f=document.activeElement,fid=f&&C.contains(f)?f.id:'',ini=fid&&'selectionStart' in f?f.selectionStart:null;
+ let h='';
+ if(limp.RedeIsolada&&!limp.Rodando)h+=`<div class="aviso al"><b>A rede desta máquina está desligada pela limpeza</b><span class="det">Religue quando terminar de conferir.</span><div style="margin-top:8px"><button id="lpRede">Religar a rede</button></div></div>`;
+ h+=limpMsg;
+ h+=limp.Rodando?limpAndamento():limpInicio();
+ if(!limp.Rodando&&limpAn)h+=limpResultado();
+ C.innerHTML=h;ligarLimp(C);
+ if(fid){const n=document.getElementById(fid);if(n){n.focus();if(ini!==null)try{n.setSelectionRange(ini,ini)}catch(e){}}}
+}
+function limpAndamento(){
+ const t=limp.Tipo,v=arr(limp.AoVivo).slice().reverse();
+ const nome={varrer:'Varrendo a máquina. Nada é alterado.',limpar:'Limpando. Não desligue a máquina.',recuperar:'Tentando recuperar arquivos',restaurar:'Restaurando itens',rede:'Religando a rede',regras:'Baixando as regras novas'}[t]||'Começando';
+ let h=`<div class="box"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div style="min-width:0;flex:1 1 320px"><b><span class="dot run" style="display:inline-block;margin-right:8px"></span>${nome}</b><div class="det" style="margin-top:4px">${esc(acen(limp.Fase||'Preparando'))}</div>${limp.Arquivos?`<div class="det">${limpPl(limp.Arquivos,'arquivo lido','arquivos lidos')}${limp.Atual?' · '+esc(limp.Atual):''}</div>`:''}</div><div style="display:flex;gap:12px;align-items:center"><b style="font-size:20px;font-variant-numeric:tabular-nums">${limpTempo(limp.Segundos)}</b>${limp.PodeParar?`<button id="lpParar" ${limp.Parando||limpOcupado?'disabled':''}>${limp.Parando?'Parando...':'Parar'}</button>`:''}</div></div></div>`;
+ if(t==='varrer'||t==='limpar')h+=`<h3>Encontrado até agora</h3>`+(v.length?tabela(['Nível','Tipo','Onde','Por quê'],v.map(a=>`<tr><td>${limpTag(a.Nivel)}</td><td>${esc(acen(a.Categoria))}</td><td class="det lp-onde">${esc(limpAlvo(a.Alvo))}</td><td class="det">${esc(acen(a.Motivo))}</td></tr>`)):'<div class="vazio">Nada até agora.</div>');
+ return h;
+}
+function limpInicio(){
+ const G=limp.Regras||{},dias=G.Data?Math.floor((Date.now()-new Date(G.Data+'T00:00:00'))/864e5):null,ls=arr(limp.Analises),dis=limpOcupado?'disabled':'';
+ const dt=G.Data?G.Data.split('-').reverse().join('/'):'data desconhecida';
+ return `<div class="box"><div class="lp-ini"><div><b>Procurar mineradores, ransomware e outros malwares</b><p class="det" style="margin:4px 0 12px">A varredura olha arquivos, processos, memória, tarefas, serviços, registro e WMI. Ela não altera nada: no fim, você escolhe o que limpar.</p>
+ <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><label><input type="radio" name="lpOnde" value="tudo" ${limpF.Onde==='tudo'?'checked':''}> Máquina inteira</label><label><input type="radio" name="lpOnde" value="pasta" ${limpF.Onde==='pasta'?'checked':''}> Só uma pasta</label><label><input type="checkbox" id="lpProf" ${limpF.Profunda?'checked':''}> Incluir os componentes do Windows (mais lento)</label></div>
+ ${limpF.Onde==='pasta'?campo('lpPasta','Caminho da pasta',limpF.Pasta,'placeholder="D:\\Dados"','520px'):''}
+ <div style="margin-top:14px"><button class="pri" id="lpVarrer" ${dis}>${ls.length?'Varrer de novo':'Começar a varredura'}</button></div></div>
+ <div class="lp-lado"><label class="det">Análises guardadas<br><select id="lpHist" ${ls.length?'':'disabled'}>${ls.length?ls.map(a=>`<option value="${esc(a.Nome)}" ${limpAn&&limpAn.Nome===a.Nome?'selected':''}>${fmt(a.Data)} · ${a.Limpeza?'Limpeza':'Varredura'} · ${limpPl(a.confirmados,'confirmado','confirmados')}</option>`).join(''):'<option>Nenhuma ainda</option>'}</select></label>
+ <div class="det" style="margin-top:12px">Regras de detecção: <b style="color:var(--tx)">${esc(dt)}</b>${dias!==null&&dias>14?` <span style="color:var(--alerta)">(${dias} dias, atualize antes de varrer)</span>`:''}</div>${G.Yara===false?'<div class="det" style="color:var(--alerta)">O arquivo yara64.exe não está na pasta: o antivírus pode ter removido. A varredura roda, mas sem reconhecer as famílias de malware.</div>':''}<button id="lpRegras" style="margin-top:8px" ${dis}>Atualizar regras</button></div></div></div>`;
+}
+function limpFiltrados(){const q=limpBusca.trim().toLowerCase();return limpAchados().filter(a=>(limpNivel==='*'||a.Nivel===limpNivel)&&(!q||`${a.Categoria} ${a.Alvo} ${acen(a.Motivo)} ${a.Motivo}`.toLowerCase().includes(q)))}
+function limpResultado(){
+ const R=limpAn.Relatorio,ehL=R.modo==='Limpeza',ach=limpAchados(),n=k=>ach.filter(a=>a.Nivel===k).length;
+ const cf=n('CONFIRMADO'),su=n('SUSPEITO'),inf=n('INFO'),cr=+R.criptografados||0,g=arr(limpAn.Guardados),hi=arr(R.historico).filter(Boolean),av=arr(R.avisos).filter(Boolean);
+ let h=`<div class="sec-h" style="margin-top:18px"><b>${ehL?'Limpeza':'Varredura'} de ${fmt(R.data)}</b><span>${limpPl(R.arquivosLidos,'arquivo lido','arquivos lidos')}</span><a href="/api/limpeza/relatorio?nome=${encodeURIComponent(limpAn.Nome)}" target="_blank" rel="noopener" style="margin-left:auto">Abrir relatório</a></div>`;
+ if(R.incompleto)h+=`<div class="aviso al"><b>Parte da análise não terminou. Não considere a máquina limpa.</b>${av.length?`<span class="det">${av.map(x=>esc(acen(x))).join('<br>')}</span>`:''}</div>`;
+ else if(ehL&&+R.restantes)h+=`<div class="aviso er"><b>${limpPl(R.restantes,'item continua','itens continuam')} na máquina</b><span class="det">Reinicie e limpe de novo. Se voltarem, salve os dados e formate.</span></div>`;
+ else if(!cf&&!su&&!cr)h+=`<div class="aviso ok"><b>Nada malicioso encontrado</b>${inf?`<span class="det">${limpPl(inf,'item ficou','itens ficaram')} para você conferir.</span>`:''}</div>`;
+ if(!R.incompleto&&av.length)h+=`<div class="aviso in"><b>Observações da análise</b><span class="det">${av.map(x=>esc(acen(x))).join('<br>')}</span></div>`;
+ if(R.reiniciar)h+='<div class="aviso al"><b>Reinicie a máquina para concluir</b><span class="det">Depois, varra de novo.</span></div>';
+ h+=`<div class="cards">${[['Confirmados',cf,cf?'var(--critico)':''],['Suspeitos',su,su?'var(--alerta)':''],['Para conferir',inf,''],['Arquivos criptografados',cr,cr?'var(--critico)':''],['Recuperados',+limpAn.NRecuperados||0,'']].map(([l,v,c])=>`<div class="card"><div class="l">${l}</div><div class="n" ${c?`style="color:${c}"`:''}>${v.toLocaleString('pt-BR')}</div></div>`).join('')}</div>`;
+ const vs=[['achados',`Achados (${ach.length})`],['cripto',`Arquivos criptografados (${cr.toLocaleString('pt-BR')})`],['tempo',`Linha do tempo (${hi.length})`],['quar',`Guardados (${g.filter(x=>!x.Restaurado).length})`]];
+ h+=`<div class="chips" id="lpVer">${vs.map(([k,t])=>`<button data-v="${k}" class="${limpVer===k?'on':''}">${t}</button>`).join('')}</div>`;
+ return h+(limpVer==='cripto'?limpCripto(R,cr):limpVer==='tempo'?limpLinha(hi):limpVer==='quar'?limpGuardados(g,ehL):limpTabela(ehL,ach));
+}
+function limpTabela(ehL,ach){
+ const fs=limpFiltrados(),max=500,vis=fs.slice(0,max),mk=ach.filter(limpPode),ns=limpSel.size;
+ let h=`<div class="lp-fer"><div class="chips" id="lpNivel" style="margin:0">${[['*','Todos'],['CONFIRMADO','Confirmados'],['SUSPEITO','Suspeitos'],['INFO','Para conferir']].map(([k,t])=>`<button data-n="${k}" class="${limpNivel===k?'on':''}">${t}</button>`).join('')}</div><input id="lpBusca" type="search" placeholder="Buscar nos achados" aria-label="Buscar nos achados" value="${esc(limpBusca)}">${ehL||!mk.length?'':`<button class="pri" id="lpLimpar" ${ns&&!limpOcupado?'':'disabled'}>Limpar ${limpPl(ns,'selecionado','selecionados')}</button>`}</div>`;
+ if(limpConf&&!ehL)h+=limpConfirma(ns,mk.length);
+ if(!fs.length)return h+'<div class="vazio">Nada para mostrar.</div>';
+ const lin=[];
+ vis.forEach(a=>{const p=limpPode(a),ab=limpAberto[a.i],r=a.Resultado&&a.Resultado!=='nao tratado'?acen(a.Resultado):'',ruim=/^(FALHOU|AINDA|precisa de acao)/.test(a.Resultado||'');
+  lin.push(`<tr data-i="${a.i}" style="cursor:pointer">${ehL?'':`<td>${p?`<input type="checkbox" id="lps${a.i}" data-s="${a.i}" aria-label="Selecionar" ${limpSel.has(a.i)?'checked':''}>`:''}</td>`}<td>${limpTag(a.Nivel)}</td><td><b>${esc(acen(a.Categoria))}</b></td><td class="det lp-onde">${esc(limpAlvo(a.Alvo))}</td><td class="det">${esc(acen(a.Motivo))}</td>${ehL?`<td class="det" ${ruim?'style="color:var(--critico)"':''}>${esc(r||'-')}</td>`:''}<td class="det">${ab?'▲':'▼'}</td></tr>`);
+  if(ab)lin.push(`<tr><td colspan="${6}" style="background:var(--bg)">${limpDetalhe(a)}</td></tr>`)});
+ h+=tabela([...(ehL?[]:[`<input type="checkbox" id="lpTodos" aria-label="Selecionar todos" ${mk.length&&ns===mk.length?'checked':''} ${mk.length?'':'disabled'}>`]),'Nível','Tipo','Onde','Por quê',...(ehL?['Resultado']:[]),''],lin);
+ if(fs.length>max)h+=`<p class="sub">Mostrando os primeiros ${max} de ${fs.length}. Use a busca para achar os outros.</p>`;
+ return h;
+}
+function limpDetalhe(a){
+ const d=a.Detalhes||{},as={SemAssinatura:'Nenhuma',Invalida:'Inválida',Valida:'Válida',Microsoft:'Microsoft',Erro:'Não foi possível verificar'};
+ const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':n+' bytes';
+ const l=[['Caminho',d.Caminho],['Assinatura digital',as[d.Assinatura]],['Uso durante a varredura',d.Uso],['Conectado a',d.Rede],['Linha de comando',d.Comando],['Iniciado em',d.Iniciado&&fmt(d.Iniciado)],['Tamanho',d.Tamanho!=null?kb(+d.Tamanho):''],['Modificado em',d.Modificado&&fmt(d.Modificado)],['SHA-256',d.Sha256]].filter(x=>x[1]);
+ const que={arquivo:'Vai para a quarentena, embaralhado para não executar.',processo:'O programa é encerrado.',regvalor:'O valor do registro é removido ou corrigido, com cópia.',regchave:'A chave do registro é removida, com cópia.',tarefa:'A tarefa agendada é removida, com cópia.',servico:'O serviço é parado e removido, com cópia.',wmi:'A assinatura WMI é removida. Não dá para desfazer pelo painel.',bits:'O download em segundo plano é cancelado.',defexc:'A exclusão do Defender é removida. Não dá para desfazer pelo painel.',hosts:'As linhas que bloqueiam sites de segurança saem do arquivo hosts.',cripto:'Os arquivos vão para a pasta _LimpaMaquina do mesmo disco. Nenhum é apagado.',isolar:'A nota de resgate vai para a pasta _LimpaMaquina do mesmo disco.',reparo:'A defesa do Windows é religada, se houver malware confirmado.',manual:'Precisa de ação manual.'}[a.Acao];
+ if(que&&limpAn.Relatorio.modo!=='Limpeza')l.push(['Se limpar',que]);
+ return l.length?`<div class="kv">${l.map(([k,v])=>`<div>${k}</div><div style="word-break:break-word">${esc(v)}</div>`).join('')}</div>`:'<div class="det">Sem mais detalhes deste item.</div>';
+}
+function limpConfirma(ns,tot){
+ const o=limpO,semSis=!!(limpAn.Relatorio&&limpPedSem()),ck=(k,t,d)=>`<label class="lp-op"><input type="checkbox" id="lpo${k}" data-o="${k}" ${o[k]?'checked':''}><span>${t}${d?`<span class="det">${d}</span>`:''}</span></label>`;
+ return `<div class="box lp-conf"><b>Limpar ${limpPl(ns,'item','itens')}?</b><p class="det" style="margin:4px 0 10px">Programas maliciosos são encerrados e removidos. ${tot-ns?`${limpPl(tot-ns,'item que você desmarcou fica como está','itens que você desmarcou ficam como estão')}. `:''}A limpeza confere tudo de novo antes: se achar algo novo do mesmo tipo, trata também. Depois de começar, ela não pode ser interrompida.</p>
+ ${ck('ApagarDeVez','Apagar de vez os confirmados','Sem marcar, tudo fica guardado e pode ser restaurado na aba Guardados.')}
+ ${semSis?'':`<label class="lp-op" style="align-items:center"><span>Varredura do Defender no fim: <select id="lpDef">${[['Nao','não fazer'],['Rapido','rápida'],['Completo','completa (pode levar horas)'],['Offline','offline (reinicia a máquina)']].map(([k,t])=>`<option value="${k}" ${o.Defender===k?'selected':''}>${t}</option>`).join('')}</select></span></label>
+ ${ck('Reparar','Reparar os arquivos do Windows','DISM e SFC, cerca de 30 minutos.')}
+ ${ck('Blindar','Reforçar as defesas','Liga as regras do Defender contra ransomware e desliga o SMB 1. Pode afetar macros do Office e impressoras ou NAS antigos. Não dá para desfazer pelo painel.')}
+ ${ck('IsolarRede','Desligar a rede desta máquina durante a limpeza','')}
+ ${o.IsolarRede?`<div class="aviso er" style="margin:4px 0 10px"><b>Você perde o acesso remoto</b><span class="det">A rede continua desligada depois da limpeza e só volta por este painel, na frente da máquina.</span><label style="display:block;margin-top:6px"><input type="checkbox" data-o="Entendo" ${o.Entendo?'checked':''}> Estou na frente da máquina</label></div>`:''}`}
+ <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="lpSim" ${limpOcupado||!ns||(o.IsolarRede&&!o.Entendo&&!semSis)?'disabled':''}>Limpar agora</button><button id="lpNao">Cancelar</button></div></div>`;
+}
+function limpPedSem(){return !!limpAn.SoPasta}
+function limpCripto(R,cr){
+ if(!cr)return'<div class="vazio">Nenhum arquivo criptografado encontrado.</div>';
+ const fam=arr(R.familias).filter(Boolean).sort((a,b)=>(b.Arquivos+b.Notas)-(a.Arquivos+a.Notas)),l=arr(limpAn.Cripto),rc=arr(limpAn.Recuperados),cp=arr(limpAn.Copias),nr=+limpAn.NRecuperados||0,ehL=R.modo==='Limpeza';
+ let h=`<p class="sub">${ehL?`${nr.toLocaleString('pt-BR')} de ${limpPl(cr,'arquivo recuperado','arquivos recuperados')}. Os originais criptografados continuam guardados na pasta _LimpaMaquina de cada disco.`:'Nenhum é apagado. Na limpeza, vão para a pasta _LimpaMaquina do mesmo disco e o Mais Detect tenta recuperar com as chaves e as cópias de sombra que encontrar.'}</p>`;
+ fam.slice(0,3).forEach(f=>h+=`<div class="aviso in"><b>Família provável: ${esc(f.Nome)}</b><span class="det">${esc(acen(f.Dica))}</span></div>`);
+ if(ehL&&nr<cr)h+=`<div class="box"><b>Conseguiu a chave ou um decriptador?</b><p class="det" style="margin:4px 0 6px">Procure o decriptador da família em <a href="https://www.nomoreransom.org/pt/decryption-tools.html" target="_blank" rel="noopener">No More Ransom</a>. Ele é usado só em cópias dos arquivos.</p>${campo('lpChave','Chave, senha ou caminho do arquivo da chave',limpR.Chave,'autocomplete="off"','520px')}${limp.Servico?'':campo('lpDec','Decriptador (caminho completo do .exe)',limpR.Decriptador,'','520px')}<button class="pri" id="lpRec" ${limpOcupado?'disabled':''} style="margin-top:6px">Tentar recuperar</button></div>`;
+ if(rc.length)h+=`<h3>Recuperados</h3>`+tabela(['Arquivo','Como'],rc.map(x=>`<tr><td>${esc(x.Arquivo)}</td><td class="det">${esc(acen(x.Metodo))}</td></tr>`));
+ if(cp.length)h+=`<h3>Cópias com o mesmo nome em outras pastas</h3><p class="sub">Podem ser outra versão do arquivo, então nada foi copiado.</p>`+tabela(['Arquivo perdido','Cópia encontrada','Modificada em'],cp.map(x=>`<tr><td>${esc(x.Perdido)}</td><td>${esc(x.Copia)}</td><td class="nw">${fmt(x.Modificada)}</td></tr>`));
+ h+=`<h3>Arquivos criptografados</h3>`+tabela(['Arquivo','Extensão','Situação'],l.map(x=>`<tr><td class="det">${esc(x.Caminho)}</td><td class="nw">${esc(x.Ext)}</td><td class="nw">${x.Recuperado?tag('OK').replace('>OK<','>Recuperado<'):x.Isolado?'Guardado':'No lugar'}</td></tr>`));
+ if(cr>l.length)h+=`<p class="sub">Mostrando ${l.length} de ${cr.toLocaleString('pt-BR')}. A lista completa está em ${esc(limp.PastaDados)}\\${esc(limpAn.Nome)}\\arquivos-criptografados.csv.</p>`;
+ return h;
+}
+function limpLinha(hi){return hi.length?'<p class="sub">Montada com os registros do Windows dos últimos 30 dias.</p>'+tabela(['Quando','O que aconteceu','Detalhe'],hi.slice(-300).reverse().map(x=>`<tr><td class="nw">${fmt(x.data)}</td><td><b>${esc(acen(x.evento))}</b></td><td class="det">${esc(x.detalhe)}</td></tr>`)):'<div class="vazio">Os registros do Windows não mostraram eventos ligados a um ataque.</div>'}
+function limpGuardados(g,ehL){
+ if(!g.length)return`<div class="vazio">${ehL?'Esta limpeza não guardou itens.':'Esta análise foi só uma varredura: nada foi removido.'}</div>`;
+ const nt={arquivo:'Arquivo',registro:'Registro',servico:'Serviço',tarefa:'Tarefa'},n=limpQuar.size;
+ return`<div class="lp-fer"><p class="sub" style="margin:0;flex:1">Itens removidos que podem voltar ao lugar. Os arquivos ficam embaralhados e não executam.</p><button id="lpRest" ${n&&!limpOcupado?'':'disabled'}>Restaurar ${limpPl(n,'selecionado','selecionados')}</button></div>${limpRest&&n?`<div class="aviso al"><b>Restaurar ${limpPl(n,'item','itens')}?</b><span class="det">Se algum for malware de verdade, ele volta para a máquina.</span><div style="display:flex;gap:8px;margin-top:8px"><button class="pri" id="lpRestSim">Restaurar</button><button id="lpRestNao">Cancelar</button></div></div>`:''}`+tabela(['','Tipo','Onde','Por quê','Quando','Situação'],g.map(x=>`<tr><td>${x.Restaurado?'':`<input type="checkbox" id="lpq${x.N}" data-q="${x.N}" aria-label="Selecionar" ${limpQuar.has(x.N)?'checked':''}>`}</td><td>${nt[x.Tipo]||esc(x.Tipo)}</td><td class="det lp-onde">${esc(x.Onde)}</td><td class="det">${esc(acen(x.Motivo))}</td><td class="nw">${fmt(x.Hora)}</td><td class="nw">${x.Restaurado?'Restaurado':'Guardado'}</td></tr>`));
+}
+function ligarLimp(C){
+ const on=(id,ev,f)=>{const e=document.getElementById(id);if(e)e[ev]=()=>f(e)};
+ C.querySelectorAll('input[name=lpOnde]').forEach(r=>r.onchange=()=>{limpF.Onde=r.value;render()});
+ on('lpPasta','oninput',e=>limpF.Pasta=e.value);on('lpProf','onchange',e=>limpF.Profunda=e.checked);
+ on('lpVarrer','onclick',()=>{if(limpF.Onde==='pasta'&&!limpF.Pasta.trim()){limpMsg='<div class="aviso al"><b>Escreva o caminho da pasta</b></div>';render();return}pedirLimp('iniciar',{Pasta:limpF.Onde==='pasta'?limpF.Pasta:'',Profunda:limpF.Profunda})});
+ on('lpParar','onclick',()=>pedirLimp('parar'));on('lpRegras','onclick',()=>pedirLimp('regras'));on('lpRede','onclick',()=>pedirLimp('rede'));
+ on('lpHist','onchange',e=>{limpMsg='';abrirLimp(e.value)});
+ C.querySelectorAll('#lpVer button').forEach(b=>b.onclick=()=>{limpVer=b.dataset.v;render()});
+ C.querySelectorAll('#lpNivel button').forEach(b=>b.onclick=()=>{limpNivel=b.dataset.n;render()});
+ on('lpBusca','oninput',e=>{limpBusca=e.value;render()});
+ C.querySelectorAll('tr[data-i]').forEach(t=>t.onclick=e=>{if(e.target.tagName==='INPUT')return;const i=t.dataset.i;limpAberto[i]=!limpAberto[i];render()});
+ C.querySelectorAll('input[data-s]').forEach(b=>b.onchange=()=>{const i=+b.dataset.s;b.checked?limpSel.add(i):limpSel.delete(i);render()});
+ on('lpTodos','onchange',e=>{limpSel=new Set(e.checked?limpAchados().filter(limpPode).map(a=>a.i):[]);render()});
+ on('lpLimpar','onclick',()=>{limpConf=true;render()});on('lpNao','onclick',()=>{limpConf=false;render()});
+ C.querySelectorAll('input[data-o]').forEach(b=>b.onchange=()=>{limpO[b.dataset.o]=b.checked;if(b.dataset.o==='IsolarRede')limpO.Entendo=false;render()});
+ on('lpDef','onchange',e=>limpO.Defender=e.value);
+ on('lpSim','onclick',()=>pedirLimp('limpar',{Nome:limpAn.Nome,Selecionados:[...limpSel],ApagarDeVez:limpO.ApagarDeVez,Defender:limpO.Defender,Reparar:limpO.Reparar,Blindar:limpO.Blindar,IsolarRede:limpO.IsolarRede}).then(ok=>{if(ok)limpO={ApagarDeVez:false,Defender:'Nao',Reparar:false,Blindar:false,IsolarRede:false,Entendo:false}}));
+ C.querySelectorAll('input[data-q]').forEach(b=>b.onchange=()=>{const i=+b.dataset.q;b.checked?limpQuar.add(i):limpQuar.delete(i);render()});
+ on('lpRest','onclick',()=>{limpRest=true;render()});on('lpRestNao','onclick',()=>{limpRest=false;render()});on('lpRestSim','onclick',()=>{limpRest=false;pedirLimp('restaurar',{Nome:limpAn.Nome,Itens:[...limpQuar]})});
+ on('lpChave','oninput',e=>limpR.Chave=e.value);on('lpDec','oninput',e=>limpR.Decriptador=e.value);
+ on('lpRec','onclick',()=>pedirLimp('recuperar',{Nome:limpAn.Nome,Chave:limpR.Chave,Decriptador:limpR.Decriptador}).then(ok=>{if(ok)limpR={Chave:'',Decriptador:''}}));
+}
+
 // ---------- Alertas na hora: e-mail, Telegram e WhatsApp
 let alr=null,alrMsg='',alrTeste=null,alrOcupado=false,alrSujo=false,alrDig={};
 async function carregarAlr(){
  try{alr=await (await fetch('/api/alertas',{cache:'no-store'})).json()}catch(e){alr={Erro:'Sem resposta do Mais Detect: '+e.message}}
  alrSujo=false;if(aba==='alertas')render();
 }
-const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Mineracao','Mineração de criptomoeda (proteção automática)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
+const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Mineracao','Mineração de criptomoeda (proteção automática)'],['Recursos','CPU ou memória no limite (máquina com pouco recurso)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
 function campo(id,rot,val,extra,larg){return`<label style="display:block;margin:6px 0">${rot}<br><input id="${id}" value="${esc(val??'')}" ${extra||''} style="width:100%;max-width:${larg||'420px'};padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"></label>`}
+function numAl(id,v,min,max){return`<input id="${id}" type="number" min="${min}" max="${max}" value="${esc(v)}" style="width:64px;padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">`}
 function segredo(id,rot,salvo){return campo(id,rot+(salvo?' <span class="det">(salvo; deixe em branco para manter)</span>':''),'',`type="password" autocomplete="new-password" placeholder="${salvo?'••••••••':''}"`)}
 function viewAlertas(C){
  if(alrSujo&&document.getElementById('aSalvar'))return; // não apaga o que está sendo digitado
@@ -2419,6 +3028,7 @@ function viewAlertas(C){
  if(alr.Ultimo)h+=`<div class="aviso in"><b>Último envio</b><span class="det">${esc(alr.Ultimo)}</span></div>`;
  h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="aAtivo" ${c.Ativo?'checked':''}> Enviar alertas desta máquina (${esc(alr.Cliente)} · ${esc(alr.Maquina)})</label>
   <div style="margin-top:10px">${TIPOS_AL.map(([k,n])=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-tipo="${k}" ${c.Tipos[k]?'checked':''}> ${n}</label>`).join('')}</div>
+  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">Avisar quando a CPU passar de ${numAl('rCpu',c.Recursos.Cpu,50,99)}% ou a memória de ${numAl('rRam',c.Recursos.Ram,50,99)}%, na média de ${numAl('rMin',c.Recursos.Minutos,2,60)} minutos</div>
   <label style="display:block;margin-top:8px">Não repetir o mesmo aviso por <select id="aSil" style="padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${[15,30,60,180,720,1440].map(v=>`<option value="${v}" ${+c.SilencioMinutos===v?'selected':''}>${v<60?v+' min':v/60+' h'}</option>`).join('')}</select></label></div>`;
  h+=`<div class="box"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="eAtivo" ${c.Email.Ativo?'checked':''}> E-mail</label>
   ${campo('eServ','Servidor SMTP (ex.: smtp.gmail.com, smtp.office365.com)',c.Email.Servidor)}${campo('ePorta','Porta (587 com STARTTLS; a porta 465 não é suportada)',c.Email.Porta,'type="number" min="1" max="65535"','120px')}
@@ -2448,7 +3058,7 @@ function lerAlr(){
  const g=id=>document.getElementById(id),tipos={};
  document.querySelectorAll('[data-tipo]').forEach(x=>tipos[x.dataset.tipo]=x.checked);
  const wh=g('wModo').value==='webhook';
- return{Ativo:g('aAtivo').checked,SilencioMinutos:+g('aSil').value,Tipos:tipos,
+ return{Ativo:g('aAtivo').checked,SilencioMinutos:+g('aSil').value,Tipos:tipos,Recursos:{Cpu:+g('rCpu').value,Ram:+g('rRam').value,Minutos:+g('rMin').value},
   Email:{Ativo:g('eAtivo').checked,Servidor:g('eServ').value.trim(),Porta:+g('ePorta').value||587,Ssl:g('eSsl').checked,Usuario:g('eUser').value.trim(),Senha:g('eSenha').value,De:g('eDe').value.trim(),Para:g('ePara').value.trim()},
   Telegram:{Ativo:g('tAtivo').checked,Token:g('tToken').value.trim(),ChatId:g('tChat').value.trim()},
   WhatsApp:{Ativo:g('wAtivo').checked,Modo:wh?'webhook':'callmebot',Telefone:(wh?g('wFone2'):g('wFone')).value.trim(),ApiKey:g('wKey').value.trim(),Url:g('wUrl').value.trim()}};
@@ -2458,7 +3068,7 @@ async function enviarAlr(url){
  alrDig={eSenha:corpo.Email.Senha,tToken:corpo.Telegram.Token,wKey:corpo.WhatsApp.ApiKey,wUrl:corpo.WhatsApp.Url};alrSujo=false;
  alrOcupado=true;alrMsg={ok:true,t:testar?'Enviando mensagem de teste...':'Salvando...'};alrTeste=null;
  // mantém o que foi digitado enquanto espera
- alr.Config=Object.assign({},alr.Config,{Ativo:corpo.Ativo,SilencioMinutos:corpo.SilencioMinutos,Tipos:corpo.Tipos,Email:Object.assign({},corpo.Email,{Senha:''}),Telegram:Object.assign({},corpo.Telegram,{Token:''}),WhatsApp:Object.assign({},corpo.WhatsApp,{ApiKey:'',Url:''})});
+ alr.Config=Object.assign({},alr.Config,{Ativo:corpo.Ativo,SilencioMinutos:corpo.SilencioMinutos,Tipos:corpo.Tipos,Recursos:corpo.Recursos,Email:Object.assign({},corpo.Email,{Senha:''}),Telegram:Object.assign({},corpo.Telegram,{Token:''}),WhatsApp:Object.assign({},corpo.WhatsApp,{ApiKey:'',Url:''})});
  render();
  const r=await postJson(url,corpo);
  alrOcupado=false;
@@ -2496,6 +3106,15 @@ function exportarPdf(){
  setTimeout(()=>{document.title=tit},1000);
 }
 
+const bar=(n,v,txt,k)=>`<div class="barra-m"><div><span>${n}</span><b>${txt}</b></div><i><s style="width:${Math.max(0,Math.min(100,v))}%;background:${k}"></s></i></div>`;
+const corRec=(v,lim,alta)=>alta?'var(--critico)':v>=lim?'var(--alerta)':'var(--acc)';
+// CPU e memória ao vivo (o vigia mede a cada 30 s)
+function barrasRecursos(){const e=document.getElementById('barRec'),q=st&&st.Recursos;if(!e||!q)return;
+ e.innerHTML=bar('CPU em uso',q.Cpu,q.Cpu+'%',corRec(q.Cpu,q.LimiteCpu,q.CpuAlta))+bar('Memória em uso',q.Ram,q.Ram+'%',corRec(q.Ram,q.LimiteRam,q.RamAlta))}
+function viewRecursos(q){if(!q)return'';
+ const ln=(n,a,m,x,t,alta,desde)=>`<tr><td><b>${n}</b></td><td class="nw">${a}%</td><td class="nw">${m}%</td><td class="nw">${x}%</td><td class="nw">${t} min</td><td>${alta?tag('Alerta')+' <span class="det">desde '+fmt(desde)+'</span>':tag('OK')}</td></tr>`;
+ return`<h3>CPU e memória</h3><p class="sub">Resumo ${q.Horas>=23?'das últimas 24 h':'desde que o monitor ligou'}. Muitos minutos no limite indicam máquina com pouco recurso. Limites: CPU ${q.LimiteCpu}% e memória ${q.LimiteRam}%, na média de ${q.Minutos} min (mude na aba Alertas).</p>`+tabela(['Recurso','Agora','Média','Pico','Tempo no limite','Situação'],[ln('CPU',q.Cpu,q.CpuMedia,q.CpuMax,q.CpuMinLimite,q.CpuAlta,q.CpuDesde),ln('Memória',q.Ram,q.RamMedia,q.RamMax,q.RamMinLimite,q.RamAlta,q.RamDesde)])}
+
 function painelGeral(R,S,ev,ev24){
  const ach=arr(R.Achados),cont={};ach.forEach(a=>cont[a.Status]=(cont[a.Status]||0)+1);
  const nCr=R.Resumo.Critico,nAl=R.Resumo.Alerta,sc=R.Pontuacao;
@@ -2511,11 +3130,11 @@ function painelGeral(R,S,ev,ev24){
  const tot=ach.length||1,okp=Math.round(100*(cont.OK||0)/tot);
  let up='-';if(S.UltimoBoot){const h=(Date.now()-new Date(S.UltimoBoot))/36e5;if(h>0)up=h<48?h.toFixed(1).replace('.',',')+' h':Math.floor(h/24)+' dias'}
  const r=52,L=2*Math.PI*r,cor=corScore(sc);
- const bar=(n,v,txt,k)=>`<div class="barra-m"><div><span>${n}</span><b>${txt}</b></div><i><s style="width:${Math.max(0,Math.min(100,v))}%;background:${k}"></s></i></div>`;
  $('#saudeSo').textContent=[S.SO,S.Versao].filter(Boolean).join(' ')||'-';
  $('#saude').innerHTML=`<div class="saude-c"><div class="anel"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--bd)" stroke-width="10"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="${cor}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(L*sc/100).toFixed(1)} ${L.toFixed(1)}"/></svg><b style="color:${cor}">${sc}</b><small>de 100</small></div>
- <div class="saude-d">${bar('Itens em ordem',okp,okp+'%','var(--ok)')}${c?bar('Disco '+esc(c.Unidade)+' em uso',100-c.PctLivre,(100-c.PctLivre)+'%',c.PctLivre<10?'var(--critico)':c.PctLivre<20?'var(--alerta)':'var(--acc)'):''}
+ <div class="saude-d"><div id="barRec"></div>${bar('Itens em ordem',okp,okp+'%','var(--ok)')}${c?bar('Disco '+esc(c.Unidade)+' em uso',100-c.PctLivre,(100-c.PctLivre)+'%',c.PctLivre<10?'var(--critico)':c.PctLivre<20?'var(--alerta)':'var(--acc)'):''}
  <div class="mini"><div><span>Ligada há</span><b>${up}</b></div><div><span>Memória</span><b>${S.MemoriaGB!=null?esc(S.MemoriaGB)+' GB':'-'}</b></div><div><span>Build</span><b>${esc(S.Build||'-')}</b></div><div><span>Domínio</span><b title="${esc(S.Dominio||'')}">${esc(S.Dominio||'-')}</b></div><div><span>Modelo</span><b title="${esc(S.Modelo||'')}">${esc(S.Modelo||'-')}</b></div><div><span>Arquitetura</span><b>${esc(S.Arquitetura||'-')}</b></div></div></div></div>`;
+ barrasRecursos();
 }
 document.querySelectorAll('#gPer button').forEach(b=>b.onclick=()=>{gPer=+b.dataset.p;document.querySelectorAll('#gPer button').forEach(x=>x.classList.toggle('on',x===b));if(E)grafico(arr(E.Historico))});
 window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(()=>{if(E&&aba==='achados')grafico(arr(E.Historico))},150)});
@@ -2560,104 +3179,52 @@ async function status(){
   if(!run&&st.Proxima){const s=Math.max(0,Math.round((new Date(st.Proxima)-Date.now())/1000));txt+=` · próxima em ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}
   $('#status').textContent=txt;$('#bRapida').disabled=$('#bCompleta').disabled=run;
   if(rede&&rede.Rodando)carregarRede(false);
+  if(limp&&limp.Rodando)carregarLimp();
   if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
-  mostrarErro();
+  mostrarErro();barrasRecursos();
   if(prot&&Date.now()-prot._t>30000&&((aba==='protecao'&&!protEditar&&!protConfirmar)||(aba==='bloqueio'&&!bloqSujo&&!bloqOcupado)))carregarProt();
  }catch(e){$('#dot').className='dot off';$('#pillSt').className='pill off';$('#status').textContent='Mais Detect parado ou inacessível'}
 }
 async function pedir(completo){await fetch('/api/verificar'+(completo?'?completo=1':''),{method:'POST',headers:{'X-MaisDetect':'1'}});status()}
 $('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$('#bPdf').onclick=exportarPdf;
-$('#bSair').onclick=async()=>{try{await fetch('/api/sair',{method:'POST',headers:{'X-MaisDetect':'1'}})}catch(e){}location.reload()};
 carregar();status();setInterval(status,2000);
 </script></body></html>
 '@
 if ($Analise) { $PainelHtml = $PainelHtml.Replace('/*MD_ANALISE*/false', 'true') }
 
-# ---------------------------------------------------------------- Tela de senha do painel
-$LoginHtml = @'
+# ---------------------------------------------------------------- Aviso para navegador antigo
+# O Internet Explorer não roda o painel: em vez de tela em branco, mostra o que instalar (página sem script).
+function Test-NavegadorAntigo([string]$Agente) { return ($Agente -match 'MSIE |Trident/') }
+$NavegadorAntigoHtml = @'
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mais Detect · Entrar</title>
-<style>
-:root{--bg:#f1f4fa;--card:#fff;--tx:#14203d;--mut:#5d6b87;--bd:#dfe5f0;--acc:#1e44d8;--acc2:#19b8e6;--critico:#d92d20;--critico-s:#fdecea}
-@media (prefers-color-scheme:dark){:root{--bg:#070c1c;--card:#0f1730;--tx:#e7ecf7;--mut:#93a0bd;--bd:#1f2b4d;--acc:#3d68ff;--acc2:#22c3f0;--critico:#f97066;--critico-s:rgba(249,112,102,.14)}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--tx);
- background:radial-gradient(circle at 85% 10%,rgba(34,195,240,.22),transparent 40%),radial-gradient(circle at 10% 90%,rgba(30,68,216,.18),transparent 45%),var(--bg)}
-.caixa{width:100%;max-width:380px;background:var(--card);border:1px solid var(--bd);border-radius:18px;overflow:hidden;box-shadow:0 10px 40px rgba(10,22,89,.18)}
-.topo{position:relative;padding:26px 26px 22px;text-align:center;color:#fff;background:radial-gradient(circle at 90% 0%,rgba(34,195,240,.35),transparent 50%),linear-gradient(120deg,#0a1659,#132a9c 60%,#1e44d8)}
-.topo::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#1e44d8,#19b8e6)}
-.topo img{width:64px;height:64px;border-radius:14px;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
-.empresa{margin-top:10px;color:#8fe3fa;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-h1{margin:2px 0 0;font-size:22px}
-form{padding:24px 26px 26px}
-label{display:block;font-weight:600;margin-bottom:6px}
-.campo{position:relative}
-input{width:100%;padding:11px 44px 11px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px}
-input:focus{outline:2px solid var(--acc);outline-offset:-1px;border-color:var(--acc)}
-.ver{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--mut);cursor:pointer;font:inherit;font-size:12px;padding:6px}
-button.entrar{width:100%;margin-top:16px;padding:11px;border:0;border-radius:10px;background:linear-gradient(90deg,#1e44d8,#19b8e6);color:#fff;font:inherit;font-weight:650;font-size:15px;cursor:pointer}
-button.entrar:disabled{opacity:.6;cursor:default}
-.erro{display:none;margin-top:14px;padding:9px 12px;border-radius:10px;background:var(--critico-s);color:var(--critico);border-left:4px solid var(--critico)}
-.sub{margin-top:16px;color:var(--mut);font-size:12px;text-align:center}
-</style></head><body>
-<div class="caixa">
- <div class="topo"><img src="/*LOGO*/" alt="Mais Dados"><div class="empresa">Mais Dados</div><h1>Mais Detect</h1></div>
- <form id="f" autocomplete="off">
-  <label for="s">Senha</label>
-  <div class="campo"><input id="s" type="password" autofocus required><button type="button" class="ver" id="ver">Mostrar</button></div>
-  <button class="entrar" id="b" type="submit">Entrar</button>
-  <div class="erro" id="e"></div>
-  <div class="sub">Painel protegido. Digite a senha para abrir.</div>
- </form>
-</div>
-<script>
-const s=document.getElementById('s'),b=document.getElementById('b'),e=document.getElementById('e');
-document.getElementById('ver').onclick=function(){const v=s.type==='password';s.type=v?'text':'password';this.textContent=v?'Ocultar':'Mostrar';s.focus()};
-document.getElementById('f').onsubmit=async ev=>{
- ev.preventDefault();b.disabled=true;e.style.display='none';
- let r;try{r=await (await fetch('/api/login',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Senha:s.value})})).json()}catch(x){r={Ok:false,Mensagem:'Sem resposta do Mais Detect.'}}
- if(r.Ok){location.reload();return}
- e.textContent=r.Mensagem||'Senha incorreta.';e.style.display='block';b.disabled=false;s.select();
-};
-</script></body></html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Mais Detect</title></head>
+<body style="margin:0;background:#f1f4fa;color:#14203d;font:16px/1.5 'Segoe UI',sans-serif">
+<div style="max-width:620px;margin:60px auto;background:#fff;border:1px solid #dfe5f0;border-top:6px solid #1e44d8;padding:28px 32px">
+<h1 style="margin:0 0 10px;font-size:24px">Abra o painel em outro navegador</h1>
+<p>O Internet Explorer n&atilde;o consegue mostrar este painel. O monitoramento continua funcionando normalmente.</p>
+<p>Instale um destes e abra este mesmo endere&ccedil;o nele:</p>
+<ul><li><b>Google Chrome 109</b> ou <b>Microsoft Edge 109</b>: &uacute;ltimas vers&otilde;es para o Windows Server 2012 e 2012 R2.</li>
+<li><b>Firefox ESR 115</b>: &uacute;ltima vers&atilde;o do Firefox para eles.</li></ul>
+</div></body></html>
 '@
-$mLogo = [regex]::Match($PainelHtml, 'data:image/jpeg;base64,[A-Za-z0-9+/=]+')
-if ($mLogo.Success) { $LoginHtml = $LoginHtml.Replace('/*LOGO*/', $mLogo.Value) }
 
-$script:SessoesPainel = @{}
-$script:FalhasLogin = 0
-$script:LoginBloqueadoAte = [datetime]::MinValue
-
-function Test-SenhaPainel([string]$senha) {
-    if (-not $senha) { return $false }
-    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $senha, ([Convert]::FromBase64String($SenhaPainelSalt)), 200000
-    $calc = $kdf.GetBytes(32)
-    $kdf.Dispose()
-    $esperado = [Convert]::FromBase64String($SenhaPainelHash)
-    $dif = 0
-    for ($i = 0; $i -lt $esperado.Length; $i++) { $dif = $dif -bor ($calc[$i] -bxor $esperado[$i]) }
-    return ($dif -eq 0)
-}
-
-function Test-SessaoPainel($req) {
-    $c = $req.Cookies[$NomeCookiePainel]
-    if (-not $c -or -not $c.Value) { return $false }
-    $chave = [string]$c.Value
-    if (-not $script:SessoesPainel.ContainsKey($chave)) { return $false }
-    if ((Get-Date) -gt $script:SessoesPainel[$chave]) { $script:SessoesPainel.Remove($chave); return $false }
-    $script:SessoesPainel[$chave] = (Get-Date).AddHours(8)   # expira após 8 h sem usar o painel
-    return $true
-}
-
-function New-SessaoPainel {
-    $bytes = New-Object byte[] 32
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    $rng.GetBytes($bytes)
-    $rng.Dispose()
-    $tok = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-    $script:SessoesPainel[$tok] = (Get-Date).AddHours(8)
-    return $tok
+$script:FalhasSenha = 0
+$script:SenhaBloqueadaAte = [datetime]::MinValue
+# O painel abre sem senha, então qualquer programa desta máquina consegue chamá-lo. O que desliga ou enfraquece a
+# proteção pede a senha de desinstalação (vem no cabeçalho). "SENHA:" no começo da mensagem faz a página perguntar.
+function Assert-SenhaPainel($req) {
+    if ((Get-Date) -lt $script:SenhaBloqueadaAte) { throw 'Muitas senhas erradas. Aguarde 1 minuto e tente de novo.' }
+    $s = "$($req.Headers['X-MaisDetect-Senha'])"
+    if (-not $s) { throw 'SENHA:Digite a senha de desinstalação para continuar.' }
+    if (Test-SenhaDesinstalar ([Uri]::UnescapeDataString($s))) { $script:FalhasSenha = 0; return }
+    $script:FalhasSenha++
+    if ($script:FalhasSenha -ge 5) {
+        $script:FalhasSenha = 0
+        $script:SenhaBloqueadaAte = (Get-Date).AddMinutes(1)
+        Add-EventoExterno 'Alerta' 'Senha errada no painel' 'Cinco senhas de desinstalação erradas seguidas.'
+        throw 'Muitas senhas erradas. Aguarde 1 minuto e tente de novo.'
+    }
+    throw 'SENHA:Senha incorreta. Tente de novo.'
 }
 
 # ---------------------------------------------------------------- Servidor do painel
@@ -2665,21 +3232,31 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($Url)
 try { $listener.Start() }
 catch {
+    $erroPorta = $_.Exception.Message
     $instalado = Join-Path (Join-Path $env:ProgramFiles 'MaisDetect') 'MaisDetect.ps1'
     if (-not $Analise -and -not $Servico -and $EhAdmin -and (Test-Path -LiteralPath $instalado) -and ($Script -ne $instalado)) {
         $verInst = ''
         $mv = Select-String -LiteralPath $instalado -Pattern "^\`$VersaoAgente = '([^']+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($mv) { $verInst = $mv.Matches[0].Groups[1].Value }
-        if ($verInst -ne $VersaoAgente) {
+        $maisNova = $true
+        try { $maisNova = ([version]$VersaoAgente -gt [version]$verInst) } catch {}
+        if ($maisNova) {
             # Uma versão antiga instalada segura a porta: atualiza a instalação para esta versão e abre o painel novo
             Write-Host "Atualizando o Mais Detect instalado ($verInst para $VersaoAgente)..." -ForegroundColor Cyan
             Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Instalar')
             return
         }
     }
-    Write-Host "A porta $($cfg.Porta) já está em uso. O Mais Detect provavelmente já está rodando (por exemplo, instalado como serviço)." -ForegroundColor Yellow
+    if (-not (Wait-Painel $Url 15)) {
+        Write-Host "O painel não abriu na porta $($cfg.Porta): $erroPorta" -ForegroundColor Red
+        Write-Host 'Outro programa usa essa porta, ou um Mais Detect anterior travou. Reinicie o Windows, ou escolha outra porta: MaisDetect.ps1 -Porta 8790'
+        try { Add-Content -LiteralPath (Join-Path $DirDados 'maisdetect.log') -Encoding UTF8 -Value ('[{0}] [Erro] Painel não abriu na porta {1}: {2}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $cfg.Porta, $erroPorta) } catch {}
+        if (-not $SemNavegador -and -not $Servico) { Read-Host 'Tecle Enter para sair' | Out-Null }
+        return
+    }
+    Write-Host 'O Mais Detect já está rodando nesta máquina.' -ForegroundColor Yellow
     Write-Host "Abrindo o painel: $Url"
-    if (-not $SemNavegador -and -not $Servico) { Start-Process $Url }
+    if (-not $SemNavegador -and -not $Servico) { Open-Painel $Url }
     return
 }
 
@@ -2707,6 +3284,16 @@ if (Test-Path -LiteralPath $ArqModuloRede) {
     try { . $ArqModuloRede; $RedeOk = $true } catch { $RedeErro = "Não consegui carregar a análise de rede: $($_.Exception.Message)" }
 } else {
     $RedeErro = 'Arquivo MaisDetect.Rede.ps1 não encontrado ao lado do MaisDetect.ps1. Copie a pasta mais-detect inteira do zip.'
+}
+
+# ---------------------------------------------------------------- Limpeza de malware (arquivo ao lado + pasta limpeza)
+$LimpezaOk = $false
+$LimpezaErro = ''
+$ArqModuloLimpeza = Join-Path $Pasta 'MaisDetect.Limpeza.ps1'
+if (Test-Path -LiteralPath $ArqModuloLimpeza) {
+    try { . $ArqModuloLimpeza; $LimpezaOk = $true } catch { $LimpezaErro = "Não consegui carregar a limpeza: $($_.Exception.Message)" }
+} else {
+    $LimpezaErro = 'Arquivo MaisDetect.Limpeza.ps1 não encontrado ao lado do MaisDetect.ps1. Copie a pasta mais-detect inteira do zip.'
 }
 
 function Add-EventoExterno([string]$Status, [string]$Tipo, [string]$Mensagem) {
@@ -2920,6 +3507,7 @@ function Invoke-InstalarProtecaoPainel($req) {
     try {
         if (-not $ProtectOk) { throw $ProtectErro }
         if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem a instalação pelo painel (Install-MDProtection).' }
+        if (Test-Instalando) { throw 'O Mais Detect já está instalando a proteção. Aguarde um minuto e atualize a página.' }
         $corpo = Read-Corpo $req
         $id = "$($corpo.ClientId)".Trim()
         if ($id -notmatch '^[A-Za-z0-9_.-]{1,40}$') { throw 'Identificador do cliente inválido: use só letras sem acento, números, ponto, hífen ou sublinhado (até 40).' }
@@ -2931,16 +3519,22 @@ function Invoke-InstalarProtecaoPainel($req) {
         [void][int]::TryParse("$($corpo.IntervaloMinutos)", [ref]$intervalo)
         if ($intervalo -lt 1 -or $intervalo -gt 60) { $intervalo = 5 }
         $params = @{ ClientId = $id; ClientName = $nome; Allowlist = $redes; IntervaloMinutos = $intervalo; Confirm = $false; ErrorAction = 'Stop' }
+        if (Test-Path -LiteralPath (Join-Path $DirDados 'policy.json')) {
+            # Já instalada: é uma alteração. As portas liberadas não aparecem no formulário e continuam valendo.
+            Assert-SenhaPainel $req
+            $portasPol = @()
+            try { foreach ($pp in @((Import-MDPolicy).PortasPermitidas)) { $np = 0; if ($pp -and [int]::TryParse("$($pp.Porta)", [ref]$np)) { $portasPol += $np } } } catch {}
+            if ($portasPol.Count -gt 0) { $params['PortasPermitidas'] = [int[]]$portasPol }
+        }
         $cmdInst = Get-Command Install-MDProtection
         $extras = @()
         if ($corpo.SemRansomware -eq $true -and $cmdInst.Parameters.ContainsKey('SemRansomware')) { $params['SemRansomware'] = $true; $extras += 'sem vigia de ransomware' }
         if ($corpo.SemListas -eq $true -and $cmdInst.Parameters.ContainsKey('SemListas')) { $params['SemListas'] = $true; $extras += 'sem listas de ameaças' }
         if ($corpo.SemMineracao -eq $true -and $cmdInst.Parameters.ContainsKey('SemMineracao')) { $params['SemMineracao'] = $true; $extras += 'sem vigia de mineração' }
-        Install-MDProtection @params | Out-Null
         $txtExtras = ''
         if ($extras.Count -gt 0) { $txtExtras = ' (' + ($extras -join ', ') + ')' }
-        Add-EventoExterno 'OK' 'Proteção instalada' "Proteção automática instalada para '$nome' ($id), a cada $intervalo min$txtExtras. Rede liberada: $($redes -join ', ')."
-        $o.Add('Ok', $true); $o.Add('Mensagem', 'Proteção instalada.')
+        Start-InstalacaoProtecao $params 'painel' 'Proteção instalada' "Proteção automática instalada para '$nome' ($id), a cada $intervalo min$txtExtras. Rede liberada: $($redes -join ', ')."
+        $o.Add('Ok', $true); $o.Add('Andamento', $true); $o.Add('Mensagem', 'Instalando...')
     } catch {
         $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
     }
@@ -2964,9 +3558,11 @@ function Invoke-RemoverProtecaoPainel($req) {
     try {
         if (-not $ProtectOk) { throw $ProtectErro }
         if (-not (Get-Command Uninstall-MDProtection -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem a remoção pelo painel (Uninstall-MDProtection).' }
+        if (Test-Instalando) { throw 'A proteção está sendo instalada agora. Aguarde um minuto e tente de novo.' }
         $corpo = Read-Corpo $req
-        if ([bool]$corpo.RemoverBloqueios) { Uninstall-MDProtection -RemoverBloqueios -Confirm:$false -ErrorAction Stop | Out-Null }
-        else { Uninstall-MDProtection -Confirm:$false -ErrorAction Stop | Out-Null }
+        Assert-SenhaPainel $req
+        if ([bool]$corpo.RemoverBloqueios) { $resRem = Uninstall-MDProtection -RemoverBloqueios -Confirm:$false -ErrorAction Stop }
+        else { $resRem = Uninstall-MDProtection -Confirm:$false -ErrorAction Stop }
         $extra = ''
         if ([bool]$corpo.RemoverBloqueios) { $extra = ' Os IPs bloqueados foram liberados.' }
         if ($cfg.ProtecaoAutomatica -eq $true) {
@@ -2975,6 +3571,8 @@ function Invoke-RemoverProtecaoPainel($req) {
             $extra += ' A opção "manter a proteção sempre ativa" foi desligada.'
         }
         Add-EventoExterno 'Info' 'Proteção removida' "Proteção automática removida pelo painel.$extra"
+        $falhas = @($resRem.Erros | Where-Object { $_ })
+        if ($falhas.Count -gt 0) { throw "Removida em parte. Faltou: $($falhas -join '; ')" }
         $o.Add('Ok', $true); $o.Add('Mensagem', 'Proteção removida.')
     } catch {
         $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
@@ -2989,6 +3587,7 @@ function Invoke-DesfazerPainel($req) {
         $corpo = Read-Corpo $req
         $id = "$($corpo.Id)"
         if ($id -notmatch '^[0-9a-f]{12}$') { throw 'Identificador de ação inválido.' }
+        Assert-SenhaPainel $req
         $acao = @(Get-MDAction -Id $id -Status Ativa)
         if ($acao.Count -eq 0) { throw 'Ação não encontrada ou já desfeita.' }
         Undo-MDAction -Id $id -Confirm:$false -ErrorAction Stop
@@ -3004,7 +3603,7 @@ function Invoke-DesfazerPainel($req) {
 # ---------------------------------------------------------------- Alertas: configurar e testar pelo painel
 function Save-ConfigAlertas($c) {
     foreach ($campo in $script:CamposSecretos) { Set-CampoAlerta $c $campo (Protect-MDSegredo "$(Get-CampoAlerta $c $campo)") }
-    $json = ConvertTo-Json -InputObject $c -Depth 4
+    $json = ConvertTo-Json -Compress -InputObject $c -Depth 4
     [IO.File]::WriteAllText($ArqAlertas, $json, (New-Object Text.UTF8Encoding($false)))
     # Só administradores e SYSTEM leem o arquivo (os segredos cifrados só valem nesta máquina)
     try { & icacls.exe $ArqAlertas /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' 2>&1 | Out-Null } catch {}
@@ -3042,6 +3641,13 @@ function Get-ConfigAlertasDoCorpo($corpo) {
     try { $sil = [int]$novo.SilencioMinutos } catch {}
     if ($sil -lt 0 -or $sil -gt 1440) { throw 'O intervalo para repetir o mesmo alerta deve ficar entre 0 e 1440 minutos.' }
     $novo.SilencioMinutos = $sil
+    foreach ($k in @('Cpu', 'Ram', 'Minutos')) {
+        $v = 0
+        try { $v = [int]$novo.Recursos.$k } catch { $v = 0 }
+        if ($k -eq 'Minutos') { if ($v -lt 2 -or $v -gt 60) { throw 'CPU e memória: o tempo deve ficar entre 2 e 60 minutos.' } }
+        elseif ($v -lt 50 -or $v -gt 99) { throw 'CPU e memória: o limite deve ficar entre 50% e 99%.' }
+        $novo.Recursos.$k = $v
+    }
     foreach ($t in @($novo.Tipos.PSObject.Properties)) { $novo.Tipos.($t.Name) = ($t.Value -eq $true) }
     foreach ($canal in @('Email', 'Telegram', 'WhatsApp')) { $novo.$canal.Ativo = ($novo.$canal.Ativo -eq $true) }
     $novo.Email.Ssl = ($novo.Email.Ssl -eq $true)
@@ -3107,10 +3713,49 @@ function ConvertTo-IdCliente([string]$nome) {
 }
 
 function Save-ConfigMaisDetect {
-    try { $cfg | ConvertTo-Json | Set-Content -Path $ArqConfig -Encoding UTF8 } catch {}
+    try { $cfg | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8 } catch {}
 }
 
 $script:ProtAutoUltimo = ''
+
+# A instalação da proteção pode levar minutos (compila o monitor, espera o Agendador): roda à parte, senão o painel fica sem responder.
+$script:Instalacao = $null
+function Start-InstalacaoProtecao([hashtable]$Params, [string]$Modo, [string]$Titulo, [string]$Texto) {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript('param($m, $p) $ErrorActionPreference = "Stop"; Import-Module $m -Force; $r = @(Install-MDProtection @p)[-1]; if ($r -and $r.AvisosInstalacao) { $r.AvisosInstalacao }')
+    [void]$ps.AddArgument((Join-Path $ProtectDir 'MaisDetect.Protect.psd1')).AddArgument($Params)
+    $script:Instalacao = @{ PS = $ps; Handle = $ps.BeginInvoke(); Modo = $Modo; Titulo = $Titulo; Texto = $Texto; Andamento = $true; Ok = $false; Mensagem = 'Instalando...' }
+}
+function Test-Instalando { return ($script:Instalacao -and $script:Instalacao.Andamento) }
+function Test-InstalacaoConcluida {
+    if (-not (Test-Instalando)) { return }
+    $i = $script:Instalacao
+    if (-not $i.Handle.IsCompleted) { return }
+    $hora = Get-Date -Format 'dd/MM HH:mm'
+    try {
+        $avisos = @($i.PS.EndInvoke($i.Handle) | Where-Object { $_ } | ForEach-Object { "$_" })
+        $i.Ok = $true
+        $i.Mensagem = 'Proteção instalada.'
+        if ($avisos.Count -gt 0) { $i.Mensagem = 'Ficou pendente: ' + ($avisos -join ' | '); $i.Texto += ' ' + $i.Mensagem }
+        $script:ProtAutoUltimo = "${hora}: $($i.Texto)"
+        Add-EventoExterno 'OK' $i.Titulo $i.Texto
+    } catch {
+        $ex = $_.Exception
+        while ($ex.InnerException) { $ex = $ex.InnerException }
+        $i.Mensagem = "$($ex.Message) (Mais Detect $VersaoAgente, PowerShell $($PSVersionTable.PSVersion)). Os detalhes estão no arquivo MaisDetect-erro.txt, na Área de Trabalho."
+        $script:ProtAutoUltimo = "${hora}: falha ao ativar a proteção: $($ex.Message)"
+        Add-EventoExterno 'Erro' 'Falha ao ativar a proteção' "$($ex.Message)"
+    }
+    $i.PS.Dispose()
+    $i.Andamento = $false
+}
+function Get-InstalacaoJson {
+    Test-InstalacaoConcluida
+    $i = $script:Instalacao
+    if (-not $i) { return '{"Andamento":false,"Ok":false,"Mensagem":"Nenhuma instalação em andamento."}' }
+    $o = @{ Andamento = $i.Andamento; Ok = $i.Ok; Mensagem = $i.Mensagem }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
 # Botão "Descobrir IPs": quem conversa com esta máquina, para marcar na rede liberada
 function Invoke-DescobrirIpsPainel {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
@@ -3134,6 +3779,7 @@ function Invoke-GarantirProtecao {
         if ($cfgDisco.PSObject.Properties.Name -contains 'ProtecaoAutomatica') { $cfg.ProtecaoAutomatica = ($cfgDisco.ProtecaoAutomatica -eq $true) }
     } catch {}
     if ($cfg.ProtecaoAutomatica -ne $true) { return }
+    if (Test-Instalando) { return }
     if (-not $ProtectOk) { $script:ProtAutoUltimo = "Módulo de proteção indisponível: $ProtectErro"; return }
     if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { $script:ProtAutoUltimo = 'O módulo Protect desta pasta não tem a instalação automática. Atualize a pasta mais-detect-protect.'; return }
     try {
@@ -3169,14 +3815,13 @@ function Invoke-GarantirProtecao {
             foreach ($pp in @($pol.PortasPermitidas)) { $np = 0; if ($pp -and [int]::TryParse("$($pp.Porta)", [ref]$np)) { $portasPol += $np } }
             if ($portasPol.Count -gt 0) { $paramsInst['PortasPermitidas'] = [int[]]$portasPol }
         }
-        Install-MDProtection @paramsInst | Out-Null
         if ($atualizar) {
-            $script:ProtAutoUltimo = ('{0}: proteção atualizada para a versão {1} (monitor em segundo plano ligado).' -f (Get-Date -Format 'dd/MM HH:mm'), $st.Versao)
-            Add-EventoExterno 'OK' 'Proteção atualizada' "Proteção atualizada para a versão $($st.Versao): monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração."
-            return
+            $txt = "Proteção atualizada para a versão $($st.Versao): monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração."
+            Start-InstalacaoProtecao $paramsInst 'auto' 'Proteção atualizada' $txt
+        } else {
+            Start-InstalacaoProtecao $paramsInst 'auto' 'Proteção ativada' "Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente '$id', rede liberada: $($redes -join ', '))."
         }
-        $script:ProtAutoUltimo = ('{0}: proteção instalada automaticamente ao iniciar (cliente {1}, rede liberada {2}).' -f (Get-Date -Format 'dd/MM HH:mm'), $id, ($redes -join ', '))
-        Add-EventoExterno 'OK' 'Proteção ativada' "Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente '$id', rede liberada: $($redes -join ', '))."
+        $script:ProtAutoUltimo = ('{0}: instalando a proteção em segundo plano...' -f (Get-Date -Format 'dd/MM HH:mm'))
     } catch {
         $script:ProtAutoUltimo = ('{0}: falha ao ativar a proteção: {1}' -f (Get-Date -Format 'dd/MM HH:mm'), $_.Exception.Message)
         Add-EventoExterno 'Erro' 'Falha ao ativar a proteção' "$($_.Exception.Message)"
@@ -3188,6 +3833,7 @@ function Invoke-AutomaticaPainel($req) {
     try {
         $corpo = Read-Corpo $req
         $ativa = ($corpo.Ativa -eq $true)
+        if (-not $ativa) { Assert-SenhaPainel $req }
         $cfg.ProtecaoAutomatica = $ativa
         Save-ConfigMaisDetect
         if ($ativa) {
@@ -3208,6 +3854,7 @@ function Invoke-PausarBloqueioPainel($req) {
         if (-not (Get-Command Stop-MDBlocking -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem iniciar e parar bloqueios. Atualize a pasta mais-detect-protect.' }
         $corpo = Read-Corpo $req
         if ($corpo.Pausar -eq $true) {
+            Assert-SenhaPainel $req
             Stop-MDBlocking -Confirm:$false -ErrorAction Stop | Out-Null
             Add-EventoExterno 'Alerta' 'Bloqueios parados' 'Os bloqueios de força bruta e de listas foram parados pelo painel.'
             $o.Add('Ok', $true); $o.Add('Mensagem', 'Bloqueios parados.')
@@ -3228,6 +3875,7 @@ function Invoke-SalvarBloqueioPainel($req) {
         if (-not $cmd) { throw 'O módulo Protect desta pasta ainda não permite configurar o bloqueio pelo painel (Set-MDBlockingConfig). Atualize a pasta mais-detect-protect.' }
         $corpo = Read-Corpo $req
         if ($null -eq $corpo) { throw 'Pedido vazio.' }
+        Assert-SenhaPainel $req
         $params = @{}
         foreach ($k in @('ListasAtivas', 'SpamhausAtivo')) {
             if ($null -ne $corpo.$k -and $cmd.Parameters.ContainsKey($k)) { $params[$k] = ($corpo.$k -eq $true) }
@@ -3275,6 +3923,13 @@ function Start-Motor {
     return @{ PS = $ps; Handle = $ps.BeginInvoke() }
 }
 $motorAtual = Start-Motor
+function Start-VigiaRecursos {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($VigiaRecursos.ToString()).AddArgument($sync).AddArgument($opts)
+    return @{ PS = $ps; Handle = $ps.BeginInvoke() }
+}
+$vigiaAtual = $null
+if (-not $Analise) { $vigiaAtual = Start-VigiaRecursos }
 
 if (-not $Servico) {
     Clear-Host
@@ -3288,7 +3943,7 @@ if (-not $Servico) {
     }
     if (-not $Analise) { Write-Host "Para rodar sempre em segundo plano, use Instalar-MaisDetect.cmd." -ForegroundColor DarkGray }
     Write-Host ''
-    if (-not $SemNavegador) { Start-Process $Url }
+    if (-not $SemNavegador) { Open-Painel $Url }
 }
 
 function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
@@ -3296,6 +3951,11 @@ function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
     $ctx.Response.StatusCode = $codigo
     $ctx.Response.ContentType = $tipo
     $ctx.Response.Headers.Add('Cache-Control', 'no-store')
+    $ctx.Response.Headers.Add('X-MaisDetect-Versao', $VersaoAgente)
+    # Nenhum site pode abrir o painel dentro de uma página dele
+    $ctx.Response.Headers.Add('X-Frame-Options', 'DENY')
+    $ctx.Response.Headers.Add('X-Content-Type-Options', 'nosniff')
+    if ($tipo -like 'text/html*') { $ctx.Response.Headers.Add('Content-Security-Policy', "frame-ancestors 'none'") }
     $ctx.Response.ContentLength64 = $bytes.Length
     $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
     $ctx.Response.Close()
@@ -3532,6 +4192,8 @@ try {
         while (-not $tarefa.AsyncWaitHandle.WaitOne(300)) {
             Show-Log
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
+            if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
+            try { Test-InstalacaoConcluida } catch {}
             # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos
             if ($Analise -and (Get-Date) -ge $proxAnalise) {
                 $proxAnalise = (Get-Date).AddSeconds(5)
@@ -3545,7 +4207,14 @@ try {
             # Monitor em segundo plano (Sentinela): religa se parou ou travou
             if (-not $Analise -and (Get-Date) -ge $proxSentinela) {
                 $proxSentinela = (Get-Date).AddMinutes(2)
-                if ($ProtectOk -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) { try { Invoke-MDSentinelWatchdog | Out-Null } catch {} }
+                if ($ProtectOk -and -not (Test-Instalando) -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) {
+                    try { Invoke-MDSentinelWatchdog | Out-Null } catch {}
+                    try { Invoke-MDSelfGuard | Out-Null } catch {}
+                }
+            }
+            if ($vigiaAtual -and $vigiaAtual.Handle.IsCompleted -and -not $sync.Parar) {
+                $vigiaAtual.PS.Dispose()
+                $vigiaAtual = Start-VigiaRecursos
             }
             if ($motorAtual.Handle.IsCompleted) {
                 foreach ($err in $motorAtual.PS.Streams.Error) { $sync.Log.Enqueue("[Erro] Motor: $err") }
@@ -3558,48 +4227,14 @@ try {
             }
         }
         if ($script:AnaliseSair) { break }
-        $ctx = $tarefa.GetAwaiter().GetResult()
+        # Navegador que fecha no meio do pedido não pode derrubar o monitor
+        $ctx = $null
+        try { $ctx = $tarefa.GetAwaiter().GetResult() } catch { if ($listener.IsListening) { continue } else { break } }
         try {
             $req = $ctx.Request
             $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
             if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
-            # Senha do painel: sem sessão válida, só a tela de senha e o login respondem
-            $rota = $req.Url.AbsolutePath
-            if ($rota -eq '/api/login') {
-                if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
-                $agora = Get-Date
-                if ($agora -lt $script:LoginBloqueadoAte) {
-                    $seg = [int][Math]::Ceiling(($script:LoginBloqueadoAte - $agora).TotalSeconds)
-                    Send-Resposta $ctx 429 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ Ok = $false; Mensagem = "Muitas tentativas erradas. Aguarde $seg segundos." }))
-                    continue
-                }
-                $senhaDig = ''
-                try { $cl = Read-Corpo $req; if ($cl -and $cl.Senha) { $senhaDig = [string]$cl.Senha } } catch {}
-                if (Test-SenhaPainel $senhaDig) {
-                    $script:FalhasLogin = 0
-                    $tok = New-SessaoPainel
-                    $ctx.Response.Headers.Add('Set-Cookie', "$NomeCookiePainel=$tok; Path=/; HttpOnly; SameSite=Strict")
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' '{"Ok":true}'
-                } else {
-                    $script:FalhasLogin++
-                    $msgL = 'Senha incorreta.'
-                    if ($script:FalhasLogin -ge 5) { $script:FalhasLogin = 0; $script:LoginBloqueadoAte = $agora.AddSeconds(60); $msgL = 'Senha incorreta. Muitas tentativas: aguarde 60 segundos.' }
-                    Send-Resposta $ctx 401 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ Ok = $false; Mensagem = $msgL }))
-                }
-                continue
-            }
-            if ($rota -eq '/api/sair') {
-                $cs = $req.Cookies[$NomeCookiePainel]
-                if ($cs -and $cs.Value -and $script:SessoesPainel.ContainsKey([string]$cs.Value)) { $script:SessoesPainel.Remove([string]$cs.Value) }
-                $ctx.Response.Headers.Add('Set-Cookie', "$NomeCookiePainel=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
-                Send-Resposta $ctx 200 'application/json; charset=utf-8' '{"Ok":true}'
-                continue
-            }
-            if (-not (Test-SessaoPainel $req)) {
-                if ($rota -eq '/') { Send-Resposta $ctx 200 'text/html; charset=utf-8' $LoginHtml }
-                else { Send-Resposta $ctx 401 'application/json; charset=utf-8' '{"Ok":false,"Login":true,"Mensagem":"Digite a senha do painel."}' }
-                continue
-            }
+            if ($req.Url.AbsolutePath -eq '/' -and (Test-NavegadorAntigo ([string]$req.UserAgent))) { Send-Resposta $ctx 200 'text/html; charset=utf-8' $NavegadorAntigoHtml; continue }
             # Cliente de análise: nenhuma rota que altera a máquina responde
             if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
                 Send-Resposta $ctx 403 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Cliente de análise: nada é alterado nesta máquina."}'
@@ -3621,6 +4256,7 @@ try {
                     $obj = New-Object System.Collections.Specialized.OrderedDictionary
                     $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
                     $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
+                    $obj.Add('Recursos', $sync.Recursos)
                     $s = ConvertTo-Json -Compress -InputObject $obj
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' $s
                 }
@@ -3640,6 +4276,7 @@ try {
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-FecharPortasPainel $req)
                 }
                 '/api/protecao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ProtecaoJson) }
+                '/api/protecao/instalacao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-InstalacaoJson) }
                 '/api/protecao/instalar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-InstalarProtecaoPainel $req)
@@ -3681,6 +4318,25 @@ try {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     if ($RedeOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-PararRedePainel) } else { Send-Resposta $ctx 200 'application/json' '{"Ok":false}' }
                 }
+                '/api/limpeza' {
+                    if (-not $LimpezaOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Disponivel = $false; Motivo = $LimpezaErro }); break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-LimpezaJson)
+                }
+                '/api/limpeza/analise' {
+                    $corpoL = ''
+                    try { $corpoL = Get-LimpezaAnaliseJson "$($req.QueryString['nome'])" } catch { $corpoL = ConvertTo-Json -Compress -InputObject @{ Ok = $false; Mensagem = "$($_.Exception.Message)" } }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' $corpoL
+                }
+                '/api/limpeza/relatorio' {
+                    $corpoL = ''
+                    try { $corpoL = Read-LimpezaTexto (Join-Path (Get-LimpezaPasta "$($req.QueryString['nome'])") 'relatorio.html') } catch { $corpoL = '' }
+                    if ($corpoL) { Send-Resposta $ctx 200 'text/html; charset=utf-8' $corpoL } else { Send-Resposta $ctx 404 'text/plain; charset=utf-8' 'Relatório não encontrado.' }
+                }
+                { $_ -in '/api/limpeza/iniciar', '/api/limpeza/limpar', '/api/limpeza/parar', '/api/limpeza/restaurar', '/api/limpeza/recuperar', '/api/limpeza/rede', '/api/limpeza/regras' } {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    if (-not $LimpezaOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Ok = $false; Mensagem = $LimpezaErro }); break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-LimpezaPainel $req ($req.Url.AbsolutePath.Substring(13)))
+                }
                 '/api/alertas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-AlertasJson) }
                 '/api/alertas/salvar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
@@ -3703,8 +4359,10 @@ try {
 } finally {
     $sync.Parar = $true
     if ($RedeOk) { try { Invoke-PararRedePainel | Out-Null } catch {} }
+    if ($LimpezaOk) { try { Stop-LimpezaVarredura | Out-Null } catch {} }   # uma limpeza em andamento continua até o fim
     try { $listener.Stop(); $listener.Close() } catch {}
     try { [void]$motorAtual.PS.BeginStop($null, $null) } catch {}
+    if ($vigiaAtual) { try { [void]$vigiaAtual.PS.BeginStop($null, $null) } catch {} }
     if (-not $Servico -and -not $Analise) { Write-Host 'Mais Detect parado.' -ForegroundColor Yellow }
 }
 if ($Analise) {

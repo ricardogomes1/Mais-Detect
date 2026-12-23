@@ -1,4 +1,4 @@
-# Mais Detect Central v0.3.5
+# Mais Detect Central v0.3.8
 
 Uma ferramenta **Mais Dados**.
 
@@ -6,10 +6,10 @@ Painel único com **todos os clientes e todas as máquinas**. Cada máquina com 
 
 ## Por que essa tecnologia
 
-- **PowerShell 5.1 puro, igual ao resto do Mais Detect.** Roda em qualquer Windows 10/11 ou Server 2016+, sem instalar Python, Node, banco de dados ou IIS. Você mantém uma linguagem só.
+- **PowerShell puro (3.0 ou mais novo), igual ao resto do Mais Detect.** Roda em qualquer Windows Server 2012 a 2025 ou Windows 10/11, sem instalar Python, Node, banco de dados ou IIS. Você mantém uma linguagem só.
 - **Dados em arquivos JSON** em `C:\ProgramData\MaisDetectCentral`. Backup é copiar a pasta.
 - **HTTPS direto pelo IP público,** com certificado próprio criado na instalação e conferido pelos clientes de análise (pin SHA-256). Não precisa de domínio, túnel nem programa extra.
-- **PDF com o Microsoft Edge,** que já vem no Windows (modo headless), sem biblioteca extra.
+- **PDF com o Microsoft Edge ou o Google Chrome** (modo headless), sem biblioteca extra. No Server 2012/2012 R2 instale um deles: o painel não abre no Internet Explorer.
 
 Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se preferir algo fora do escritório, uma VPS Windows pequena (2 GB de RAM) também serve. Para algumas centenas de máquinas isso é suficiente. Se crescer muito além disso, dá para migrar o mesmo formato de dados para um servidor mais robusto.
 

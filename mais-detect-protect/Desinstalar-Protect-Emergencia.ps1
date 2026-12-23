@@ -50,6 +50,19 @@ try {
     $r = (Read-Host 'Confirmar? [s/N]').Trim().ToLower()
     if ($r -notin 's', 'sim') { Write-Host 'Nada foi alterado.' -ForegroundColor Yellow; return }
 
+    # Mesma senha do Desinstalar-MaisDetect: só o hash fica aqui
+    $sal = 'EXyur+RUMrOrxPnsasbXtA=='
+    $hash = 'ZOkwH/ljig1klkxD9okfZVnPKDbBh9ZWOnyXKAKDNUE='
+    $ok = $false
+    for ($t = 1; $t -le 3 -and -not $ok; $t++) {
+        $seg = Read-Host 'Senha para desinstalar' -AsSecureString
+        $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList ((New-Object System.Net.NetworkCredential('', $seg)).Password), ([Convert]::FromBase64String($sal)), 200000
+        $ok = ([Convert]::ToBase64String($kdf.GetBytes(32)) -ceq $hash)
+        $kdf.Dispose()
+        if (-not $ok) { Write-Host 'Senha incorreta.' -ForegroundColor Red; Start-Sleep -Seconds 2 }
+    }
+    if (-not $ok) { Write-Host 'Nada foi alterado.' -ForegroundColor Yellow; return }
+
     $res = Uninstall-MDProtection -RemoverBloqueios -Confirm:$false
     # Desliga "Manter a proteção sempre ativa" do Mais Detect, senão ele reinstala a proteção em até 30 min
     $arqCfg = Join-Path $env:ProgramData 'MaisDetect\config.json'
@@ -57,7 +70,7 @@ try {
         try {
             $cfgMD = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json
             $cfgMD | Add-Member NoteProperty ProtecaoAutomatica $false -Force
-            $cfgMD | ConvertTo-Json | Set-Content -LiteralPath $arqCfg -Encoding UTF8
+            $cfgMD | ConvertTo-Json -Compress | Set-Content -LiteralPath $arqCfg -Encoding UTF8
             Write-Host 'Opção "Manter a proteção sempre ativa" desligada no Mais Detect (religue na aba Bloqueio).' -ForegroundColor Yellow
         } catch { Write-Host "Aviso: não consegui desligar a proteção sempre ativa em ${arqCfg}: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
