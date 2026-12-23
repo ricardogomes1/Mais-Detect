@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.20.3'
+$VersaoAgente = '0.20.4'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2007,6 +2007,7 @@ $sync = [hashtable]::Synchronized(@{
     Status = 'Iniciando'; Proxima = ''; UltimaVerificacao = ''; Completa = $false
     JsonEstado = ''; Parar = $false; VerificarAgora = $false; ForcarCompleto = $false; Etapa = ''; ErroPainel = ''; AlertaUltimo = ''; Recursos = $null
     EventosExternos = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+    Buscas = @{}; BuscaEspacos = (New-Object System.Collections.ArrayList)
     Fila = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Sinal = (New-Object System.Threading.AutoResetEvent($false))
     Aberturas = 0; Tarefa = ''; TarefaDesde = (Get-Date)
     ArqEstado = (Join-Path $DirDados 'estado.json')
@@ -4479,6 +4480,29 @@ $Recepcao = {
                     $sync.Log.Enqueue(('[{0}] Verificação pedida pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
                     Enviar $ctx 202 'application/json' '{"ok":true}'
                 }
+                '/api/protecao/descobrir' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
+                    # Não passa pela fila: se o monitor estiver no meio de uma verificação, a busca começa na hora do mesmo jeito.
+                    $livre = $false
+                    if ($d.ProtectOk) {
+                        [Threading.Monitor]::Enter($sync.SyncRoot)
+                        try {
+                            foreach ($k in @($sync.Buscas.Keys)) { if ($sync.Buscas[$k].Handle.IsCompleted) { try { $sync.Buscas[$k].PS.Dispose() } catch {}; $sync.Buscas.Remove($k) } }
+                            if ($sync.Buscas.Count -lt 3) {
+                                # Reaproveita o espaço da busca anterior, que já está com o módulo carregado
+                                $esp = $null
+                                foreach ($e in @($sync.BuscaEspacos)) { if ("$($e.RunspaceAvailability)" -eq 'Available') { $esp = $e; break } }
+                                if (-not $esp) { $esp = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace(); $esp.Open(); [void]$sync.BuscaEspacos.Add($esp) }
+                                $busca = [powershell]::Create()
+                                $busca.Runspace = $esp
+                                [void]$busca.AddScript($d.BuscaIps).AddArgument($ctx).AddArgument($d)
+                                $sync.Buscas[[guid]::NewGuid().ToString()] = @{ PS = $busca; Handle = $busca.BeginInvoke() }
+                                $livre = $true
+                            }
+                        } finally { [Threading.Monitor]::Exit($sync.SyncRoot) }
+                    }
+                    if (-not $livre) { $sync.Fila.Enqueue(@{ Ctx = $ctx; Em = (Get-Date) }); [void]$sync.Sinal.Set() }
+                }
                 default {
                     $sync.Fila.Enqueue(@{ Ctx = $ctx; Em = (Get-Date) })
                     [void]$sync.Sinal.Set()
@@ -4489,8 +4513,36 @@ $Recepcao = {
         }
     }
 }
+# Busca de IPs do botão "Descobrir IPs": roda à parte e responde sozinha
+$BuscaIps = {
+    param($ctx, $d)
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $ini = Get-Date
+    try {
+        if (-not (Get-Module MaisDetect.Protect)) { Import-Module $d.Protect -ErrorAction Stop }
+        $carga = ((Get-Date) - $ini).TotalSeconds
+        $r = Get-MDConnectedIp -Dias 7 -ErrorAction Stop
+        $o.Add('Ok', $true); $o.Add('Dias', $r.Dias); $o.Add('Lista', @($r.Lista)); $o.Add('Avisos', @($r.Avisos))
+    } catch { $o.Clear(); $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    try {
+        $seg = ((Get-Date) - $ini).TotalSeconds
+        if ($seg -ge 10) { Add-Content -LiteralPath $d.Log -Encoding UTF8 -Value ('[{0}] [Demora] procura de IPs levou {1} s ({2} s só para carregar o módulo).' -f (Get-Date -Format 'dd/MM HH:mm:ss'), [int]$seg, [int]$carga) }
+    } catch {}
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -Depth 4 -InputObject $o))
+        $h = $ctx.Response
+        $h.ContentType = 'application/json; charset=utf-8'
+        $h.Headers.Add('Cache-Control', 'no-store')
+        $h.Headers.Add('X-MaisDetect-Versao', $d.Versao)
+        $h.Headers.Add('X-Content-Type-Options', 'nosniff')
+        $h.ContentLength64 = $bytes.Length
+        $h.OutputStream.Write($bytes, 0, $bytes.Length)
+        $h.Close()
+    } catch { try { $ctx.Response.Abort() } catch {} }
+}
 function Start-Recepcao {
-    $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml }
+    $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
+        ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); Log = (Join-Path $DirDados 'maisdetect.log') }
     $ps = [powershell]::Create()
     [void]$ps.AddScript($Recepcao.ToString()).AddArgument($listener).AddArgument($sync).AddArgument($dados)
     return @{ PS = $ps; Handle = $ps.BeginInvoke() }

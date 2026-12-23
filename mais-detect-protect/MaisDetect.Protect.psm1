@@ -4916,106 +4916,219 @@ function Test-MDPrivateIp {
     return $false
 }
 
+# Lê eventos do mais novo para o mais antigo, sem montar o texto de cada mensagem (é isso que deixa o Get-WinEvent lento),
+# e para no prazo. Vai agrupando em $S.Grupos, então o que já leu vale mesmo se o prazo acabar.
+$script:MDLeitorEventos = {
+    param($S)
+    $leitor = $null
+    try {
+        $cons = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($S.Log, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $S.XPath)
+        $cons.ReverseDirection = $true
+        $leitor = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($cons)
+        $leitor.BatchSize = 32
+        $seletor = $null
+        if ($S.Campos) { $seletor = New-Object System.Diagnostics.Eventing.Reader.EventLogPropertySelector(, [string[]]$S.Campos) }
+        while (-not $S.Parar) {
+            $resta = $S.Prazo - (Get-Date)
+            if ($resta.TotalMilliseconds -le 0) { $S.Tempo = $true; break }
+            $ev = $null
+            try { $ev = $leitor.ReadEvent($resta) } catch {
+                if ((Get-Date) -ge $S.Prazo.AddMilliseconds(-200)) { $S.Tempo = $true; break }
+                throw
+            }
+            if ($null -eq $ev) { if ((Get-Date) -ge $S.Prazo) { $S.Tempo = $true }; break }
+            try {
+                $usuario = ''; $tipo = ''; $ip = ''; $quando = $null
+                $lido = $false
+                if ($seletor) {
+                    try {
+                        $v = $ev.GetPropertyValues($seletor)
+                        $quando = $v[0]; $ip = [string]$v[1]; $usuario = [string]$v[2]; $tipo = [string]$v[3]
+                        $lido = $true
+                    } catch { $seletor = $null }
+                }
+                if (-not $lido) {
+                    $quando = $ev.TimeCreated
+                    $props = $ev.Properties
+                    $ip = [string]$props[$S.Pos[0]].Value
+                    $usuario = [string]$props[$S.Pos[1]].Value
+                    if ($S.Pos[2] -ge 0) { $tipo = [string]$props[$S.Pos[2]].Value }
+                }
+                if ($quando) {
+                    $quando = [datetime]$quando
+                    if ($quando.Kind -eq [DateTimeKind]::Utc) { $quando = $quando.ToLocalTime() }
+                    if ($quando -lt $S.Desde) { break }
+                    $S.Ate = $quando
+                }
+                if (-not $ip -or $ip -eq '-' -or $ip -eq '127.0.0.1' -or $ip -eq '::1') { continue }
+                $chave = "$ip|$tipo|$usuario"
+                $g = $S.Grupos[$chave]
+                if ($null -eq $g) { $S.Grupos[$chave] = @{ Ip = $ip; Tipo = $tipo; Usuario = $usuario; Quando = $quando; Total = 1 } } else { $g.Total++ }
+                $S.Lidos++
+                if ($S.Lidos -ge $S.Max) { $S.Cheio = $true; break }
+            } finally { $ev.Dispose() }
+        }
+    } catch { $S.Erro = [string]$_.Exception.GetBaseException().Message }
+    finally { if ($leitor) { try { $leitor.Dispose() } catch { } } }
+    $S.Fim = Get-Date
+}
+
+# Nome do programa de cada conexão. O Windows demora para montar esta lista em servidor cheio, então ela é só um complemento.
+$script:MDLeitorConexoes = {
+    param($S)
+    try {
+        $procs = @{}
+        foreach ($p in [System.Diagnostics.Process]::GetProcesses()) { $procs[[int]$p.Id] = $p.ProcessName; $p.Dispose() }
+        foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction Stop)) {
+            $S.Grupos["$($c.LocalPort)|$($c.RemotePort)|$(([string]$c.RemoteAddress).Split('%')[0])"] = [string]$procs[[int]$c.OwningProcess]
+        }
+    } catch { $S.Erro = [string]$_.Exception.Message }
+    $S.Fim = Get-Date
+}
+
+function Start-MDLeitura {
+    param([scriptblock]$Codigo, [hashtable]$Dados)
+    $s = [hashtable]::Synchronized(@{ Parar = $false; Tempo = $false; Cheio = $false; Erro = ''; Fim = $null; Ate = $null; Lidos = 0; Grupos = [hashtable]::Synchronized(@{}) })
+    foreach ($k in $Dados.Keys) { $s[$k] = $Dados[$k] }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Codigo.ToString()).AddArgument($s)
+    return @{ S = $s; PS = $ps; Handle = $ps.BeginInvoke(); Inicio = (Get-Date) }
+}
+
+function Wait-MDLeitura {
+    # Espera até a hora marcada. Se passar, segue com o que já foi lido e larga a leitura para trás.
+    param([hashtable]$Leitura, [datetime]$Ate)
+    $ms = [int][Math]::Max(0, ($Ate - (Get-Date)).TotalMilliseconds)
+    if ($Leitura.Handle.AsyncWaitHandle.WaitOne($ms)) {
+        try { [void]$Leitura.PS.EndInvoke($Leitura.Handle) } catch { if (-not $Leitura.S.Erro) { $Leitura.S.Erro = [string]$_.Exception.Message } }
+        $Leitura.PS.Dispose()
+    } else {
+        $Leitura.S.Parar = $true
+        $Leitura.S.Tempo = $true
+        try { [void]$Leitura.PS.BeginStop($null, $null) } catch { }
+    }
+    return $Leitura.S
+}
+
 function Get-MDConnectedIp {
     <#
     .SYNOPSIS
         IPs que conversam com esta máquina: conexões abertas agora, logons com senha certa (rede e área de trabalho
         remota) e RDP aceito nos últimos dias, gateway e DNS. Marca quem errou senha nas últimas 24 h ou já está
         bloqueado. Devolve uma lista para o painel com Situacao = Recomendado, Neutro ou Suspeito. Só leitura.
+        As leituras correm ao mesmo tempo e param em -Segundos: registro muito grande dá lista parcial, com aviso.
     #>
     [CmdletBinding()]
-    param([ValidateRange(1, 30)][int]$Dias = 7, [int]$MaxEventos = 5000)
+    param([ValidateRange(1, 30)][int]$Dias = 7, [int]$MaxEventos = 50000, [ValidateRange(2, 120)][int]$Segundos = 8)
 
     $mapa = @{}
     $avisos = New-Object System.Collections.Generic.List[string]
-    $locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
-    $inicio = (Get-Date).AddDays(-$Dias)
+    $comeco = Get-Date
+    $prazo = $comeco.AddSeconds($Segundos)
+    $inicio = $comeco.AddDays(-$Dias)
 
-    # 1) Gateway e DNS: infraestrutura da rede
-    foreach ($cfgRede in @(Get-NetIPConfiguration -ErrorAction SilentlyContinue)) {
-        foreach ($g in @($cfgRede.IPv4DefaultGateway)) {
-            if ($g -and $g.NextHop) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$g.NextHop) -Origem 'Gateway' -Detalhe "gateway da placa $($cfgRede.InterfaceAlias)" -Infra }
-        }
-        foreach ($d in @($cfgRede.DNSServer)) {
-            if (-not $d) { continue }
-            foreach ($s in @($d.ServerAddresses)) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$s) -Origem 'DNS' -Detalhe 'servidor DNS' -Infra }
-        }
+    # Começa já o que demora: logons com senha certa (rede = 3, área de trabalho remota = 10), RDP aceito (1149), senhas erradas e programas
+    $quando = 'Event/System/TimeCreated/@SystemTime'
+    $campoIp = "Event/EventData/Data[@Name='IpAddress']"
+    $campoUsr = "Event/EventData/Data[@Name='TargetUserName']"
+    $campoTipo = "Event/EventData/Data[@Name='LogonType']"
+    $lLogon = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(18, 5, 8)
+        XPath = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+    $lFalha = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $comeco.AddHours(-24); Prazo = $prazo; Max = $MaxEventos; Pos = @(19, 5, 10)
+        XPath = '*[System[(EventID=4625)]]'; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+    $lRdp = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(2, 0, -1)
+        XPath = '*[System[(EventID=1149)]]'; Campos = $null }
+    $lProg = Start-MDLeitura $script:MDLeitorConexoes @{}
+
+    # 1) Endereços desta máquina, gateway e DNS: infraestrutura da rede
+    $locais = @()
+    $infra = @()
+    foreach ($placa in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        try {
+            $ipp = $placa.GetIPProperties()
+            foreach ($u in $ipp.UnicastAddresses) { $locais += ([string]$u.Address).Split('%')[0] }
+            if ([string]$placa.OperationalStatus -ne 'Up') { continue }
+            foreach ($g in $ipp.GatewayAddresses) { $infra += , @([string]$g.Address, 'Gateway', "gateway da placa $($placa.Name)") }
+            foreach ($d in $ipp.DnsAddresses) { if (-not $d.IsIPv6SiteLocal) { $infra += , @([string]$d, 'DNS', 'servidor DNS') } }
+        } catch { }
     }
+    foreach ($i in $infra) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $i[0] -Origem $i[1] -Detalhe $i[2] -Infra }
 
     # 2) Conexões abertas agora
+    $rede = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
     $escuta = @{}
-    foreach ($l in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) { $escuta[[int]$l.LocalPort] = $true }
-    $procs = @{}
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $procs[[int]$p.Id] = $p.ProcessName }
-    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
-        $rip = ConvertTo-MDCleanIp ([string]$c.RemoteAddress)
+    foreach ($l in $rede.GetActiveTcpListeners()) { $escuta[[int]$l.Port] = $true }
+    $conexoes = @($rede.GetActiveTcpConnections() | Where-Object { [string]$_.State -eq 'Established' })
+    $programas = (Wait-MDLeitura $lProg $comeco.AddSeconds([Math]::Min(4, $Segundos))).Grupos.Clone()
+    $agora = Get-Date
+    foreach ($c in $conexoes) {
+        $cru = ([string]$c.RemoteEndPoint.Address).Split('%')[0]
+        $rip = ConvertTo-MDCleanIp $cru
         if (-not $rip) { continue }
-        $nomeProc = [string]$procs[[int]$c.OwningProcess]
-        $agora = Get-Date
-        if ($escuta.ContainsKey([int]$c.LocalPort)) {
-            $servico = "porta $($c.LocalPort)"
-            $risco = $script:MDRiskyPorts[[int]$c.LocalPort]
-            if ($risco) { $servico = "$($risco.Servico) (porta $($c.LocalPort))" }
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de entrada' -Detalhe "conectado em $servico ($nomeProc)" -Quando $agora -Conexoes 1
+        $porta = [int]$c.LocalEndPoint.Port
+        $nomeProc = [string]$programas["$porta|$($c.RemoteEndPoint.Port)|$cru"]
+        if ($nomeProc) { $nomeProc = " ($nomeProc)" }
+        if ($escuta.ContainsKey($porta)) {
+            $servico = "porta $porta"
+            $risco = $script:MDRiskyPorts[$porta]
+            if ($risco) { $servico = "$($risco.Servico) (porta $porta)" }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de entrada' -Detalhe "conectado em $servico$nomeProc" -Quando $agora -Conexoes 1
         } elseif (Test-MDPrivateIp $rip) {
             # Saída para a internet (sites, atualizações) não interessa; para a rede local sim (servidor de arquivos, AD...).
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de saída (rede local)' -Detalhe "esta máquina usa a porta $($c.RemotePort) dele ($nomeProc)" -Quando $agora -Conexoes 1
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de saída (rede local)' -Detalhe "esta máquina usa a porta $($c.RemoteEndPoint.Port) dele$nomeProc" -Quando $agora -Conexoes 1
         }
     }
 
-    # 3) Logons com senha certa (rede = 3, área de trabalho remota = 10)
-    try {
-        # Filtra o tipo de logon na consulta: em servidor há milhares de logons de serviço por hora.
-        $ms = [long]$Dias * 86400000
-        $xp = "*[System[(EventID=4624) and TimeCreated[timediff(@SystemTime) <= $ms]]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"
-        $evs = @(Get-WinEvent -LogName Security -FilterXPath $xp -MaxEvents $MaxEventos -ErrorAction Stop)
-        foreach ($ev in $evs) {
-            $tipo = [string]$ev.Properties[8].Value
-            if ($tipo -ne '3' -and $tipo -ne '10') { continue }
-            $usuario = [string]$ev.Properties[5].Value
-            if ($usuario -like '*$' -or $usuario -eq 'ANONYMOUS LOGON') { $usuario = "$usuario (conta de máquina/anônima)" }
-            $como = 'logon pela rede'
-            if ($tipo -eq '10') { $como = 'área de trabalho remota' }
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[18].Value) -Origem 'Logon com sucesso' -Detalhe "$como como $usuario" -Quando $ev.TimeCreated -Logons 1
+    # 3) e 4) Logons com senha certa e RDP aceito
+    $folga = $prazo.AddMilliseconds(700)
+    foreach ($par in @(@($lLogon, 'Logons (4624)'), @($lRdp, 'RDP (1149)'))) {
+        $r = Wait-MDLeitura $par[0] $folga
+        $grupos = @()
+        try { $grupos = @($r.Grupos.Clone().Values | Sort-Object { $_.Quando } -Descending) } catch { }
+        foreach ($g in $grupos) {
+            $usuario = $g.Usuario
+            if ($par[1] -like 'RDP*') { $origem = 'RDP aceito'; $detalhe = "área de trabalho remota como $usuario" }
+            else {
+                if ($usuario -like '*$' -or $usuario -eq 'ANONYMOUS LOGON') { $usuario = "$usuario (conta de máquina/anônima)" }
+                $como = 'logon pela rede'
+                if ($g.Tipo -eq '10') { $como = 'área de trabalho remota' }
+                $origem = 'Logon com sucesso'
+                $detalhe = "$como como $usuario"
+            }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $g.Ip -Origem $origem -Detalhe $detalhe -Quando $g.Quando -Logons $g.Total
         }
-        if ($evs.Count -ge $MaxEventos) { $avisos.Add("Logons: lidos só os $MaxEventos mais recentes.") }
-    } catch {
-        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("Logons (4624): $($_.Exception.Message)") }
-    }
-
-    # 4) RDP aceito (1149: usuário e IP autenticados no RDP)
-    try {
-        $filtro = @{ LogName = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Id = 1149; StartTime = $inicio }
-        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
-            $usuario = [string]$ev.Properties[0].Value
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[2].Value) -Origem 'RDP aceito' -Detalhe "área de trabalho remota como $usuario" -Quando $ev.TimeCreated -Logons 1
+        if ($r.Erro) { $avisos.Add("$($par[1]): $($r.Erro)") }
+        elseif ($r.Tempo -or $r.Cheio) {
+            $ateTxt = 'nenhum foi lido a tempo'
+            if ($r.Ate) { $ateTxt = 'li dos mais recentes até ' + ([datetime]$r.Ate).ToString('dd/MM HH:mm') }
+            $avisos.Add("$($par[1]): o registro é grande e a busca para em $Segundos s; $ateTxt. Quem não aparecer pode ser incluído à mão.")
         }
-    } catch {
-        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("RDP (1149): $($_.Exception.Message)") }
     }
 
     # 5) Senhas erradas nas últimas 24 h (só para marcar quem já está na lista)
     $falhas = @{}
-    try {
-        $filtro = @{ LogName = 'Security'; Id = 4625; StartTime = (Get-Date).AddHours(-24) }
-        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
-            $fip = ConvertTo-MDCleanIp ([string]$ev.Properties[19].Value)
-            if (-not $fip) { continue }
-            if ($falhas.ContainsKey($fip)) { $falhas[$fip]++ } else { $falhas[$fip] = 1 }
-        }
-    } catch { }
+    $r = Wait-MDLeitura $lFalha $folga
+    $grupos = @()
+    try { $grupos = @($r.Grupos.Clone().Values) } catch { }
+    foreach ($g in $grupos) {
+        $fip = ConvertTo-MDCleanIp $g.Ip
+        if (-not $fip) { continue }
+        $falhas[$fip] = [int]$falhas[$fip] + $g.Total
+    }
+    if ($r.Tempo -or $r.Cheio) { $avisos.Add('Senhas erradas (4625): a contagem de 24 h ficou parcial, porque o registro é grande.') }
     foreach ($k in @($falhas.Keys)) {
         if ($mapa.ContainsKey($k)) { $mapa[$k].Falhas += $falhas[$k] }
     }
 
     # 6) Classifica
     $pol = Import-MDPolicy
-    $bloqueados = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'BloqueioIP' } | ForEach-Object { [string]$_.Alvo })
+    $bloqueados = @{}
+    foreach ($a in @(Get-MDAction -Status Ativa)) { if ($a.Tipo -eq 'BloqueioIP') { $bloqueados[[string]$a.Alvo] = $true } }
     $lista = New-Object System.Collections.Generic.List[object]
     foreach ($e in $mapa.Values) {
         $ip = $e.Ip
         $privado = Test-MDPrivateIp $ip
-        $bloq = $bloqueados -contains $ip
+        $bloq = $bloqueados.ContainsKey($ip)
         $liberado = Test-MDAllowlisted -IpAddress $ip -Allowlist $pol.Allowlist
         $motivo = ''
         $situacao = 'Neutro'

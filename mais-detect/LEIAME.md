@@ -1,10 +1,12 @@
-# Mais Detect v0.20.3: monitor contínuo
+# Mais Detect v0.20.4: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.20.3: **o painel responde mesmo durante uma consulta demorada.** Em servidores maiores, uma consulta longa fazia a janela dizer que o Mais Detect estava parado. Agora a janela mostra "ocupado" com o nome da tarefa, as consultas pesadas rodam à parte e o que passar de 10 segundos fica registrado como `[Demora]` em `C:\ProgramData\MaisDetect\maisdetect.log`.
+Novo na 0.20.4: **"Descobrir IPs" bem mais rápido.** As leituras (conexões, logons, área de trabalho remota e senhas erradas) correm ao mesmo tempo, sem montar o texto de cada evento, e a busca não espera o monitor terminar outra tarefa. A leitura dos registros para em 8 segundos: se o registro do Windows for grande demais, a lista vem com os mais recentes e um aviso diz até que dia ela leu.
+
+Na 0.20.3: **o painel responde mesmo durante uma consulta demorada.** Em servidores maiores, uma consulta longa fazia a janela dizer que o Mais Detect estava parado. Agora a janela mostra "ocupado" com o nome da tarefa, as consultas pesadas rodam à parte e o que passar de 10 segundos fica registrado como `[Demora]` em `C:\ProgramData\MaisDetect\maisdetect.log`.
 
 Na 0.20.2: **visual revisado.** Modo escuro ainda mais claro e botão "Usar tema claro / escuro" no menu da janela (a escolha fica guardada). Campos, listas e botões de ligar redesenhados. Em Alertas, cada canal só mostra os campos quando está ligado. Na instalação da proteção, o identificador é preenchido sozinho pelo nome do cliente.
 

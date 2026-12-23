@@ -10,20 +10,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [limpa, cima]
+        caso: [ips]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.caso == 'cima'
+        if: matrix.caso == 'ips'
         with:
-          ref: 5d488fe131934d9325b771fad14955c2a4f068c4
+          ref: 8d2a38719374b4765ad45ad7c9a1b2e8fc6719a4
           path: velha
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
-        run: .\.github\testar.ps1 -Caso ${{ matrix.caso }}
+        run: .\.github\testar-ips.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash
