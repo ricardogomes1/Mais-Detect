@@ -1,0 +1,30 @@
+name: teste-windows
+on:
+  push:
+    branches: ['claude/teste-windows']
+permissions:
+  contents: write
+jobs:
+  instalar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar e observar
+        shell: powershell
+        continue-on-error: true
+        run: .\.github\testar.ps1
+      - name: Guardar resultado
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/res" && cp -r saida/* "$RUNNER_TEMP/res/"
+          mkdir "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g" && git init -q && git config core.autocrlf false
+          git config user.name teste && git config user.email teste@example.invalid
+          git checkout -q -b "claude/teste-resultado-${{ matrix.os }}"
+          cp -r "$RUNNER_TEMP/res" resultado && git add -A && git commit -qm "Resultado ${{ matrix.os }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD
