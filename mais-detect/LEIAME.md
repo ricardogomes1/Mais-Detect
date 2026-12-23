@@ -1,10 +1,16 @@
-# Mais Detect v0.20.0: monitor contínuo
+# Mais Detect v0.20.3: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.20.0: **janela própria, sem navegador.** O atalho "Mais Detect" abre um programa do Windows com as mesmas 13 telas e os mesmos botões do painel, inclusive **Exportar PDF**. Funciona com o navegador quebrado ou sem nenhum navegador instalado, do Server 2012 ao Windows 11, usando só o que já vem no Windows (.NET). Se o Mais Detect parar, a janela avisa e mostra o último resultado. Se a janela não puder abrir, o painel abre no navegador e o motivo fica em `%LOCALAPPDATA%\MaisDetect\janela.log`.
+Novo na 0.20.3: **o painel responde mesmo durante uma consulta demorada.** Em servidores maiores, uma consulta longa fazia a janela dizer que o Mais Detect estava parado. Agora a janela mostra "ocupado" com o nome da tarefa, as consultas pesadas rodam à parte e o que passar de 10 segundos fica registrado como `[Demora]` em `C:\ProgramData\MaisDetect\maisdetect.log`.
+
+Na 0.20.2: **visual revisado.** Modo escuro ainda mais claro e botão "Usar tema claro / escuro" no menu da janela (a escolha fica guardada). Campos, listas e botões de ligar redesenhados. Em Alertas, cada canal só mostra os campos quando está ligado. Na instalação da proteção, o identificador é preenchido sozinho pelo nome do cliente.
+
+Na 0.20.1: **modo escuro mais claro**, com mais contraste nos textos, na janela, no painel do navegador e no PDF.
+
+Na 0.20.0: **janela própria, sem navegador.** O atalho "Mais Detect" abre um programa do Windows com as mesmas 13 telas e os mesmos botões do painel, inclusive **Exportar PDF**. Funciona com o navegador quebrado ou sem nenhum navegador instalado, do Server 2012 ao Windows 11, usando só o que já vem no Windows (.NET). Se o Mais Detect parar, a janela avisa e mostra o último resultado. Se a janela não puder abrir, o painel abre no navegador e o motivo fica em `%LOCALAPPDATA%\MaisDetect\janela.log`.
 
 Na 0.19.1: **o instalador confere se o painel abriu.** Ele só termina depois que um navegador carregou a página; se não carregar, tenta outros caminhos, mostra o endereço e deixa a janela aberta. Qualquer falha grava `MaisDetect-erro.txt` na Área de Trabalho. Também avisa quando o zip não foi extraído e funciona a partir de pasta de rede.
 

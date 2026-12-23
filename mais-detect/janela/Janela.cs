@@ -105,14 +105,17 @@ public static class Tema {
     public static readonly Dictionary<string, string> Hex = new Dictionary<string, string>();
     public static void Carregar(bool escuro) {
         Escuro = escuro; C.Clear(); Hex.Clear();
-        string claro = "bg #f1f4fa;card #ffffff;tx #14203d;mut #5d6b87;bd #dfe5f0;acc #1e44d8;sel #eaf0ff;th #f6f8fc;hv #f4f7fe;critico #d92d20;alerta #b54f02;info #1e6fd9;ok #0b8542;erro #7a5af8;criticos #feeceb;alertas #fff3e2;infos #e8f1fd;oks #e5f7ed;erros #f0ecff;lado #0a1235;ladotx #c9d3ee;ladomut #8d9ac0;ladoon #1b2a63;botao #ffffff;rol #c3cbdc";
-        string esc = "bg #0a0f1e;card #10182c;tx #e7ecf7;mut #9aa7c4;bd #1d2843;acc #3d68ff;sel #18264d;th #0d1426;hv #141e36;critico #f97066;alerta #fdb022;info #53a5f5;ok #32d583;erro #a48afb;criticos #35171c;alertas #33260f;infos #10274a;oks #0d2f22;erros #251f45;lado #080d1d;ladotx #c9d3ee;ladomut #8290b8;ladoon #172554;botao #16203a;rol #33405f";
+        string claro = "bg #f1f4fa;card #ffffff;tx #14203d;mut #5d6b87;bd #dfe5f0;acc #1e44d8;sel #eaf0ff;th #f6f8fc;hv #f4f7fe;critico #d92d20;alerta #b54f02;info #1e6fd9;ok #0b8542;erro #7a5af8;criticos #feeceb;alertas #fff3e2;infos #e8f1fd;oks #e5f7ed;erros #f0ecff;lado #0a1235;ladotx #c9d3ee;ladomut #8d9ac0;ladoon #1b2a63;botao #ffffff;rol #c3cbdc;campo #ffffff;bdcampo #aab5ca";
+        string esc = "bg #2b3753;card #394867;tx #f6f8fd;mut #ccd6ea;bd #52648c;acc #3a66fa;sel #435c9e;th #334160;hv #445477;critico #ffb3ab;alerta #ffd27a;info #a9d4ff;ok #7deeb8;erro #d6c9ff;criticos #6a3a46;alertas #5e4e32;infos #345683;oks #2b5c4b;erros #504a88;lado #222d4a;ladotx #e6ecfa;ladomut #b3c0de;ladoon #3d559c;botao #46577c;rol #7f91ba;campo #303d5c;bdcampo #7a8cb5";
         foreach (var p in (escuro ? esc : claro).Split(';')) {
             var a = p.Split(' '); Hex[a[0]] = a[1];
             var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(a[1])); b.Freeze(); C[a[0]] = b;
         }
     }
     public static Brush P(string n) { Brush b; return C.TryGetValue(n, out b) ? b : Brushes.Gray; }
+    // Escolha da pessoa pelo botao da janela: "claro", "escuro" ou vazio (segue o Windows)
+    public static string Preferido { get { try { return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "Tema", "") as string ?? ""; } catch { return ""; } } }
+    public static void Preferir(bool escuro) { try { Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "Tema", escuro ? "escuro" : "claro"); } catch { } }
     public static bool WindowsEscuro() {
         try {
             var v = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
@@ -133,7 +136,7 @@ public static class Ui {
     public static string CorSt(string s) { string c; return cor.TryGetValue(s ?? "", out c) ? c : "info"; }
     public static string CorNota(double n) { return n >= 80 ? "ok" : n >= 50 ? "alerta" : "critico"; }
 
-    static Style estBotao, estPri, estNav, estChip, estRol;
+    static Style estBotao, estPri, estNav, estChip, estRol, estTexto, estSenha, estCaixa, estRadio, estLista, estItem, estChave;
     public static Style EstNav { get { return estNav; } }
     static string Hx(string n) { return Tema.Hex[n]; }
     static Style Ler(string x) { return (Style)XamlReader.Parse(x.Replace("<Style ", "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' ")); }
@@ -148,8 +151,41 @@ public static class Ui {
         estPri = Ler(EstiloBotao(Hx("acc"), "#ffffff", Hx("acc"), "#2f57ea", "7", "13,7,13,7"));
         estChip = Ler(EstiloBotao(Hx("card"), Hx("tx"), Hx("bd"), Hx("sel"), "14", "12,4,12,5"));
         estNav = Ler(EstiloBotao("#00000000", Hx("ladotx"), "#00000000", Hx("ladoon"), "7", "10,8,10,8"));
+        EstilosCampos();
         estRol = Ler("<Style TargetType='ScrollBar'><Setter Property='Width' Value='11'/><Setter Property='MinWidth' Value='11'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Grid Background='Transparent'><Track x:Name='PART_Track' IsDirectionReversed='True'><Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='" + Hx("rol") + "' CornerRadius='4' Margin='2,0,2,0'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter></Style>");
     }
+    // Campos de formulario com a cara da janela: cantos redondos, borda azul no foco, vermelha no erro (Tag = "erro")
+    static void EstilosCampos() {
+        string foco = "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='" + Hx("mut") + "'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='" + Hx("info") + "'/></Trigger><Trigger Property='Tag' Value='erro'><Setter TargetName='b' Property='BorderBrush' Value='" + Hx("critico") + "'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.5'/></Trigger>";
+        Func<string, string> campo = tipo => "<Style TargetType='" + tipo + "'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='" + tipo + "'><Border x:Name='b' Background='" + Hx("campo") + "' BorderBrush='" + Hx("bdcampo") + "' BorderThickness='1' CornerRadius='7' Padding='4,2,4,2' SnapsToDevicePixels='True'><ScrollViewer x:Name='PART_ContentHost' Focusable='False'/></Border><ControlTemplate.Triggers>" + foco + "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+        estTexto = Ler(campo("TextBox")); estSenha = Ler(campo("PasswordBox"));
+        string teclado = "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='q' Property='BorderBrush' Value='" + Hx("info") + "'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='g' Property='Opacity' Value='0.45'/></Trigger>";
+        string semFoco = "<Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Cursor' Value='Hand'/>";
+        string conteudo = "<ContentPresenter Grid.Column='1' Margin='5,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='False'/>";
+        estCaixa = Ler("<Style TargetType='CheckBox'>" + semFoco + "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Grid x:Name='g' Background='Transparent'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Border x:Name='q' Width='18' Height='18' CornerRadius='5' Background='" + Hx("campo") + "' BorderBrush='" + Hx("bdcampo") + "' BorderThickness='1.5' VerticalAlignment='Center'><Path x:Name='m' Data='M3.5,7.5 L6.3,10.3 L11.5,4.5' Stroke='White' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed'/></Border>" + conteudo + "</Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='q' Property='BorderBrush' Value='" + Hx("mut") + "'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='m' Property='Visibility' Value='Visible'/><Setter TargetName='q' Property='Background' Value='" + Hx("acc") + "'/><Setter TargetName='q' Property='BorderBrush' Value='" + Hx("acc") + "'/></Trigger>" + teclado + "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+        estRadio = Ler("<Style TargetType='RadioButton'>" + semFoco + "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RadioButton'><Grid x:Name='g' Background='Transparent'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Border x:Name='q' Width='18' Height='18' CornerRadius='9' Background='" + Hx("campo") + "' BorderBrush='" + Hx("bdcampo") + "' BorderThickness='1.5' VerticalAlignment='Center'><Ellipse x:Name='m' Width='8' Height='8' Fill='White' Visibility='Collapsed'/></Border>" + conteudo + "</Grid><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='m' Property='Visibility' Value='Visible'/><Setter TargetName='q' Property='Background' Value='" + Hx("acc") + "'/><Setter TargetName='q' Property='BorderBrush' Value='" + Hx("acc") + "'/></Trigger>" + teclado + "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+        // Chave de ligar e desligar: o cartao inteiro e clicavel
+        estChave = Ler("<Style TargetType='CheckBox'>" + semFoco + "<Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Border x:Name='q' Background='" + Hx("th") + "' BorderBrush='" + Hx("bd") + "' BorderThickness='1' CornerRadius='9' Padding='14,12,14,12'><Grid x:Name='g'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><ContentPresenter VerticalAlignment='Center'/><Border x:Name='t' Grid.Column='1' Width='38' Height='22' CornerRadius='11' Background='" + Hx("rol") + "' Margin='16,0,0,0' VerticalAlignment='Center'><Ellipse x:Name='m' Width='16' Height='16' Fill='White' HorizontalAlignment='Left' Margin='3,0,3,0'/></Border></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='q' Property='Background' Value='" + Hx("hv") + "'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='t' Property='Background' Value='" + Hx("acc") + "'/><Setter TargetName='m' Property='HorizontalAlignment' Value='Right'/></Trigger>" + teclado + "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+        estItem = Ler("<Style TargetType='ComboBoxItem'><Setter Property='Foreground' Value='" + Hx("tx") + "'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'><Border x:Name='b' Background='Transparent' CornerRadius='5' Padding='9,6,9,6'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='" + Hx("sel") + "'/></Trigger><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='" + Hx("sel") + "'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+        estLista = Ler("<Style TargetType='ComboBox'><Setter Property='Foreground' Value='" + Hx("tx") + "'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'><Grid><Border x:Name='b' Background='" + Hx("campo") + "' BorderBrush='" + Hx("bdcampo") + "' BorderThickness='1' CornerRadius='7'/><ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border Background='Transparent'><Path Data='M0,0 L4,4 L8,0' Stroke='" + Hx("mut") + "' StrokeThickness='1.6' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,1,11,0'/></Border></ControlTemplate></ToggleButton.Template></ToggleButton><ContentPresenter IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='11,7,30,7' VerticalAlignment='Center' HorizontalAlignment='Left'/>" +
+            "<Popup x:Name='PART_Popup' AllowsTransparency='True' Placement='Bottom' Focusable='False' IsOpen='{TemplateBinding IsDropDownOpen}'><Border Background='" + Hx("card") + "' BorderBrush='" + Hx("bdcampo") + "' BorderThickness='1' CornerRadius='8' Padding='4' Margin='0,3,0,0' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}'><ScrollViewer VerticalScrollBarVisibility='Auto'><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer></Border></Popup></Grid><ControlTemplate.Triggers>" + foco.Replace("<Trigger Property='Tag' Value='erro'><Setter TargetName='b' Property='BorderBrush' Value='" + Hx("critico") + "'/></Trigger>", "") + "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+    }
+    // Vale para todos os campos dentro desta janela
+    public static void VestirCampos(Window w) {
+        w.Resources[typeof(TextBox)] = estTexto; w.Resources[typeof(PasswordBox)] = estSenha; w.Resources[typeof(CheckBox)] = estCaixa; w.Resources[typeof(RadioButton)] = estRadio; w.Resources[typeof(ComboBox)] = estLista; w.Resources[typeof(ComboBoxItem)] = estItem;
+    }
+    public static CheckBox Chave(string titulo, string texto, bool v, Action<bool> a) {
+        var d = Det(texto); d.Margin = new Thickness(0, 3, 0, 0);
+        var c = new CheckBox { Style = estChave, IsChecked = v, Content = Pilha(Neg(titulo), d), Foreground = Tema.P("tx"), Margin = new Thickness(0, 0, 0, 8) };
+        System.Windows.Automation.AutomationProperties.SetName(c, titulo); c.Click += delegate { a(c.IsChecked == true); }; return c;
+    }
+    // Dois blocos lado a lado; em janela estreita, um embaixo do outro
+    public static Grid Duas(UIElement a, UIElement b) {
+        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.Children.Add(a); g.Children.Add(b); Grid.SetColumn(b, 2);
+        g.SizeChanged += delegate { bool um = g.ActualWidth < 640; Grid.SetColumnSpan(a, um ? 3 : 1); Grid.SetColumn(b, um ? 0 : 2); Grid.SetColumnSpan(b, um ? 3 : 1); Grid.SetRow(b, um ? 1 : 0); }; return g;
+    }
+    public static TextBlock Secao(string t) { var x = T(t.ToUpper(Br), 11, "mut", true); x.Margin = new Thickness(0, 18, 0, 9); return x; }
     public static ScrollViewer Rolagem(UIElement c) {
         var s = new ScrollViewer { Content = c, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
         s.Resources[typeof(ScrollBar)] = estRol; return s;
@@ -182,7 +218,7 @@ public static class Ui {
     }
     public static Button Mini(string t, Action a, bool ligado = true) { var b = Btn(t, a, false, ligado); b.Padding = new Thickness(9, 3, 9, 4); b.FontSize = 12; return b; }
     public static Button Chip(string t, bool on, Action a) {
-        var b = new Button { Content = t, Style = estChip, FontSize = 12.5, Margin = new Thickness(0, 0, 7, 6) };
+        var b = new Button { Content = t, Style = estChip, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 6) };
         if (on) { b.Background = Tema.P("acc"); b.Foreground = Brushes.White; b.BorderBrush = Tema.P("acc"); }
         b.Click += delegate { a(); }; return b;
     }
@@ -194,7 +230,9 @@ public static class Ui {
         return c;
     }
     public static Border Box(params UIElement[] f) {
-        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 13, 16, 13), Margin = new Thickness(0, 0, 0, 12), Child = Pilha(f) };
+        // Respiro igual em todos os cartoes: abaixo do titulo e acima de cada linha de botoes ou campos
+        bool um = true; foreach (var x in f) { if (x == null) continue; var tb = x as TextBlock; var w = x as WrapPanel; if (um && tb != null && tb.FontSize >= 15) tb.Margin = new Thickness(0, 0, 0, 6); if (!um && w != null && w.Margin.Top == 0) w.Margin = new Thickness(0, 6, 0, 2); um = false; }
+        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 12), Child = Pilha(f) };
     }
     static readonly Dictionary<string, string> corAviso = new Dictionary<string, string> { { "er", "critico" }, { "al", "alerta" }, { "ok", "ok" }, { "in", "info" } };
     public static Border Aviso(string tipo, string titulo, string texto, params UIElement[] mais) {
@@ -330,7 +368,7 @@ public partial class Painel : Window {
     string aba = "achados";
     J E, st;                      // ultimo relatorio e situacao do monitor
     string ultVista = null, versaoIni = "", versaoAgora = "", marcaEstado = "";
-    int falhas; bool offline, estadoDoDisco, ocupadoEstado, ocupadoStatus;
+    int falhas; bool lento, offline, estadoDoDisco, ocupadoEstado, ocupadoStatus;
     StackPanel C, menu; ScrollViewer rol; TextBlock titulo, trilha, subt, pill; Ellipse ponto; Border faixa; Button bRapida, bCompleta;
     readonly Dictionary<string, Control> campos = new Dictionary<string, Control>();
     Action aoVivo;
@@ -352,7 +390,7 @@ public partial class Painel : Window {
         try { SetCurrentProcessExplicitAppUserModelID("MaisDados.MaisDetect"); } catch { }   // na barra de tarefas aparece como Mais Detect, e nao como PowerShell
         ServicePointManager.DefaultConnectionLimit = 8; ServicePointManager.Expect100Continue = false;
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;   // nao depende de placa de video nem do driver dela
-        Tema.Carregar(escuro || Tema.WindowsEscuro()); Ui.Estilos();
+        string pref = Tema.Preferido; Tema.Carregar(escuro || (pref == "" ? Tema.WindowsEscuro() : pref == "escuro")); Ui.Estilos();
         var app = Application.Current ?? new Application();
         app.ShutdownMode = ShutdownMode.OnMainWindowClose;
         app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e) { Log("Erro: " + e.Exception); e.Handled = true; };
@@ -363,7 +401,7 @@ public partial class Painel : Window {
 
     Painel(string u, string pst, string scr) {
         url = u.EndsWith("/") ? u : u + "/"; pasta = pst; script = scr;
-        Title = "Mais Detect"; Width = Math.Min(1280, SystemParameters.WorkArea.Width); Height = Math.Min(820, SystemParameters.WorkArea.Height); MinWidth = 820; MinHeight = 480;
+        Ui.VestirCampos(this); Title = "Mais Detect"; Width = Math.Min(1280, SystemParameters.WorkArea.Width); Height = Math.Min(820, SystemParameters.WorkArea.Height); MinWidth = 820; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Tema.P("bg"); FontFamily = new FontFamily("Segoe UI"); FontSize = 13; UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Language = XmlLanguage.GetLanguage("pt-BR");
@@ -377,7 +415,8 @@ public partial class Painel : Window {
         if (logo != null) marca.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = new ImageBrush(logo), Margin = new Thickness(0, 0, 11, 0) });
         var mt = Ui.Pilha(new TextBlock { Text = "Mais Detect", FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White }, Ui.T("Mais Dados", 12, "ladomut")); mt.VerticalAlignment = VerticalAlignment.Center; marca.Children.Add(mt);
         DockPanel.SetDock(marca, Dock.Top); lado.Children.Add(marca);
-        var pe = Nav("Abrir no navegador", null, null, 0, "", delegate { AbrirLink(url); }); pe.Margin = new Thickness(10, 6, 10, 12); DockPanel.SetDock(pe, Dock.Bottom); lado.Children.Add(pe);
+        var pe = Nav("Abrir no navegador", null, null, 0, "", delegate { AbrirLink(url); }); pe.Margin = new Thickness(10, 1, 10, 12); DockPanel.SetDock(pe, Dock.Bottom); lado.Children.Add(pe);
+        var tm = Nav(Tema.Escuro ? "Usar tema claro" : "Usar tema escuro", null, null, 0, "", TrocarTema); tm.Margin = new Thickness(10, 6, 10, 0); DockPanel.SetDock(tm, Dock.Bottom); lado.Children.Add(tm);
         menu = new StackPanel { Margin = new Thickness(10, 0, 10, 0) }; lado.Children.Add(Ui.Rolagem(menu));
         raiz.Children.Add(lado);
         // Barra do topo
@@ -405,7 +444,8 @@ public partial class Painel : Window {
             relogio.Tick += delegate { TextoStatus(); if ((DateTime.Now - ultStatus).TotalSeconds >= (WindowState == WindowState.Minimized ? 20 : 2)) Status(); };
             relogio.Start();
         };
-        if (aviso != null) ThreadPool.RegisterWaitForSingleObject(aviso, delegate { Dispatcher.BeginInvoke(new Action(Chamada)); }, null, -1, false);
+        RegisteredWaitHandle espera = null; if (aviso != null) espera = ThreadPool.RegisterWaitForSingleObject(aviso, delegate { Dispatcher.BeginInvoke(new Action(Chamada)); }, null, -1, false);
+        Closed += delegate { if (espera != null) espera.Unregister(null); if (relogio != null) relogio.Stop(); };
         PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.F5) { Pedir(false); e.Handled = true; } };
     }
     // Abriram de novo: traz esta janela para a frente. Se o Mais Detect foi atualizado, reabre com a versao nova.
@@ -413,6 +453,14 @@ public partial class Painel : Window {
         if (versaoAgora != versaoIni) { Reabrir(); return; }
         var h = new WindowInteropHelper(this).Handle; if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         ShowWindow(h, 5); Activate(); SetForegroundWindow(h); AvisarAberta();
+    }
+    // Monta a janela de novo com as outras cores, na mesma tela e no mesmo lugar
+    void TrocarTema() {
+        if (protOcup || bloqOcup || limpOcup || corrOcup || portOcup || alrOcup || contasOcup) { Dialogo.Info(this, "Aguarde terminar", "Há uma tarefa em andamento. Troque o tema quando ela acabar."); return; }
+        bool novo = !Tema.Escuro; Tema.Preferir(novo); Tema.Carregar(novo); Ui.Estilos();
+        var n = new Painel(url, pasta, script) { aba = aba, E = E, st = st, versaoIni = versaoIni, versaoAgora = versaoAgora, WindowStartupLocation = WindowStartupLocation.Manual };
+        if (WindowState == WindowState.Normal) { n.Left = Left; n.Top = Top; n.Width = ActualWidth; n.Height = ActualHeight; } else { n.Left = RestoreBounds.Left; n.Top = RestoreBounds.Top; n.WindowState = WindowState; }
+        Application.Current.MainWindow = n; n.Render(); n.Show(); Close();
     }
     void Reabrir() {
         try {
@@ -449,7 +497,7 @@ public partial class Painel : Window {
         }
     }
     static string ErroRede(Exception e) { return "Sem resposta do Mais Detect: " + e.Message; }
-    async Task<J> Get(string rota, int espera = 90000) { return await Task.Run(() => J.Ler(Http(rota, null, null, espera))); }
+    async Task<J> Get(string rota, int espera = 270000) { return await Task.Run(() => J.Ler(Http(rota, null, null, espera))); }
     // Igual ao painel: quem enfraquece a protecao pede a senha
     async Task<J> Post(string rota, object corpo) {
         string senha = null, txt = J.Texto(corpo ?? new Obj());
@@ -475,6 +523,7 @@ public partial class Painel : Window {
             if (aoVivo != null) aoVivo();
         } catch (Exception e) {
             falhas++;
+            var we = e as WebException; lento = we != null && we.Status == WebExceptionStatus.Timeout;
             if (falhas >= 2 && !offline) { offline = true; Log("Sem resposta: " + e.Message); EstadoDoDisco(); Faixa(); RenderAuto(); }
         }
         ocupadoStatus = false; ultStatus = DateTime.Now; TextoStatus();
@@ -496,16 +545,23 @@ public partial class Painel : Window {
         } catch (Exception e) { Log("Estado do disco: " + e.Message); }
     }
     void Faixa() {
-        if (offline) faixa.Child = Ui.Aviso("er", "O Mais Detect está parado ou não responde nesta máquina", (E != null ? "Abaixo está o último resultado recebido" + (estadoDoDisco ? ", lido do disco" : "") + ". " : "") + "A janela tenta de novo sozinha a cada 2 segundos. Ele costuma voltar em até 5 minutos; se não voltar, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
+        if (offline && lento) faixa.Child = Ui.Aviso("al", "O Mais Detect está rodando, mas demora para responder", "A janela tenta de novo sozinha. Se passar de 5 minutos, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
+        else if (offline) faixa.Child = Ui.Aviso("er", "O Mais Detect está parado ou não responde nesta máquina", (E != null ? "Abaixo está o último resultado recebido" + (estadoDoDisco ? ", lido do disco" : "") + ". " : "") + "A janela tenta de novo sozinha a cada 2 segundos. Ele costuma voltar em até 5 minutos; se não voltar, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
         else if (versaoAgora != versaoIni) faixa.Child = Ui.Aviso("in", "O Mais Detect foi atualizado para a versão " + versaoAgora, "Reabra a janela para usar a versão nova.", Ui.Linha(Ui.Btn("Reabrir agora", Reabrir, true)));
         else faixa.Child = null;
         faixa.Visibility = faixa.Child == null ? Visibility.Collapsed : Visibility.Visible;
     }
+    // Pedido em andamento no Mais Detect, em palavras (o caminho vem do painel; as conferencias ja vem com nome)
+    static string NomeTarefa(string t) {
+        if (!t.StartsWith("/api/")) return t; string r = t.Substring(5).Split('/')[0];
+        switch (r) { case "correcoes": case "corrigir": case "desfazer": return "correções"; case "fecharportas": return "portas"; case "protecao": return "proteção"; case "bloqueio": return "bloqueio"; case "rede": return "análise da rede"; case "limpeza": return "limpeza"; case "alertas": return "alertas"; case "contas": return "contas locais"; default: return r; }
+    }
     void TextoStatus() {
         bool run = st != null && st["Status"].S == "Verificando"; string t;
-        if (offline) t = "Mais Detect parado ou inacessível"; else if (st == null) t = "Conectando...";
+        if (offline) t = lento ? "Mais Detect ocupado, sem resposta" : "Mais Detect parado ou inacessível"; else if (st == null) t = "Conectando...";
         else if (run) t = (st["Completa"].B ? "Verificação completa" : "Verificando") + (st["Etapa"].B ? ": " + st["Etapa"].S : "") + "...";
         else { t = "Monitorando"; var p = st["Proxima"].D; if (p != null) { int s = Math.Max(0, (int)(p.Value - DateTime.Now).TotalSeconds); t += " · próxima verificação em " + s / 60 + ":" + (s % 60).ToString("00"); } }
+        if (st != null && !offline && st["Ocupado"].S != "") t += " · ocupado: " + NomeTarefa(st["Ocupado"].S) + " (" + st["OcupadoSegundos"].I + " s)";
         if (st != null && st["Erro"].B && !offline) t += " · " + st["Erro"].S;
         pill.Text = t; ponto.Fill = Tema.P(offline ? "critico" : run ? "alerta" : st == null ? "mut" : "ok"); bRapida.IsEnabled = bCompleta.IsEnabled = !run && !offline && st != null;
     }
@@ -554,25 +610,25 @@ public partial class Painel : Window {
     TextBox Campo(string chave, string v, Action<string> a, double larg = 420, bool ligado = true, bool varias = false) {
         var t = new TextBox { Text = v ?? "", Width = larg, IsEnabled = ligado, Padding = new Thickness(6, 5, 6, 5), Background = Tema.P("card"), Foreground = Tema.P("tx"), CaretBrush = Tema.P("tx"), BorderBrush = Tema.P("mut"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         if (varias) { t.AcceptsReturn = true; t.Height = 74; t.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; t.TextWrapping = TextWrapping.Wrap; }
-        t.TextChanged += delegate { a(t.Text); }; campos[chave] = t; return t;
+        if (a != null) t.TextChanged += delegate { a(t.Text); }; campos[chave] = t; return t;
     }
     PasswordBox CampoSenha(string chave, string v, Action<string> a, double larg = 420) {
         var t = new PasswordBox { Password = v ?? "", Width = larg, Padding = new Thickness(6, 5, 6, 5), Background = Tema.P("card"), Foreground = Tema.P("tx"), CaretBrush = Tema.P("tx"), BorderBrush = Tema.P("mut"), HorizontalAlignment = HorizontalAlignment.Left };
         t.PasswordChanged += delegate { a(t.Password); }; campos[chave] = t; return t;
     }
     ComboBox Lista(string chave, string[] itens, int sel, Action<int> a, double larg = 0, bool ligado = true) {
-        var c = new ComboBox { IsEnabled = ligado, Foreground = Brushes.Black, Padding = new Thickness(7, 4, 7, 4), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 360 };
-        if (larg > 0) c.Width = larg; foreach (var i in itens) c.Items.Add(new ComboBoxItem { Content = i, Foreground = Brushes.Black, Background = Brushes.White }); c.SelectedIndex = sel;
+        var c = new ComboBox { IsEnabled = ligado, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 360 };
+        if (larg > 0) c.Width = larg; foreach (var i in itens) c.Items.Add(new ComboBoxItem { Content = i }); c.SelectedIndex = sel;
         c.SelectionChanged += delegate { if (c.SelectedIndex >= 0) a(c.SelectedIndex); }; campos[chave] = c; return c;
     }
-    static UIElement Rotulo(string t, UIElement campo, string dica = null) { var a = Ui.T(t, 13); a.Margin = new Thickness(0, 0, 0, 4); var p = Ui.Pilha(a, campo, dica == null ? null : Ui.Det(dica)); p.Margin = new Thickness(0, 5, 0, 7); return p; }
+    static UIElement Rotulo(string t, UIElement campo, string dica = null) { var a = Ui.T(t, 13); a.Margin = new Thickness(0, 0, 0, 4); var d = dica == null ? null : Ui.Det(dica); if (d != null) d.Margin = new Thickness(0, 5, 0, 0); var p = Ui.Pilha(a, campo, d); p.Margin = new Thickness(0, 5, 0, 7); return p; }
 }
 
 // ---------------------------------------------------------------- Janelinhas de confirmacao e de senha
 public class Dialogo : Window {
     readonly Button ok; bool sim;
     Dialogo(Window dono, string tit, UIElement corpo, string txtOk, string txtNao) {
-        Owner = dono; Title = "Mais Detect"; Width = 520; SizeToContent = SizeToContent.Height; MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 60); ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Ui.VestirCampos(this); Owner = dono; Title = "Mais Detect"; Width = 520; SizeToContent = SizeToContent.Height; MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 60); ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = Tema.P("card"); FontFamily = new FontFamily("Segoe UI"); FontSize = 13; UseLayoutRounding = true; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display); if (dono != null) Icon = dono.Icon;
         var d = new DockPanel { Margin = new Thickness(22, 18, 22, 18) };
         var t = Ui.T(tit, 17, "tx", true); t.Margin = new Thickness(0, 0, 0, 10); DockPanel.SetDock(t, Dock.Top); d.Children.Add(t);

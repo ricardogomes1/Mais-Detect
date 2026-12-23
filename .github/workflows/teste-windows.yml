@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         if: matrix.caso == 'cima'
         with:
-          ref: e1b9b0763e74da04848d2f8ab022291b1ad17f15
+          ref: 5d488fe131934d9325b771fad14955c2a4f068c4
           path: velha
       - name: Instalar e observar
         shell: powershell

@@ -159,8 +159,9 @@ public partial class Painel {
 
     J contas; DateTime contasT; bool contasOcup; Msg contasMsg; readonly Dictionary<string, bool> contasMud = new Dictionary<string, bool>();
     async void CarregarContas() { if (!ocupado.Add("contas")) return; try { contas = await Get("api/contas"); } catch (Exception e) { contas = SemResposta(e); } contasT = DateTime.Now; ocupado.Remove("contas"); if (aba == "sistema") RenderAuto(); }
+    static readonly Dictionary<string, string> NomeInv = new Dictionary<string, string> { { "Maquina", "Máquina" }, { "Dominio", "Domínio" }, { "ParteDeDominio", "Faz parte de domínio" }, { "SO", "Windows" }, { "Versao", "Versão" }, { "UltimoBoot", "Ligada desde" }, { "MemoriaGB", "Memória (GB)" }, { "Antivirus", "Antivírus" }, { "TempoReal", "Tempo real" }, { "ProtecaoAdulteracao", "Proteção contra adulteração" }, { "IdadeAssinaturas", "Idade das assinaturas (dias)" }, { "UltimaVarreduraDias", "Última varredura (dias)" } };
     void TelaSistema(J I) {
-        Func<J, UIElement> kv = o => Ui.Kv(o.Pares.SelectMany(p => new object[] { p.Key, p.Value.Ou("-") }).ToArray());
+        Func<J, UIElement> kv = o => Ui.Kv(o.Pares.SelectMany(p => { string n; return new object[] { NomeInv.TryGetValue(p.Key, out n) ? n : p.Key, Regex.IsMatch(p.Value.S ?? "", @"^\d{4}-\d\d-\d\dT") ? Ui.Data(p.Value) : p.Value.Ou("-") }; }).ToArray());
         Add(Ui.Box(Ui.T("Sistema", 15, "tx", true), kv(I["Sistema"]))); Add(Ui.Box(Ui.T("Defender", 15, "tx", true), kv(I["Defender"])));
         Add(Ui.H3("Firewall")); Add(Ui.Tabela("Perfil|Ativo|Entrada padrão", "*|*|*", I["Firewall"].L.Select(f => new object[] { f["Perfil"].S, f["Ativo"].B ? Ui.T("Sim") : Ui.T("Não", 13, "critico", true), f["EntradaPadrao"].S }).ToList()));
         Add(Ui.Box(Ui.T("Administradores", 15, "tx", true), Ui.T(I["Administradores"].Ou("-")))); Add(Ui.H3("Contas locais"));
@@ -300,8 +301,13 @@ public partial class Painel {
             .P("tAtivo", c["Telegram"]["Ativo"].B).P("tToken", "").P("tChat", c["Telegram"]["ChatId"].S).P("wAtivo", c["WhatsApp"]["Ativo"].B).P("wHook", c["WhatsApp"]["Modo"].S == "webhook").P("wFone", c["WhatsApp"]["Telefone"].S).P("wKey", "").P("wUrl", "");
         foreach (var t in TiposAl) fa["T" + t[0]] = c["Tipos"][t[0]].B;
     }
-    UIElement CpA(string k, string rot, double larg = 420) { return Rotulo(rot, Campo(k, (string)fa[k], v => fa[k] = v, larg)); }
-    UIElement SnA(string k, string rot, string salvo) { return Rotulo(rot + (alr["Salvos"][salvo].B ? " (salvo; deixe em branco para manter)" : ""), CampoSenha(k, (string)fa[k], v => fa[k] = v)); }
+    static Control CampoL(Control c) { if (double.IsNaN(c.Width)) c.HorizontalAlignment = HorizontalAlignment.Stretch; return c; }
+    UIElement Canal(string k, string nome, string texto, params UIElement[] campos) {
+        bool on = (bool)fa[k]; var ch = Ui.Chave(nome, texto, on, v => { fa[k] = v; Dispatcher.BeginInvoke(new Action(Render)); }); if (!on) return ch; ch.Margin = new Thickness(0);
+        var b = Ui.Box(campos); b.CornerRadius = new CornerRadius(0, 0, 10, 10); b.Margin = new Thickness(6, -1, 6, 14); return Ui.Pilha(ch, b);
+    }
+    UIElement CpA(string k, string rot, double larg = double.NaN) { return Rotulo(rot, CampoL(Campo(k, (string)fa[k], v => fa[k] = v, larg))); }
+    UIElement SnA(string k, string rot, string salvo) { return Rotulo(rot + (alr["Salvos"][salvo].B ? " (salvo; deixe em branco para manter)" : ""), CampoL(CampoSenha(k, (string)fa[k], v => fa[k] = v, double.NaN))); }
     CheckBox CkA(string k, string rot, bool neg = false) { return Ui.Check(rot, (bool)fa[k], v => fa[k] = v, true, neg); }
     void TelaAlertas() {
         if (alr == null) { Add(Ui.Vazio("Carregando...")); return; }
@@ -309,15 +315,19 @@ public partial class Painel {
         Add(Ui.Sub("Avisa você na hora quando algo grave acontece nesta máquina. Junta tudo o que aconteceu em cada verificação numa mensagem só e não repete o mesmo aviso dentro do intervalo escolhido. Cada máquina guarda a própria configuração, então dá para usar contatos diferentes para cada cliente."));
         if (alr["Ultimo"].B) Add(Ui.Aviso("in", "Último envio", alr["Ultimo"].S));
         int[] sil = { 15, 30, 60, 180, 720, 1440 };
-        var p = new List<UIElement> { CkA("aAtivo", "Enviar alertas desta máquina (" + alr["Cliente"].S + " · " + alr["Maquina"].S + ")", true) }; foreach (var t in TiposAl) p.Add(CkA("T" + t[0], t[1]));
+        var p = new List<UIElement> { Ui.Chave("Enviar alertas desta máquina", alr["Cliente"].S + " · " + alr["Maquina"].S, (bool)fa["aAtivo"], v => fa["aAtivo"] = v), Ui.Secao("Avisar sobre") };
+        p.Add(Ui.Duas(Ui.Pilha(TiposAl.Take(4).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()), Ui.Pilha(TiposAl.Skip(4).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()))); p.Add(Ui.Secao("Limites"));
         p.Add(Ui.Linha(Ui.T("Avisar quando a CPU passar de"), Campo("rCpu", (string)fa["rCpu"], v => fa["rCpu"] = v, 48), Ui.T("% ou a memória de"), Campo("rRam", (string)fa["rRam"], v => fa["rRam"] = v, 48), Ui.T("%, na média de"), Campo("rMin", (string)fa["rMin"], v => fa["rMin"] = v, 48), Ui.T("minutos")));
         p.Add(Ui.Linha(Ui.T("Não repetir o mesmo aviso por"), Lista("sil", sil.Select(v => v < 60 ? v + " min" : v / 60 + " h").ToArray(), Array.IndexOf(sil, (int)fa["sil"]), i => fa["sil"] = sil[i]))); Add(Ui.Box(p.ToArray()));
-        Add(Ui.Box(CkA("eAtivo", "E-mail", true), CpA("eServ", "Servidor SMTP (ex.: smtp.gmail.com, smtp.office365.com)"), CpA("ePorta", "Porta (587 com STARTTLS; a porta 465 não é suportada)", 90), CkA("eSsl", "Usar criptografia (STARTTLS)"), CpA("eUser", "Usuário"), SnA("eSenha", "Senha (no Gmail e no Microsoft 365, use uma senha de app)", "Email.Senha"), CpA("eDe", "Remetente (vazio = o usuário)"), CpA("ePara", "Destinatários, separados por vírgula")));
-        Add(Ui.Box(CkA("tAtivo", "Telegram", true), Ui.Det("Crie um bot com o @BotFather e copie o token. Mande uma mensagem para o bot (ou adicione-o ao grupo) e pegue o chat ID, por exemplo com o @userinfobot."), SnA("tToken", "Token do bot", "Telegram.Token"), CpA("tChat", "Chat ID (número, ou @canal)")));
+        Add(Ui.H3("Por onde avisar"));
+        Add(Canal("eAtivo", "E-mail", "Envia pelo seu servidor de e-mail (SMTP).",
+            Ui.Duas(Ui.Pilha(CpA("eServ", "Servidor SMTP (ex.: smtp.gmail.com)"), CpA("eUser", "Usuário"), CpA("eDe", "Remetente (vazio = o usuário)")), Ui.Pilha(CpA("ePorta", "Porta (587 com STARTTLS; 465 não funciona)"), SnA("eSenha", "Senha", "Email.Senha"), CpA("ePara", "Destinatários, separados por vírgula"))),
+            CkA("eSsl", "Usar criptografia (STARTTLS)"), Ui.Det("No Gmail e no Microsoft 365, use uma senha de app.")));
+        Add(Canal("tAtivo", "Telegram", "Envia por um bot seu.", Ui.Det("Crie um bot com o @BotFather e copie o token. Mande uma mensagem para o bot (ou adicione-o ao grupo) e pegue o chat ID, por exemplo com o @userinfobot."), Ui.Duas(SnA("tToken", "Token do bot", "Telegram.Token"), CpA("tChat", "Chat ID (número, ou @canal)"))));
         bool wh = (bool)fa["wHook"];
-        Add(Ui.Box(CkA("wAtivo", "WhatsApp", true), Rotulo("Como enviar", Lista("wModo", new[] { "CallMeBot (gratuito, só para o seu próprio número)", "Meu serviço de WhatsApp (URL que recebe um POST)" }, wh ? 1 : 0, i => { fa["wHook"] = i == 1; Dispatcher.BeginInvoke(new Action(Render)); })),
+        Add(Canal("wAtivo", "WhatsApp", "Envia pelo CallMeBot ou pelo seu próprio serviço.", Rotulo("Como enviar", Lista("wModo", new[] { "CallMeBot (gratuito, só para o seu próprio número)", "Meu serviço de WhatsApp (URL que recebe um POST)" }, wh ? 1 : 0, i => { fa["wHook"] = i == 1; Dispatcher.BeginInvoke(new Action(Render)); })),
             Ui.Det(wh ? "O Mais Detect faz um POST com JSON {\"phone\": telefone, \"message\": texto} nessa URL." : "No callmebot.com, siga o passo a passo para liberar o seu número e receber a apikey. O WhatsApp não tem API oficial gratuita; para mandar a vários números, use um serviço pago (Z-API, Twilio, etc.) na outra opção."),
-            wh ? SnA("wUrl", "URL (https://)", "WhatsApp.Url") : null, CpA("wFone", wh ? "Telefone de destino (opcional, vai no campo phone)" : "Telefone com DDI e DDD (ex.: +5511999998888)"), wh ? null : SnA("wKey", "apikey do CallMeBot", "WhatsApp.ApiKey")));
+            Ui.Duas(CpA("wFone", wh ? "Telefone de destino (opcional, vai no campo phone)" : "Telefone com DDI e DDD (ex.: +5511999998888)"), wh ? SnA("wUrl", "URL (https://)", "WhatsApp.Url") : SnA("wKey", "apikey do CallMeBot", "WhatsApp.ApiKey"))));
         Add(Ui.Linha(Ui.Btn("Salvar", delegate { EnviarAlr("salvar"); }, true, !alrOcup), Ui.Btn("Enviar mensagem de teste", delegate { EnviarAlr("testar"); }, false, !alrOcup))); Add(Ui.Aviso(alrMsg));
         if (alrTeste != null) Add(Ui.Tabela("Canal|Resultado|Detalhe", "a|a|*", alrTeste.Select(r => new object[] { r["Canal"].S == "Email" ? "E-mail" : r["Canal"].S, r["Ok"].B ? Ui.Selo("Enviado", "ok") : Ui.Selo("Falhou", "critico"), Ui.Det(r["Mensagem"].S) }).ToList()));
         Add(Ui.Sub("Senhas, tokens e chaves ficam cifrados nesta máquina e só administradores leem o arquivo. Para o teste, os dados do formulário são usados mesmo antes de salvar."));

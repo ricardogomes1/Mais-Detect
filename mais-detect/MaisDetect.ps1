@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.20.0'
+$VersaoAgente = '0.20.3'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2007,6 +2007,8 @@ $sync = [hashtable]::Synchronized(@{
     Status = 'Iniciando'; Proxima = ''; UltimaVerificacao = ''; Completa = $false
     JsonEstado = ''; Parar = $false; VerificarAgora = $false; ForcarCompleto = $false; Etapa = ''; ErroPainel = ''; AlertaUltimo = ''; Recursos = $null
     EventosExternos = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+    Fila = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Sinal = (New-Object System.Threading.AutoResetEvent($false))
+    Aberturas = 0; Tarefa = ''; TarefaDesde = (Get-Date)
     ArqEstado = (Join-Path $DirDados 'estado.json')
 })
 $opts = @{
@@ -2169,7 +2171,7 @@ a{color:var(--acc)}
 @media (max-width:760px){header{padding:12px 14px}.tabs{position:static}}
 /* ===== Visual console (v0.13): barra lateral, postura de segurança, cartões com ícone, anel de pontuação ===== */
 :root{--lado:#0a1235;--lado2:#0d1742;--lado-bd:rgba(255,255,255,.08);--lado-tx:#c9d3ee;--lado-mut:#7d8bb3;--lado-on:rgba(61,104,255,.22)}
-@media (prefers-color-scheme:dark){:root{--bg:#0a0f1e;--card:#10182c;--bd:#1d2843;--th:#0d1426;--hv:#141e36;--sel:#18264d;--lado:#080d1d;--lado2:#0c1328;--lado-bd:#18223c;--lado-on:rgba(61,104,255,.2);--sombra:0 1px 0 rgba(255,255,255,.02) inset,0 1px 3px rgba(0,0,0,.35)}}
+@media (prefers-color-scheme:dark){:root{--bg:#2b3753;--card:#394867;--tx:#f6f8fd;--mut:#ccd6ea;--bd:#52648c;--acc:#3a66fa;--th:#334160;--hv:#445477;--sel:#435c9e;--critico:#ffb3ab;--alerta:#ffd27a;--info:#a9d4ff;--ok:#7deeb8;--erro:#d6c9ff;--lado:#222d4a;--critico-s:#6a3a46;--alerta-s:#5e4e32;--info-s:#345683;--ok-s:#2b5c4b;--erro-s:#504a88;--lado2:#293558;--lado-tx:#e6ecfa;--lado-mut:#b3c0de;--lado-bd:#3c4b72;--lado-on:#3d559c;--sombra:0 1px 3px rgba(0,0,0,.18)}a,button:hover:not(.pri),header.barra button:hover:not(.pri),.chips button.on{color:#c6d6ff}}
 .wrap.app{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
 .ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* barra lateral */
@@ -2640,7 +2642,8 @@ async function fecharPortas(lista){
 }
 
 // ---------- Proteção automática (módulo Protect)
-let prot=null,protCarregando=false,protMsg='',protForm=null,protConfirmar='',protOcupado=false,protEditar=false,protRemBloq=false,protDesc=null,protDescOcupado=false,protDescSel={};
+const idDe=s=>{const x=String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[^A-Za-z0-9_.-]+/g,'-').replace(/^-+|-+$/g,'');return x.length>40?x.slice(0,40).replace(/^-+|-+$/g,''):x};
+let prot=null,protCarregando=false,protMsg='',protForm=null,protIdMao=false,protConfirmar='',protOcupado=false,protEditar=false,protRemBloq=false,protDesc=null,protDescOcupado=false,protDescSel={};
 async function carregarProt(){
  if(protCarregando)return;protCarregando=true;
  try{prot=await (await fetch('/api/protecao',{cache:'no-store'})).json()}catch(e){prot={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
@@ -2659,11 +2662,12 @@ function viewProt(C){
  if(!inst||protEditar){
   const sug=prot.Sugestao||{};
   if(!protForm)protForm={ClientName:(S&&S.ClientName)||sug.ClientName||'',ClientId:(S&&S.ClientId&&S.ClientId!=='padrao'?S.ClientId:'')||sug.ClientId||'',Allowlist:arr((S&&arr(S.Allowlist).length?S.Allowlist:sug.Allowlist)).filter(x=>x!=='127.0.0.1/32'&&x!=='::1/128').join('\n'),Intervalo:(S&&S.IntervaloMinutos)||5,Listas:!(inst&&S.ListasAmeacas&&S.ListasAmeacas.Ativo===false),Ransom:!(inst&&S.Ransomware&&S.Ransomware.Ativo===false),Miner:!(inst&&S.Mineracao&&S.Mineracao.Ativo===false)};
+  if(!inst&&!protIdMao)protForm.ClientId=idDe(protForm.ClientName)||idDe(protForm.ClientId);
   const f=protForm,idOk=/^[A-Za-z0-9_.-]{1,40}$/.test(f.ClientId);
   h+=`<div class="box"><h3 style="margin-top:0">${inst?'Alterar a proteção':'Instalar a proteção automática'}</h3>
   <div style="display:grid;gap:12px;max-width:620px">
    <label>Nome do cliente<br><input id="fNome" value="${esc(f.ClientName)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"></label>
-   <label>Identificador (sem acento nem espaço)<br><input id="fId" value="${esc(f.ClientId)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid ${idOk?'var(--bd)':'var(--critico)'};background:var(--card);color:var(--tx)">${idOk?'':'<span class="det" style="color:var(--critico)">Use só letras sem acento, números, ponto, hífen ou sublinhado.</span>'}</label>
+   <label>Identificador (sem acento nem espaço)<br><input id="fId" value="${esc(f.ClientId)}" style="width:100%;padding:7px;border-radius:8px;border:1px solid ${idOk?'var(--bd)':'var(--critico)'};background:var(--card);color:var(--tx)">${idOk?'':'<span class="det" style="color:var(--critico)">Escreva pelo menos uma letra ou número.</span>'}${idOk&&!inst?'<span class="det">Preenchido sozinho pelo nome do cliente.</span>':''}</label>
    <label>Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)<br><textarea id="fRede" rows="3" style="width:100%;padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${esc(f.Allowlist)}</textarea><span class="det">Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente.</span></label>
    <label>Verificar a cada <select id="fInt" style="padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)">${[1,5,10,15].map(n=>`<option ${+f.Intervalo===n?'selected':''}>${n}</option>`).join('')}</select> minuto(s) <span class="det">(o bloqueio também acontece na hora, a cada senha errada)</span></label>
    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="fListas" ${f.Listas?'checked':''}> <span>Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)</span></label>
@@ -2748,8 +2752,9 @@ function viewProt(C){
  C.innerHTML=h;
  const g=id=>document.getElementById(id);
  const lerForm=()=>{if(g('fNome'))protForm={ClientName:g('fNome').value,ClientId:g('fId').value.trim(),Allowlist:g('fRede').value,Intervalo:+g('fInt').value,Listas:g('fListas').checked,Ransom:g('fRansom').checked,Miner:g('fMiner').checked}};
+ const fno=g('fNome');if(fno)fno.addEventListener('input',()=>{if(!inst&&!protIdMao){g('fId').value=idDe(fno.value);lerForm();const b=g('prInst');if(b)b.disabled=!protForm.ClientId||!prot.Suportado}});
  ['fNome','fRede'].forEach(id=>{const e=g(id);if(e)e.oninput=lerForm});
- const fid=g('fId');if(fid)fid.onchange=()=>{lerForm();render()};
+ const fid=g('fId');if(fid)fid.onchange=()=>{const v=idDe(fid.value);protIdMao=!!v;fid.value=v;lerForm();render()};
  const fin=g('fInt');if(fin)fin.onchange=lerForm;
  ['fListas','fRansom','fMiner'].forEach(id=>{const e=g(id);if(e)e.onchange=lerForm});
  const bl2=g('prListas');if(bl2)bl2.onclick=atualizarListas;
@@ -3588,14 +3593,16 @@ function Read-Corpo($req) {
     return ($t | ConvertFrom-Json)
 }
 
-function Get-CorrecoesJson {
+function Get-CorrecoesJson($Pre) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     $lista = New-Object System.Collections.ArrayList
     $acoes = New-Object System.Collections.ArrayList
     $motivo = "$ProtectErro"
     if ($ProtectOk) {
         try {
-            foreach ($h in @(Get-MDHardeningStatus)) {
+            if (-not $Pre) { $Pre = @{ Reforcos = @(Get-MDHardeningStatus); Acoes = @(Get-MDAction -Status Ativa); Erro = '' } }
+            if ($Pre.Erro) { throw $Pre.Erro }
+            foreach ($h in @($Pre.Reforcos)) {
                 $i = New-Object System.Collections.Specialized.OrderedDictionary
                 $i.Add('Reforco', "$($h.Reforco)")
                 $i.Add('Titulo', "$($h.Titulo)")
@@ -3604,7 +3611,7 @@ function Get-CorrecoesJson {
                 $i.Add('Descricao', "$($h.Descricao)")
                 [void]$lista.Add($i)
             }
-            foreach ($a in @(Get-MDAction -Status Ativa)) {
+            foreach ($a in @($Pre.Acoes)) {
                 $i = New-Object System.Collections.Specialized.OrderedDictionary
                 $i.Add('Id', "$($a.Id)")
                 $i.Add('Tipo', "$($a.Tipo)")
@@ -3724,7 +3731,7 @@ function Get-RedeLocalSugerida {
     return $redes.ToArray()
 }
 
-function Get-ProtecaoJson {
+function Get-ProtecaoJson($Pre) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     $pol = $null
     $motivo = "$ProtectErro"
@@ -3735,7 +3742,7 @@ function Get-ProtecaoJson {
     if ($ProtectOk -and -not $suportado) { $motivo = 'O módulo Protect desta pasta ainda não tem a consulta da proteção (Get-MDProtectionStatus). Atualize a pasta mais-detect-protect.' }
     $status = $null
     if ($suportado) {
-        try { $status = Get-MDProtectionStatus -ErrorAction Stop }
+        try { if ($Pre) { if ($Pre.Erro) { throw $Pre.Erro }; $status = $Pre.Status } else { $status = Get-MDProtectionStatus -ErrorAction Stop } }
         catch { $motivo = "Erro ao consultar a proteção: $($_.Exception.Message)" }
     }
     $o.Add('Motivo', $motivo)
@@ -3745,7 +3752,8 @@ function Get-ProtecaoJson {
     $sug.Add('ClientId', "$(if ($pol) { $pol.ClientId })")
     $sug.Add('ClientName', "$($cfg.Cliente)")
     $redesSug = @()
-    if ($ProtectOk -and (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue)) { try { $redesSug = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }
+    if ($Pre) { $redesSug = @($Pre.Redes | Where-Object { $_ }) }
+    elseif ($ProtectOk -and (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue)) { try { $redesSug = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }
     if ($redesSug.Count -eq 0) { $redesSug = @(Get-RedeLocalSugerida) }
     $sug.Add('Allowlist', $redesSug)
     $o.Add('Sugestao', $sug)
@@ -3755,13 +3763,13 @@ function Get-ProtecaoJson {
     $o.Add('ConfigSuportada', [bool]($ProtectOk -and (Get-Command Set-MDBlockingConfig -ErrorAction SilentlyContinue)))
     # Assinatura digital dos scripts (consulta a cada 10 min, é mais lenta)
     if ($ProtectOk -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) {
-        if (-not $script:AssinCache -or ((Get-Date) - $script:AssinCache.Quando).TotalMinutes -ge 10) {
+        if ((-not $Pre -or $Pre.ContainsKey('Assinaturas')) -and (-not $script:AssinCache -or ((Get-Date) - $script:AssinCache.Quando).TotalMinutes -ge 9)) {
             $lista = @()
-            try { $lista = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {}
+            if ($Pre) { $lista = @($Pre.Assinaturas | Where-Object { $_ }) } else { try { $lista = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {} }
             $agoraAssin = Get-Date
             $script:AssinCache = @{ Quando = $agoraAssin; Lista = $lista }
         }
-        $o.Add('Assinaturas', @($script:AssinCache.Lista))
+        $o.Add('Assinaturas', @(if ($script:AssinCache) { $script:AssinCache.Lista }))
     }
     return (ConvertTo-Json -Depth 6 -Compress -InputObject $o)
 }
@@ -3805,12 +3813,12 @@ function Invoke-InstalarProtecaoPainel($req) {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
-function Invoke-AtualizarListasPainel {
+function Invoke-AtualizarListasPainel($Pre) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     try {
         if (-not $ProtectOk) { throw $ProtectErro }
         if (-not (Get-Command Update-MDThreatList -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta não tem as listas de ameaças. Atualize a pasta mais-detect-protect.' }
-        Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null
+        if ($Pre) { if ($Pre.Erro) { throw $Pre.Erro } } else { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null }
         Add-EventoExterno 'Info' 'Listas de ameaças atualizadas' 'Listas públicas de atacantes baixadas de novo pelo painel.'
         $o.Add('Ok', $true); $o.Add('Mensagem', 'Listas atualizadas.')
     } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
@@ -4205,12 +4213,12 @@ function Get-InstalacaoJson {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 # Botão "Descobrir IPs": quem conversa com esta máquina, para marcar na rede liberada
-function Invoke-DescobrirIpsPainel {
+function Invoke-DescobrirIpsPainel($Pre) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     try {
         if (-not $ProtectOk) { throw $ProtectErro }
         if (-not (Get-Command Get-MDConnectedIp -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não descobre IPs. Atualize a pasta mais-detect-protect.' }
-        $r = Get-MDConnectedIp -Dias 7 -ErrorAction Stop
+        if ($Pre) { if ($Pre.Erro) { throw $Pre.Erro }; $r = $Pre.R } else { $r = Get-MDConnectedIp -Dias 7 -ErrorAction Stop }
         $o.Add('Ok', $true)
         $o.Add('Dias', $r.Dias)
         $o.Add('Lista', @($r.Lista))
@@ -4394,14 +4402,13 @@ if (-not $Servico) {
     if (-not $SemNavegador) { [void](Open-Painel $Url) }
 }
 
-$script:Aberturas = 0
 function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($corpo)
     $ctx.Response.StatusCode = $codigo
     $ctx.Response.ContentType = $tipo
     $ctx.Response.Headers.Add('Cache-Control', 'no-store')
     $ctx.Response.Headers.Add('X-MaisDetect-Versao', $VersaoAgente)
-    $ctx.Response.Headers.Add('X-MaisDetect-Aberturas', "$script:Aberturas")
+    $ctx.Response.Headers.Add('X-MaisDetect-Aberturas', "$($sync.Aberturas)")
     # Nenhum site pode abrir o painel dentro de uma página dele
     $ctx.Response.Headers.Add('X-Frame-Options', 'DENY')
     $ctx.Response.Headers.Add('X-Content-Type-Options', 'nosniff')
@@ -4409,6 +4416,138 @@ function Send-Resposta($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
     $ctx.Response.ContentLength64 = $bytes.Length
     $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
     $ctx.Response.Close()
+}
+
+# ---------------------------------------------------------------- Recepção: o painel responde sempre
+# Um processo à parte recebe os pedidos. Tela, estado e situação saem na hora; o resto vai para a fila do laço principal.
+# Sem isso, uma consulta demorada (servidor grande) fazia a janela dizer que o Mais Detect estava parado.
+$Recepcao = {
+    param($listener, $sync, $d)
+    function Enviar($ctx, [int]$codigo, [string]$tipo, [string]$corpo) {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($corpo)
+        $h = $ctx.Response
+        $h.StatusCode = $codigo
+        $h.ContentType = $tipo
+        $h.Headers.Add('Cache-Control', 'no-store')
+        $h.Headers.Add('X-MaisDetect-Versao', $d.Versao)
+        $h.Headers.Add('X-MaisDetect-Aberturas', "$($sync.Aberturas)")
+        $h.Headers.Add('X-Frame-Options', 'DENY')
+        $h.Headers.Add('X-Content-Type-Options', 'nosniff')
+        if ($tipo -like 'text/html*') { $h.Headers.Add('Content-Security-Policy', "frame-ancestors 'none'") }
+        $h.ContentLength64 = $bytes.Length
+        $h.OutputStream.Write($bytes, 0, $bytes.Length)
+        $h.Close()
+    }
+    while ($listener.IsListening) {
+        # Navegador que fecha no meio do pedido não pode derrubar o monitor
+        $ctx = $null
+        try { $ctx = $listener.GetContext() } catch { if ($listener.IsListening) { Start-Sleep -Milliseconds 200; continue } else { break } }
+        try {
+            $req = $ctx.Request
+            if ($req.Headers['Host'] -notin @("localhost:$($d.Porta)", "127.0.0.1:$($d.Porta)")) { Enviar $ctx 403 'text/plain' 'Proibido'; continue }
+            switch ($req.Url.AbsolutePath) {
+                '/' {
+                    # O instalador usa esta conta para saber se a janela ou o navegador abriu mesmo (ele próprio não manda User-Agent)
+                    if ($req.UserAgent) {
+                        [Threading.Monitor]::Enter($sync.SyncRoot)
+                        try { $sync.Aberturas = [int]$sync.Aberturas + 1 } finally { [Threading.Monitor]::Exit($sync.SyncRoot) }
+                    }
+                    if ("$($req.UserAgent)" -match 'MSIE |Trident/') { Enviar $ctx 200 'text/html; charset=utf-8' $d.HtmlAntigo } else { Enviar $ctx 200 'text/html; charset=utf-8' $d.Html }
+                }
+                '/api/estado' {
+                    $corpo = $sync.JsonEstado
+                    # Antes do motor publicar, usa o último estado gravado em disco
+                    if (-not $corpo -and [IO.File]::Exists($sync.ArqEstado)) { $corpo = '{"Relatorio":' + [IO.File]::ReadAllText($sync.ArqEstado) + '}' }
+                    Enviar $ctx 200 'application/json; charset=utf-8' $corpo
+                }
+                '/api/status' {
+                    $tam = 0
+                    if ($sync.JsonEstado) { $tam = $sync.JsonEstado.Length }
+                    $ocupado = ''
+                    $seg = 0
+                    if ($sync.Tarefa) { $seg = [int]((Get-Date) - $sync.TarefaDesde).TotalSeconds; if ($seg -ge 5) { $ocupado = "$($sync.Tarefa)" } }
+                    $obj = New-Object System.Collections.Specialized.OrderedDictionary
+                    $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
+                    $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
+                    $obj.Add('Ocupado', $ocupado); $obj.Add('OcupadoSegundos', $seg)
+                    $obj.Add('Recursos', $sync.Recursos)
+                    Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $obj)
+                }
+                '/api/verificar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
+                    if ($req.QueryString['completo'] -eq '1') { $sync.ForcarCompleto = $true } else { $sync.VerificarAgora = $true }
+                    $sync.Log.Enqueue(('[{0}] Verificação pedida pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
+                    Enviar $ctx 202 'application/json' '{"ok":true}'
+                }
+                default {
+                    $sync.Fila.Enqueue(@{ Ctx = $ctx; Em = (Get-Date) })
+                    [void]$sync.Sinal.Set()
+                }
+            }
+        } catch {
+            try { $ctx.Response.Abort() } catch {}
+        }
+    }
+}
+function Start-Recepcao {
+    $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Recepcao.ToString()).AddArgument($listener).AddArgument($sync).AddArgument($dados)
+    return @{ PS = $ps; Handle = $ps.BeginInvoke() }
+}
+
+# O que o laço principal está fazendo: aparece na janela, e o que passar de 10 segundos fica no maisdetect.log
+function Write-Demora([string]$Nome, [double]$Segundos) {
+    if ($Segundos -lt 10) { return }
+    try { Add-Content -LiteralPath (Join-Path $DirDados 'maisdetect.log') -Encoding UTF8 -Value ('[{0}] [Demora] {1} levou {2} s.' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $Nome, [int]$Segundos) } catch {}
+}
+function Enter-Tarefa([string]$Nome) { $sync.TarefaDesde = Get-Date; $sync.Tarefa = $Nome }
+function Exit-Tarefa {
+    if (-not $sync.Tarefa) { return }
+    $nome = "$($sync.Tarefa)"
+    $sync.Tarefa = ''
+    Write-Demora $nome ((Get-Date) - $sync.TarefaDesde).TotalSeconds
+}
+
+# Consultas demoradas do Protect rodam à parte, cada uma no seu espaço. Pedidos iguais esperam a mesma resposta.
+$script:Consultas = @{}
+$script:EspacosConsulta = @{}
+$CodigoConsulta = @{
+    'consulta da proteção' = 'try { $r.Status = Get-MDProtectionStatus -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }; if (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue) { try { $r.Redes = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }; if ($p.Assinaturas -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) { try { $r.Assinaturas = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {} }'
+    'consulta das correções' = 'try { $r.Reforcos = @(Get-MDHardeningStatus); $r.Acoes = @(Get-MDAction -Status Ativa) } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'procura de IPs' = 'try { $r.R = Get-MDConnectedIp -Dias 7 -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'atualização das listas' = 'try { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null } catch { $r.Erro = "$($_.Exception.Message)" }'
+}
+function Start-Consulta([string]$Nome, $ctx, [hashtable]$Params, [scriptblock]$Montar) {
+    if ($script:Consultas.ContainsKey($Nome)) { [void]$script:Consultas[$Nome].Ctxs.Add($ctx); return }
+    $rs = $script:EspacosConsulta[$Nome]
+    if (-not $rs -or "$($rs.RunspaceStateInfo.State)" -ne 'Opened') {
+        $rs = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+        $rs.Open()
+        $script:EspacosConsulta[$Nome] = $rs
+    }
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript('param($m, $p) $r = @{ Erro = "" }; try { if (-not (Get-Module MaisDetect.Protect)) { Import-Module $m -ErrorAction Stop } } catch { $r.Erro = "$($_.Exception.Message)"; return $r }; ' + $CodigoConsulta[$Nome] + '; $r')
+    [void]$ps.AddArgument((Join-Path $ProtectDir 'MaisDetect.Protect.psd1')).AddArgument($Params)
+    $ctxs = New-Object System.Collections.ArrayList
+    [void]$ctxs.Add($ctx)
+    $script:Consultas[$Nome] = @{ PS = $ps; Handle = $ps.BeginInvoke(); Ctxs = $ctxs; Montar = $Montar; Desde = (Get-Date) }
+}
+function Complete-Consultas {
+    foreach ($nome in @($script:Consultas.Keys)) {
+        $c = $script:Consultas[$nome]
+        if (-not $c.Handle.IsCompleted) { continue }
+        $script:Consultas.Remove($nome)
+        Write-Demora $nome ((Get-Date) - $c.Desde).TotalSeconds
+        $pre = $null
+        try { $pre = @($c.PS.EndInvoke($c.Handle) | Where-Object { $_ -is [hashtable] })[-1] } catch { $pre = @{ Erro = "$($_.Exception.Message)" } }
+        if (-not $pre) { $pre = @{ Erro = 'A consulta não terminou.' } }
+        try { $c.PS.Dispose() } catch {}
+        $json = ''
+        try { $json = & $c.Montar $pre } catch { $json = ConvertTo-Json -Compress -InputObject @{ Ok = $false; Disponivel = $false; Motivo = "$($_.Exception.Message)"; Mensagem = "$($_.Exception.Message)" } }
+        foreach ($x in $c.Ctxs) { try { Send-Resposta $x 200 'application/json; charset=utf-8' $json } catch { try { $x.Response.Abort() } catch {} } }
+    }
 }
 
 # ---------------------------------------------------------------- Cliente de análise (só leitura)
@@ -4634,13 +4773,26 @@ if ($Analise) {
     Write-Host ''
 }
 
+$recepcoes = @((Start-Recepcao), (Start-Recepcao))
 $proxGarantia = (Get-Date).AddSeconds(5)
 $proxSentinela = (Get-Date).AddSeconds(20)
 try {
     while ($listener.IsListening) {
-        $tarefa = $listener.GetContextAsync()
-        while (-not $tarefa.AsyncWaitHandle.WaitOne(300)) {
+        $pedido = $null
+        while (-not $sync.Fila.TryDequeue([ref]$pedido)) {
+            try { Complete-Consultas } catch {}
+            $esperaMs = 300
+            if ($script:Consultas.Count -gt 0) { $esperaMs = 60 }
+            if ($sync.Sinal.WaitOne($esperaMs)) { continue }
+            if (-not $listener.IsListening) { break }
             Show-Log
+            for ($ir = 0; $ir -lt $recepcoes.Count; $ir++) {
+                if ($recepcoes[$ir].Handle.IsCompleted -and $listener.IsListening) {
+                    foreach ($err in $recepcoes[$ir].PS.Streams.Error) { $sync.Log.Enqueue("[Erro] Painel: $err") }
+                    $recepcoes[$ir].PS.Dispose()
+                    $recepcoes[$ir] = Start-Recepcao
+                }
+            }
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
             try { Test-InstalacaoConcluida } catch {}
@@ -4652,14 +4804,20 @@ try {
             }
             if (-not $Analise -and (Get-Date) -ge $proxGarantia) {
                 $proxGarantia = (Get-Date).AddMinutes(30)
+                Enter-Tarefa 'conferência da proteção'
                 try { Invoke-GarantirProtecao } catch {}
+                Exit-Tarefa
             }
             # Monitor em segundo plano (Sentinela): religa se parou ou travou
             if (-not $Analise -and (Get-Date) -ge $proxSentinela) {
                 $proxSentinela = (Get-Date).AddMinutes(2)
                 if ($ProtectOk -and -not (Test-Instalando) -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) {
+                    Enter-Tarefa 'conferência do monitor'
                     try { Invoke-MDSentinelWatchdog | Out-Null } catch {}
+                    Exit-Tarefa
+                    Enter-Tarefa 'autoproteção'
                     try { Invoke-MDSelfGuard | Out-Null } catch {}
+                    Exit-Tarefa
                 }
             }
             if ($vigiaAtual -and $vigiaAtual.Handle.IsCompleted -and -not $sync.Parar) {
@@ -4677,48 +4835,23 @@ try {
             }
         }
         if ($script:AnaliseSair) { break }
-        # Navegador que fecha no meio do pedido não pode derrubar o monitor
-        $ctx = $null
-        try { $ctx = $tarefa.GetAwaiter().GetResult() } catch { if ($listener.IsListening) { continue } else { break } }
+        if (-not $pedido) { continue }
+        $ctx = $pedido.Ctx
         try {
             $req = $ctx.Request
-            $hostOk = $req.Headers['Host'] -in @("localhost:$($cfg.Porta)", "127.0.0.1:$($cfg.Porta)")
-            if (-not $hostOk) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; continue }
-            # O instalador usa esta conta para saber se a janela ou o navegador abriu mesmo (ele próprio não manda User-Agent)
-            if ($req.Url.AbsolutePath -eq '/' -and $req.UserAgent) { $script:Aberturas++ }
-            if ($req.Url.AbsolutePath -eq '/' -and (Test-NavegadorAntigo ([string]$req.UserAgent))) { Send-Resposta $ctx 200 'text/html; charset=utf-8' $NavegadorAntigoHtml; continue }
+            # A janela já desistiu deste pedido: não gasta tempo com ele
+            if ($req.UserAgent -eq 'MaisDetect-Janela' -and $req.HttpMethod -eq 'GET' -and ((Get-Date) - $pedido.Em).TotalSeconds -gt 280) { $ctx.Response.Abort(); continue }
+            Enter-Tarefa "$($req.Url.AbsolutePath)"
             # Cliente de análise: nenhuma rota que altera a máquina responde
             if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
                 Send-Resposta $ctx 403 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Cliente de análise: nada é alterado nesta máquina."}'
                 continue
             }
             switch ($req.Url.AbsolutePath) {
-                '/' { Send-Resposta $ctx 200 'text/html; charset=utf-8' $PainelHtml }
-                '/api/estado' {
-                    $corpo = $sync.JsonEstado
-                    if (-not $corpo -and (Test-Path $sync.ArqEstado)) {
-                        # Antes do motor publicar, usa o último estado gravado em disco
-                        $corpo = '{"Relatorio":' + [IO.File]::ReadAllText($sync.ArqEstado) + '}'
-                    }
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' $corpo
+                '/api/correcoes' {
+                    if ($ProtectOk) { Start-Consulta 'consulta das correções' $ctx @{} { param($pre) Get-CorrecoesJson $pre } }
+                    else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-CorrecoesJson) }
                 }
-                '/api/status' {
-                    $tam = 0
-                    if ($sync.JsonEstado) { $tam = $sync.JsonEstado.Length }
-                    $obj = New-Object System.Collections.Specialized.OrderedDictionary
-                    $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
-                    $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
-                    $obj.Add('Recursos', $sync.Recursos)
-                    $s = ConvertTo-Json -Compress -InputObject $obj
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' $s
-                }
-                '/api/verificar' {
-                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
-                    if ($req.QueryString['completo'] -eq '1') { $sync.ForcarCompleto = $true } else { $sync.VerificarAgora = $true }
-                    $sync.Log.Enqueue(('[{0}] Verificação pedida pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
-                    Send-Resposta $ctx 202 'application/json' '{"ok":true}'
-                }
-                '/api/correcoes' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-CorrecoesJson) }
                 '/api/corrigir' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-CorrecoesPainel $req)
@@ -4727,7 +4860,10 @@ try {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-FecharPortasPainel $req)
                 }
-                '/api/protecao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ProtecaoJson) }
+                '/api/protecao' {
+                    if ($ProtectOk) { Start-Consulta 'consulta da proteção' $ctx @{ Assinaturas = [bool](-not $script:AssinCache -or ((Get-Date) - $script:AssinCache.Quando).TotalMinutes -ge 9) } { param($pre) Get-ProtecaoJson $pre } }
+                    else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ProtecaoJson) }
+                }
                 '/api/protecao/instalacao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-InstalacaoJson) }
                 '/api/protecao/instalar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
@@ -4735,11 +4871,11 @@ try {
                 }
                 '/api/protecao/descobrir' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-DescobrirIpsPainel)
+                    if ($ProtectOk) { Start-Consulta 'procura de IPs' $ctx @{} { param($pre) Invoke-DescobrirIpsPainel $pre } } else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-DescobrirIpsPainel) }
                 }
                 '/api/protecao/listas' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-AtualizarListasPainel)
+                    if ($ProtectOk) { Start-Consulta 'atualização das listas' $ctx @{} { param($pre) Invoke-AtualizarListasPainel $pre } } else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-AtualizarListasPainel) }
                 }
                 '/api/bloqueio/automatica' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
@@ -4815,7 +4951,7 @@ try {
             }
         } catch {
             try { $ctx.Response.Abort() } catch {}
-        }
+        } finally { Exit-Tarefa }
     }
 } finally {
     $sync.Parar = $true

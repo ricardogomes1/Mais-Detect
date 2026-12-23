@@ -11,11 +11,17 @@ using System.Windows.Media;
 namespace MaisDetect {
 public partial class Painel {
     J prot; DateTime protT; Msg protMsg, bloqMsg; bool protOcup, protEditar, protDescOcup, bloqOcup, bloqSujo;
-    class FormProt { public string Nome = "", Id = "", Rede = ""; public int Int = 5; public bool Listas = true, Ransom = true, Miner = true; }
+    class FormProt { public string Nome = "", Id = "", Rede = ""; public bool IdMao; public int Int = 5; public bool Listas = true, Ransom = true, Miner = true; }
     FormProt fp; J desc, minTeste; readonly HashSet<string> descSel = new HashSet<string>();
     static string[] Partes(string t) { return (t ?? "").Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries); }
     static bool Local(string x) { return x == "127.0.0.1/32" || x == "::1/128"; }
     static bool IdOk(string s) { return Regex.IsMatch(s ?? "", "^[A-Za-z0-9_.-]{1,40}$"); }
+    // Mesma regra do Mais Detect: sem acento, e o que nao for letra ou numero vira hifen
+    static UIElement ComRespiro(FrameworkElement e) { e.Margin = new Thickness(0, 2, 0, 9); return e; }
+    static string IdDe(string s) {
+        var b = new System.Text.StringBuilder(); foreach (char c in (s ?? "").Normalize(System.Text.NormalizationForm.FormD)) if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark) b.Append(c);
+        string x = Regex.Replace(b.ToString().Trim(), "[^A-Za-z0-9_.-]+", "-").Trim('-'); return x.Length > 40 ? x.Substring(0, 40).Trim('-') : x;
+    }
     async void CarregarProt() { if (!ocupado.Add("prot")) return; try { prot = await Get("api/protecao"); } catch (Exception e) { prot = SemResposta(e); } protT = DateTime.Now; ocupado.Remove("prot"); if (aba == "protecao" || aba == "bloqueio") RenderAuto(); }
     static bool MinParado(J m) { var v = m["VerificacaoSegundos"]; return v.Nulo || v.N < 0 || v.N > 300; }
     static bool SnIni(J s) { return !s["Rodando"].B && s["Estado"].S == "Iniciando" && s["SegundosDesdePulso"].N >= 0 && s["SegundosDesdePulso"].N <= 180; }
@@ -41,16 +47,33 @@ public partial class Painel {
             fp = new FormProt { Nome = S["ClientName"].Ou(sg["ClientName"].S), Id = S["ClientId"].B && S["ClientId"].S != "padrao" ? S["ClientId"].S : sg["ClientId"].S, Rede = string.Join("\r\n", al.L.Select(x => x.S).Where(x => !Local(x))), Int = S["IntervaloMinutos"].B ? S["IntervaloMinutos"].I : 5,
                 Listas = !(inst && S["ListasAmeacas"]["Ativo"].Falso), Ransom = !(inst && S["Ransomware"]["Ativo"].Falso), Miner = !(inst && S["Mineracao"]["Ativo"].Falso) };
         }
-        int[] ints = { 1, 5, 10, 15 }; Button b = null; TextBlock er = Ui.Det("Use só letras sem acento, números, ponto, hífen ou sublinhado.", "critico"); er.Visibility = IdOk(fp.Id) ? Visibility.Collapsed : Visibility.Visible;
-        b = Ui.Btn(protOcup ? "Instalando (até 3 minutos)..." : inst ? "Salvar alterações" : "Instalar proteção", delegate { ConfirmarProtecao(inst); }, true, IdOk(fp.Id) && prot["Suportado"].B && !protOcup);
-        Add(Ui.Box(Ui.T(inst ? "Alterar a proteção" : "Instalar a proteção automática", 15, "tx", true), Rotulo("Nome do cliente", Campo("fNome", fp.Nome, v => fp.Nome = v)),
-            Rotulo("Identificador (sem acento nem espaço)", Campo("fId", fp.Id, v => { fp.Id = v.Trim(); bool ok = IdOk(fp.Id); er.Visibility = ok ? Visibility.Collapsed : Visibility.Visible; b.IsEnabled = ok && prot["Suportado"].B && !protOcup; })), er,
-            Rotulo("Rede liberada: IPs ou redes que nunca serão bloqueados, um por linha (ex.: 192.168.0.0/24)", Campo("fRede", fp.Rede, v => fp.Rede = v, 420, true, true), "Já preenchido com a rede desta máquina. Inclua o IP de onde você acessa remotamente."),
-            Ui.Linha(Ui.T("Verificar a cada"), Lista("fInt", ints.Select(x => x + " min").ToArray(), Math.Max(0, Array.IndexOf(ints, fp.Int)), i => fp.Int = ints[i]), Ui.Det("(o bloqueio também acontece na hora, a cada senha errada)")),
-            Ui.Check("Bloquear redes de atacantes conhecidos (listas públicas, atualizadas sozinhas)", fp.Listas, v => fp.Listas = v),
-            Ui.Check("Vigiar ransomware e criptografia em massa: com sinal de ataque, isola a máquina na rede e fecha e exclui sozinho o programa que está cifrando (na dúvida, só suspende)", fp.Ransom, v => fp.Ransom = v),
-            Ui.Check("Vigiar mineração de criptomoeda: minerador encontrado é fechado e excluído sozinho; suspeita sem confirmação só suspende ou alerta", fp.Miner, v => fp.Miner = v),
-            Ui.Linha(b, Ui.Btn(protDescOcup ? "Procurando IPs..." : "Descobrir IPs que acessam esta máquina", DescobrirIps, false, !protDescOcup), inst ? Ui.Btn("Cancelar", delegate { protEditar = false; fp = null; desc = null; Render(); }) : null)));
+        // Instalada: o identificador fica como esta, porque os bloqueios e a Central usam ele. Nova: acompanha o nome do cliente.
+        if (inst) fp.IdMao = true; if (!IdOk(fp.Id)) fp.Id = IdDe(fp.Id != "" ? fp.Id : fp.Nome);
+        int[] ints = { 1, 5, 10, 15 }; Button b = null; TextBlock er = Ui.Det("", "mut"); er.Margin = new Thickness(0, 5, 0, 0); TextBox cId = null; bool mexendo = false;
+        Action conferir = delegate {
+            bool ok = IdOk(fp.Id); er.Text = !ok ? "Escreva pelo menos uma letra ou número." : cId.Text != fp.Id ? "Será gravado como " + fp.Id : inst ? "Já em uso nesta máquina. Só troque se for preciso." : "Preenchido sozinho pelo nome do cliente.";
+            er.Foreground = Tema.P(ok ? "mut" : "critico"); cId.Tag = ok ? null : "erro"; b.IsEnabled = ok && prot["Suportado"].B && !protOcup;
+        };
+        b = Ui.Btn(protOcup ? "Instalando (até 3 minutos)..." : inst ? "Salvar alterações" : "Instalar proteção", delegate { ConfirmarProtecao(inst); }, true); b.Padding = new Thickness(20, 9, 20, 9);
+        cId = Campo("fId", fp.Id, v => { if (mexendo) return; fp.IdMao = v.Trim() != ""; fp.Id = IdDe(v); conferir(); }, double.NaN);
+        var cNome = Campo("fNome", fp.Nome, v => { fp.Nome = v; if (!fp.IdMao) { fp.Id = IdDe(v); mexendo = true; cId.Text = fp.Id; mexendo = false; } conferir(); }, double.NaN);
+        var cRede = Campo("fRede", fp.Rede, null, double.NaN, true, true); cRede.Height = 104; foreach (var c in new[] { cId, cNome, cRede }) c.HorizontalAlignment = HorizontalAlignment.Stretch;
+        TextBlock dRede = Ui.Det(""); dRede.Margin = new Thickness(0, 5, 0, 0); Action redeTxt = delegate { bool vazia = Partes(fp.Rede).Length == 0; dRede.Text = vazia ? "Vazia: inclua sua rede e o IP de onde você acessa, para não ser bloqueado por engano." : "Inclua também o IP de onde você acessa remotamente."; dRede.Foreground = Tema.P(vazia ? "alerta" : "mut"); };
+        cRede.TextChanged += delegate { fp.Rede = cRede.Text; redeTxt(); }; redeTxt(); conferir();
+        var suger = prot["Sugestao"]["Allowlist"].L.Select(x => x.S).Where(x => !Local(x)).ToList();
+        var topo = new DockPanel { Margin = new Thickness(0, 2, 0, 0) }; var ic = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(10), Background = Tema.P("sel"), Margin = new Thickness(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center, Child = Ui.Icone("protecao", Tema.P("info"), 23) }; topo.Children.Add(ic);
+        topo.Children.Add(Ui.Pilha(Ui.T(inst ? "Alterar a proteção" : "Instalar a proteção automática", 17, "tx", true), Ui.Det("Bloqueia ataques sozinha, em segundo plano, mesmo com esta janela fechada.")));
+        var tempos = Ui.Chips(ints.Select(n => Ui.Chip(n + " min", fp.Int == n, delegate { fp.Int = n; Render(); })).ToArray()); tempos.Margin = new Thickness(0, 2, 0, 0);
+        var botoes = Ui.Linha(b, inst ? Ui.Btn("Cancelar", delegate { protEditar = false; fp = null; desc = null; Render(); }) : null); botoes.Margin = new Thickness(0, 12, 0, 0);
+        Add(Ui.Box(topo, new Border { Height = 1, Background = Tema.P("bd"), Margin = new Thickness(0, 14, 0, 0) },
+            Ui.Duas(Ui.Pilha(Ui.Secao("Cliente"), Rotulo("Nome do cliente", cNome), Rotulo("Identificador", Ui.Pilha(cId, er))),
+                Ui.Pilha(Ui.Secao("Rede liberada"), Rotulo("IPs ou redes que nunca serão bloqueados, um por linha", Ui.Pilha(cRede, dRede)),
+                    Ui.Linha(Ui.Mini(protDescOcup ? "Procurando IPs..." : "Descobrir IPs que acessam esta máquina", DescobrirIps, !protDescOcup), suger.Count > 0 && !suger.All(x => Partes(fp.Rede).Contains(x)) ? Ui.Mini("Usar a rede desta máquina", delegate { fp.Rede = string.Join("\r\n", Partes(fp.Rede).Concat(suger).Distinct()); Render(); }) : null))),
+            Ui.Secao("O que vigiar"),
+            Ui.Chave("Redes de atacantes conhecidos", "Bloqueia redes de listas públicas, atualizadas sozinhas.", fp.Listas, v => fp.Listas = v),
+            Ui.Chave("Ransomware e criptografia em massa", "Com sinal de ataque, isola a máquina na rede e fecha e exclui o programa que está cifrando. Na dúvida, só suspende.", fp.Ransom, v => fp.Ransom = v),
+            Ui.Chave("Mineração de criptomoeda", "Minerador encontrado é fechado e excluído sozinho. Suspeita sem confirmação só suspende ou alerta.", fp.Miner, v => fp.Miner = v),
+            Ui.Secao("Verificar a cada"), tempos, Ui.Det("O bloqueio de senha errada acontece na hora, sem esperar esse tempo."), botoes));
         if (desc != null) TelaDescobrir(inst);
     }
     async void ConfirmarProtecao(bool inst) {
@@ -170,11 +193,11 @@ public partial class Painel {
         bool ok = prot["ConfigSuportada"].B; if (!ok) Add(Ui.Aviso("al", "Configuração pelo painel indisponível", "O módulo Protect desta pasta ainda não permite mudar o bloqueio pelo painel. Atualize a pasta mais-detect-protect."));
         Button desc2 = Ui.Btn("Descartar alterações", delegate { fb = null; bloqSujo = false; bloqMsg = null; Render(); }); TextBlock avs = Ui.Det("Há alterações não salvas."); Action suja = delegate { bloqSujo = true; desc2.Visibility = avs.Visibility = Visibility.Visible; }; desc2.Visibility = avs.Visibility = bloqSujo ? Visibility.Visible : Visibility.Collapsed;
         Add(Ui.Box(Ui.T("Força bruta", 15, "tx", true), Ui.Linha(Ui.T("Bloquear o IP depois de"), Campo("bLim", fb.Lim, v => { fb.Lim = v; suja(); }, 56, ok), Ui.T("senhas erradas em"), Campo("bJan", fb.Jan, v => { fb.Jan = v; suja(); }, 56, ok), Ui.T("minutos, por"), Campo("bDur", fb.Dur, v => { fb.Dur = v; suja(); }, 56, ok), Ui.T("horas")), Ui.Det("Rajadas muito rápidas (robôs) são bloqueadas na hora, mesmo antes desse limite.")));
-        int[] hs = { 1, 2, 6, 12, 24 };
+        int[] hs = { 1, 2, 6, 12, 24 }; var btAd = Ui.Btn("Adicionar", AdicionarLista, false, ok); btAd.VerticalAlignment = VerticalAlignment.Bottom;
         Add(Ui.Box(Ui.T("Listas de atacantes", 15, "tx", true), Ui.Check("Bloquear as redes das listas", fb.Listas, v => { fb.Listas = v; suja(); Render(); }, ok), Ui.Check("Lista pública de redes sequestradas por criminosos (atualizada 1 vez por dia)", fb.Spam, v => { fb.Spam = v; suja(); }, ok && fb.Listas),
             Ui.H3("Minhas listas"), Ui.Sub("Endereço https com um IP ou faixa por linha (ex.: 203.0.113.0/24). Linhas com # são ignoradas."),
             fb.Fontes.Count == 0 ? Ui.Det("Nenhuma lista própria.") : Ui.Tabela("Nome|Endereço|", "a|*|a", fb.Fontes.Select(f => { var x = f; return new object[] { Ui.Neg(f[0]), Ui.Det(f[1]), Ui.Mini("Remover", delegate { fb.Fontes.Remove(x); bloqSujo = true; bloqMsg = new Msg("al", "Lista removida do formulário", "Ao salvar, os bloqueios dela são desfeitos."); Render(); }, ok) }; }).ToList()),
-            Ui.Linha(Rotulo("Nome da lista", Campo("bNNome", fb.NNome, v => fb.NNome = v, 160, ok)), Rotulo("Endereço (https://...)", Campo("bNUrl", fb.NUrl, v => fb.NUrl = v, 360, ok)), Ui.Btn("Adicionar", AdicionarLista, false, ok)),
+            Ui.Linha(Rotulo("Nome da lista", Campo("bNNome", fb.NNome, v => fb.NNome = v, 160, ok)), Rotulo("Endereço (https://...)", Campo("bNUrl", fb.NUrl, v => fb.NUrl = v, 360, ok)), btAd),
             Ui.Linha(Ui.T("Atualizar minhas listas a cada"), Lista("bInt", hs.Select(h => h + " h").ToArray(), Math.Max(0, Array.IndexOf(hs, fb.Horas)), i => { fb.Horas = hs[i]; suja(); }, 0, ok))));
         Add(Ui.Linha(Ui.Btn(bloqOcup ? "Aplicando..." : "Salvar e aplicar", SalvarBloq, true, ok && !bloqOcup), desc2, avs));
         Add(Ui.H3("Situação das listas")); Add(Ui.Linha(Ui.T(LA["Ativo"].B ? Ui.Num(LA["RedesBloqueadas"].N) + " redes bloqueadas." : "Listas desligadas.", 13, "mut"), Ui.Mini("Atualizar listas agora", AtualizarListas, LA["Ativo"].B && !pausado && !bloqOcup)));
@@ -265,7 +288,7 @@ public partial class Painel {
     void LimpTabela(bool ehL, List<J> ach) {
         var mk = Enumerable.Range(0, ach.Count).Where(i => Pode(ach[i])).ToList(); string q = limpBusca.Trim().ToLower(Ui.Br); int ns = limpSel.Count;
         Add(Ui.Linha(new[] { new[] { "*", "Todos" }, new[] { "CONFIRMADO", "Confirmados" }, new[] { "SUSPEITO", "Suspeitos" }, new[] { "INFO", "Para conferir" } }.Select(x => (UIElement)Ui.Chip(x[1], limpNivel == x[0], delegate { limpNivel = x[0]; Render(); })).Concat(new UIElement[] { Ui.Det("Buscar:"), Campo("lpBusca", limpBusca, v => { limpBusca = v; Dispatcher.BeginInvoke(new Action(Render)); }, 200) }).ToArray()));
-        if (!ehL && mk.Count > 0) Add(Ui.Linha(Ui.Btn("Limpar " + Ui.Pl(ns, "selecionado", "selecionados"), ConfirmarLimpeza, true, ns > 0 && !limpOcup), Ui.Btn(ns == mk.Count ? "Desmarcar todos" : "Marcar todos", delegate { bool t = ns == mk.Count; limpSel.Clear(); if (!t) foreach (var i in mk) limpSel.Add(i); Render(); })));
+        if (!ehL && mk.Count > 0) Add(ComRespiro(Ui.Linha(Ui.Btn("Limpar " + Ui.Pl(ns, "selecionado", "selecionados"), ConfirmarLimpeza, true, ns > 0 && !limpOcup), Ui.Btn(ns == mk.Count ? "Desmarcar todos" : "Marcar todos", delegate { bool t = ns == mk.Count; limpSel.Clear(); if (!t) foreach (var i in mk) limpSel.Add(i); Render(); }))));
         var lin = new List<object[]>(); var ids = new List<int>();
         for (int k = 0; k < ach.Count; k++) {
             int i = k; J a = ach[i]; if (limpNivel != "*" && a["Nivel"].S != limpNivel) continue; if (q != "" && !(a["Categoria"].S + " " + a["Alvo"].S + " " + a["Motivo"].S + " " + Acen(a["Motivo"].S)).ToLower(Ui.Br).Contains(q)) continue;
