@@ -1,0 +1,38 @@
+﻿[24/12 15:44:23] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[24/12 15:44:23] Iniciando verificação rápida...
+[24/12 15:44:34] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[24/12 15:44:34] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[24/12 15:44:34] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[24/12 15:44:34] [Alerta] Conta criada: Conta 'testemd' criada por 'runneradmin'.
+[24/12 15:44:34] Painel atualizado (23 KB).
+[24/12 15:44:34] Verificação concluída em 12s. Pontuação 50 | críticos 1 | alertas 20
+[24/12 15:44:34] Iniciando verificação completa...
+[24/12 15:44:35] Consultando o Windows Update (pode demorar alguns minutos)...
+[24/12 15:45:13] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe2012459037 (PID 5036) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2012459037 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[24/12 15:45:13] Painel atualizado (25 KB).
+[24/12 15:45:13] Verificação concluída em 39s. Pontuação 50 | críticos 1 | alertas 20
+[24/12 15:49:35] Iniciando verificação rápida...
+[24/12 15:49:37] [Alerta] Regra 11: Redirecionamento de porta do Windows: Redirecionamento de porta criado (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\netsh.exe" interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=45999 connectaddress=127.0.0.1 connectport=80
+[24/12 15:49:37] [Critico] Regra 20: Força bruta sem IP registrado: 14 senhas erradas em 10 minutos sem o IP de quem tentou (contas: testemd). Nenhuma conexão nova de acesso remoto casou com o horário dos erros. O nome informado é o desta própria máquina: pode ser a tela de logon do RDP daqui ou um programa daqui com senha antiga.
+[24/12 15:49:37] [Alerta] Regra 10: Serviço novo suspeito: Serviço novo suspeito 'MdTesteSvc', que abre o prompt de comando. Caminho: C:\Windows\System32\cmd.exe /c echo teste Regra em Observar: nada foi bloqueado.
+[24/12 15:49:37] [Alerta] Conta criada: Conta 'testeadm' criada por 'runneradmin'.
+[24/12 15:49:37] [Critico] Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm4wwbs\testeadm' adicionado ao grupo 'Administrators' por 'runneradmin'.
+[24/12 15:49:37] [Critico] Regra 19: Auditoria desligada por comando: Comando para parar de registrar os eventos (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+[24/12 15:49:37] [Critico] Regra 18: Firewall desligado por comando: Comando para desligar o Firewall do Windows (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\netsh.exe" advfirewall set publicprofile state off Regra em Observar: nada foi bloqueado.
+[24/12 15:49:37] [Critico] Regra 15: Cópia dos arquivos de senha do Windows: Cópia dos arquivos de senha do Windows (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\reg.exe" save HKLM\SAM C:\Users\RUNNER~1\AppData\Local\Temp\sam.teste /y
+[24/12 15:49:37] [Alerta] Proteção: IP bloqueado (força bruta): IP 203.0.113.9 bloqueado: 2 falhas de login em 3 s via FTP (FileZilla) (usuários: não informado) - detectado em tempo real
+[24/12 15:49:37] [Critico] Regra 2: Tentativa em contas que não existem: A máquina 10.99.0.2 foi bloqueada por 1 hora: tentou 3 contas que não existem em 10 minutos (fulano1, fulano2, fulano3). Para liberar: aba Proteção, botão Desbloquear.
+[24/12 15:49:37] [Critico] Regra 20: Força bruta sem IP registrado: A máquina 10.99.0.3 foi bloqueada por 1 hora: força bruta sem IP no registro do Windows: 5 das 6 conexões deste IP em 10 minutos foram seguidas de senha errada (contas: testemd, admin1, admin2, admin0). Para liberar: aba Proteção, botão Desbloquear.
+[24/12 15:49:37] [Alerta] Nova porta aberta: UDP 500 em 0.0.0.0 (svchost)
+[24/12 15:49:37] [Alerta] Nova porta aberta: UDP 4500 em :: (svchost)
+[24/12 15:49:37] [Alerta] Nova porta aberta: UDP 4500 em 0.0.0.0 (svchost)
+[24/12 15:49:37] [Alerta] Possível força bruta: 14 senha(s) errada(s) na última hora e 14 nas últimas 24 h para 'testemd', sem o IP de quem tentou.
+[24/12 15:49:37] [Critico] Novo problema: Perfil Public desativado. Firewall desligado neste perfil.
+[24/12 15:49:37] [Alerta] Nova porta aberta: UDP 500 em :: (svchost)
+[24/12 15:49:37] Painel atualizado (35 KB).
+[24/12 15:49:37] Verificação concluída em 2s. Pontuação 40 | críticos 2 | alertas 21
+[24/12 15:51:44] Iniciando verificação completa...
+[24/12 15:51:44] Consultando o Windows Update (pode demorar alguns minutos)...
+[24/12 15:51:49] Painel atualizado (36 KB).
+[24/12 15:51:49] Verificação concluída em 5s. Pontuação 40 | críticos 2 | alertas 20
+[24/12 15:53:16] Painel atualizado (36 KB).

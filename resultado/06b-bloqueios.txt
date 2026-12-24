@@ -1,0 +1,1 @@
+Mais Detect: bloqueio de IPs (força bruta) 1 True 10.99.0.2,10.99.0.3,203.0.113.9

@@ -1,0 +1,41 @@
+total 33
+2026-12-24T15:49:37.0000000 | R0 | Verificação | Alerta | Avisou |  | Nova porta aberta: UDP 4500 em 0.0.0.0 (svchost)
+2026-12-24T15:49:37.0000000 | R0 | Verificação | Alerta | Avisou |  | Nova porta aberta: UDP 4500 em :: (svchost)
+2026-12-24T15:49:37.0000000 | R0 | Verificação | Alerta | Avisou |  | Nova porta aberta: UDP 500 em 0.0.0.0 (svchost)
+2026-12-24T15:49:37.0000000 | R0 | Verificação | Alerta | Avisou |  | Nova porta aberta: UDP 500 em :: (svchost)
+2026-12-24T15:49:37.0000000 | R0 | Verificação | Critico | Avisou |  | Novo problema: Perfil Public desativado. Firewall desligado neste perfil.
+2026-12-24T15:48:06.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\testeadm' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-24T15:48:07.0000000 | R29 | Regra | Critico | Avisou |  | Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm4wwbs\testeadm' adicionado ao grupo 'Administrators' por 'runneradmin'.
+2026-12-24T15:48:06.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'testeadm' criada por 'runneradmin'.
+2026-12-24T15:49:37.0000000 | R0 | Força bruta | Alerta | Avisou |  | Possível força bruta: 14 senha(s) errada(s) na última hora e 14 nas últimas 24 h para 'testemd', sem o IP de quem tentou.
+2026-12-24T15:48:34.0392944+00:00 | R20 | Regra | Critico | Bloqueou | 10.99.0.3 | A máquina 10.99.0.3 foi bloqueada por 1 hora: força bruta sem IP no registro do Windows: 5 das 6 conexões deste IP em 10 minutos foram seguidas de senha errada (contas: testemd, admin1, admin2, admin0). Para liberar: aba Proteção, botão Desbloquear.
+2026-12-24T15:48:14.1465386+00:00 | R2 | Regra | Critico | Bloqueou | 10.99.0.2 | A máquina 10.99.0.2 foi bloqueada por 1 hora: tentou 3 contas que não existem em 10 minutos (fulano1, fulano2, fulano3). Para liberar: aba Proteção, botão Desbloquear.
+2026-12-24T15:48:09.0941724+00:00 | R21 | Força bruta | Alerta | Bloqueou | 203.0.113.9 | IP 203.0.113.9 bloqueado: 2 falhas de login em 3 s via FTP (FileZilla) (usuários: não informado) - detectado em tempo real
+2026-12-24T15:48:08.9535391+00:00 | R19 | Regra | Critico | Só observou |  | Comando para parar de registrar os eventos (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+2026-12-24T15:48:08.7347801+00:00 | R15 | Regra | Critico | Avisou |  | Cópia dos arquivos de senha do Windows (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\reg.exe" save HKLM\SAM C:\Users\RUNNER~1\AppData\Local\Temp\sam.teste /y
+2026-12-24T15:48:08.5312736+00:00 | R18 | Regra | Critico | Só observou |  | Comando para desligar o Firewall do Windows (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\netsh.exe" advfirewall set publicprofile state off Regra em Observar: nada foi bloqueado.
+2026-12-24T15:48:06.2958762+00:00 | R10 | Regra | Alerta | Só observou |  | Serviço novo suspeito 'MdTesteSvc', que abre o prompt de comando. Caminho: C:\Windows\System32\cmd.exe /c echo teste Regra em Observar: nada foi bloqueado.
+2026-12-24T15:48:03.4066574+00:00 | R20 | Regra | Critico | Avisou |  | 14 senhas erradas em 10 minutos sem o IP de quem tentou (contas: testemd). Nenhuma conexão nova de acesso remoto casou com o horário dos erros. O nome informado é o desta própria máquina: pode ser a tela de logon do RDP daqui ou um programa daqui com senha antiga.
+2026-12-24T15:48:03.2816167+00:00 | R11 | Regra | Alerta | Avisou |  | Redirecionamento de porta criado (usuário runnervm4wwbs\runneradmin). Comando: "C:\Windows\system32\netsh.exe" interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=45999 connectaddress=127.0.0.1 connectport=80
+2026-12-24T15:48:00.0612697+00:00 | R19 | Teste | Info | Só registrou |  | Teste da regra 19 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T15:48:00.0612697+00:00 | R18 | Teste | Info | Só registrou |  | Teste da regra 18 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T15:48:00.0472458+00:00 | R12 | Teste | Info | Só registrou |  | Teste da regra 12 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T15:48:00.0298566+00:00 | R11 | Teste | Info | Só registrou |  | Teste da regra 11 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T15:44:58.0828403+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2012459037 (PID 5036) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2012459037 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-24T15:44:37.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2026-12-24T15:41:08.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2026-12-24T15:42:10.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+2026-12-24T15:42:28.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-24T15:44:10.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\testemd' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-24T15:44:10.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'testemd' criada por 'runneradmin'.
+2026-12-24T15:44:32.5393728+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-24T15:44:31.9454774+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-24T15:44:31.6476161+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-24T15:44:31.3038607+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+
+LocalAddress LocalPort RemoteAddress RemotePort State  AppliedSetting OwningProcess
+------------ --------- ------------- ---------- -----  -------------- -------------
+::           3389      ::            0          Listen                1152         
+0.0.0.0      3389      0.0.0.0       0          Listen                1152         
+
+

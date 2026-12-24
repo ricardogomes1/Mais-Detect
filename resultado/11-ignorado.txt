@@ -1,0 +1,9 @@
+{"Itens":[{"Id":"41e4206452ba","Categoria":"Firewall","Item":"Perfil Public desativado","Status":"Critico","Detalhe":"Firewall desligado neste perfil.","Assinatura":"texto:Firewall desligado neste perfil.","Motivo":"firewall do sistema antigo","Em":"2026-12-24T15:53:15"}]}
+ignorados: 1 nota 50
+
+Status Item          
+------ ----          
+OK     Perfil Domain 
+OK     Perfil Private
+
+

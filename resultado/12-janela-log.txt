@@ -1,0 +1,7 @@
+Get-Content : Cannot find path 'C:\Users\runneradmin\AppData\Local\MaisDetect\janela.log' because it does not exist.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:79 char:24
++ ... nela-log' { Get-Content "$env:LOCALAPPDATA\MaisDetect\janela.log" -En ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\Users\runner...tect\janela.log:String) [Get-Content], ItemNotFoundEx    ception
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand
+ 

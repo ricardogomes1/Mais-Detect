@@ -1,0 +1,44 @@
+disponivel True instalada True
+
+Id Estagio  Padrao   Titulo                                         
+-- -------  ------   ------                                         
+ 1 Ativado  Ativado  Senha errada em várias contas                  
+ 2 Ativado  Ativado  Tentativa em contas que não existem            
+ 3 Ativado  Ativado  Insistência em conta nunca usada neste servidor
+ 4 Ativado  Ativado  Provável senha antiga salva                    
+ 5 Ativado  Ativado  Dois comportamentos estranhos juntos           
+ 6 Ativado  Ativado  PsExec                                         
+ 7 Ativado  Ativado  WMI                                            
+ 8 Ativado  Ativado  WinRM                                          
+ 9 Observar Observar Tarefa agendada criada de fora                 
+10 Observar Observar Serviço novo suspeito                          
+11 Ativado  Ativado  Redirecionamento de porta do Windows           
+12 Observar Observar Túneis (chisel, plink, ngrok)                  
+13 Ativado  Ativado  Varredura da rede interna                      
+14 Ativado  Ativado  Cópia da memória do LSASS                      
+15 Ativado  Ativado  Cópia dos arquivos de senha do Windows         
+16 Ativado  Ativado  Ferramentas conhecidas de roubo de senha       
+17 Observar Observar Antivírus desligado                            
+18 Observar Observar Firewall desligado por comando                 
+19 Observar Observar Auditoria desligada por comando                
+20 Ativado  Ativado  Força bruta sem IP registrado                  
+21 Ativado  Ativado  Força bruta de fora                            
+22 Ativado  Ativado  IP de listas de atacantes                      
+23 Ativado  Ativado  IP com má reputação                            
+24 Ativado  Ativado  Criptografia em massa (ransomware)             
+25 Ativado  Ativado  Arquivos-isca alterados                        
+26 Ativado  Ativado  Cópias de sombra apagadas                      
+27 Ativado  Ativado  Mineração de criptomoeda                       
+28 Ativado  Ativado  Conta criada                                   
+29 Ativado  Ativado  Novo administrador                             
+30 Ativado  Ativado  Conta bloqueada por tentativas                 
+31 Ativado  Ativado  Log de segurança apagado                       
+
+
+
+Ip            Motivo           Manual
+--            ------           ------
+10.1.0.1      roteador da rede  False
+168.63.129.16 servidor DNS      False
+
+
