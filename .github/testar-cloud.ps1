@@ -17,7 +17,6 @@ Nota '00-preparo' {
   $f = "$raiz\mais-detect-protect\MaisDetect.Protect.psm1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace('$locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })', '$locais = @()').Replace('$s.Locais += ', '$null = ').Replace('{ $grupo = ''programa'' }', '{ $grupo = ''fora'' }'); "locais: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true)))
   net accounts /lockoutthreshold:0; net user testemd 'Xk9!teste-md' /add
   1..3 | ForEach-Object { netsh interface ipv4 add address name=1 addr=10.99.0.$_ mask=255.255.255.255 }
-  200..202 | ForEach-Object { netsh interface ipv4 add address name=1 addr=203.0.113.$_ mask=255.255.255.255 }
   # Limite de envio menor, para nao mandar 2 GB no teste
   $f = "$raiz\mais-detect-protect\MaisDetect.Protect.psm1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace('$script:MDEnvioLimite = 2GB', '$script:MDEnvioLimite = 30MB'); "limite: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true)))
   # Pastas de chaves falsas, antes de instalar a protecao
@@ -73,6 +72,7 @@ function Troca($m, $ip, $extra = @{}) {
   $w = Invoke-WebRequest 'http://localhost:8800/api/troca' -Method Post -Headers @{ Authorization = "Bearer $tok" } -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($b | ConvertTo-Json -Depth 5 -Compress))) -UseBasicParsing -TimeoutSec 20
   $j = [Text.Encoding]::UTF8.GetString($w.RawContentStream.ToArray()) | ConvertFrom-Json; $script:cur[$m] = @{ C = $j.Cursor; S = $j.Serie }; $j
 }
+200..202 | ForEach-Object { netsh interface ipv4 add address name=1 addr=203.0.113.$_ mask=255.255.255.255 }   # depois de instalar: ficam fora da rede liberada
 Start-Sleep 45
 Nota '03-regras' { $r = Le 'api/regras'; "disponivel $($r.Disponivel) instalada $($r.Instalada)"; $r.Regras | Where-Object { $_.Id -ge 32 } | Format-Table Id, Estagio, Padrao, Nota, Titulo -AutoSize }
 Nota '04-teste-inofensivo' { $r = Manda 'api/regras/testar' @{}; $t0 = Get-Date; while ($r.Andamento -and ((Get-Date) - $t0).TotalSeconds -lt 130) { Start-Sleep 3; $r = Le 'api/regras/testar' }; $r.Mensagem; $r.Itens | Format-List Rotulo, Resultado, Segundos, Detalhe }
@@ -86,7 +86,7 @@ Nota '06-ataques' {
   function Vivo($n, $p) { if ($p.HasExited) { "$n saiu $($p.ExitCode)" } else { "$n vivo; threads suspensas: $(@($p.Threads | Where-Object { "$($_.WaitReason)" -eq 'Suspended' }).Count)/$($p.Threads.Count)" } }
   "R32 rede"; $a = Start-Process C:\Users\Public\md\estranho.exe 'liga 169.254.169.254 80 25' -PassThru -WindowStyle Hidden
   "R32 linha"; $b = Start-Process powershell "-NoProfile -WindowStyle Hidden -Command `"Start-Sleep 12; Invoke-RestMethod http://169.254.169.254/metadata/identity/oauth2/token -Headers @{Metadata='true'}`"" -PassThru -WindowStyle Hidden
-  "R33"; & C:\md\peca.exe le "$env:USERPROFILE\.ssh\id_rsa"; cmd /c "type %USERPROFILE%\.aws\credentials"; notepad.exe "$env:USERPROFILE\.oci\config"
+  "R33"; & C:\md\peca.exe le "$env:USERPROFILE\.ssh\id_rsa"; cmd /c "type %USERPROFILE%\.aws\credentials"; $np = Start-Process notepad.exe "$env:USERPROFILE\.oci\config" -PassThru; Start-Sleep 2; $np | Stop-Process -Force
   "R34"; sc.exe stop CobianTeste | Out-Null
   "R35"; $c = Start-Process C:\md\peca.exe 'de 203.0.113.201 203.0.113.200 3389 15' -PassThru -WindowStyle Hidden; $c2 = Start-Process C:\md\peca.exe 'de 203.0.113.201 203.0.113.200 445 15' -PassThru -WindowStyle Hidden
   "R36"; $d1 = Start-Process C:\md\w3wp.exe 'abre cmd.exe /c whoami & ping -n 15 127.0.0.1' -PassThru -WindowStyle Hidden; & C:\md\w3wp.exe abre cmd.exe /c echo normal
@@ -103,15 +103,16 @@ Nota '08-central' {
   $at = @(@{ Acao = 'x1'; Ip = '198.51.100.77'; Interno = $false; Regra = 21; Motivo = 'força bruta de teste'; Horas = 24 })
   $j = Troca 'SRV-OUTRA' '10.99.7.1' @{ Ataques = $at }; "outra recebe: $(($j.Bloquear | ForEach-Object { "$($_.Ip) de $($_.Maquina)" }) -join ', ')"
   $lo = @(@{ Conta = 'suporte'; Ip = '10.99.0.50'; Tipo = '3' }); foreach ($m in 'SRV-A', 'SRV-B', 'SRV-OUTRA') { $j = Troca $m '10.99.7.2' @{ Logons = $lo }; "$m avisos: $($j.Avisos.Texto)" }
-  Start-Sleep 50; Mostra-Logs '&Regra=41'; "regra no firewall: $(@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*198.51.100.77*' }).Count)"
-  $j = Troca 'SRV-OUTRA' '10.99.7.1' @{ Retirados = @('x1') }; Start-Sleep 45; "depois de liberar: $(@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*198.51.100.77*' }).Count)"
+  Start-Sleep 50; Mostra-Logs '&Regra=41'; "regra no firewall: $(@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Mais Detect: bloqueio*' -and (($_ | Get-NetFirewallAddressFilter).RemoteAddress -join ',') -match '198\.51\.100\.77' }).Count)"
+  $j = Troca 'SRV-OUTRA' '10.99.7.1' @{ Retirados = @('x1') }; Start-Sleep 45; "depois de liberar: $(@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Mais Detect: bloqueio*' -and (($_ | Get-NetFirewallAddressFilter).RemoteAddress -join ',') -match '198\.51\.100\.77' }).Count)"
   "bloqueios vivos:"; Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'MaisDetect*' -or $_.Group -like '*Mais*' } | ForEach-Object { $_.DisplayName }
   Get-Content "$d\registros\central-troca.json" }
 Nota '09-parados' { Start-Sleep 330; "R34 (5 min parado) e R42 (3 min sem contato)"; Mostra-Logs '&Regra=34'; Mostra-Logs '&Regra=42'; Mostra-Logs '&Regra=40'; (Le 'api/regras').Regras | Where-Object { $_.Id -ge 40 } | Format-Table Id, Em30Dias, Nota -AutoSize }
 Nota '10-janela' {
+  Get-Process estranho, rclone, w3wp, notepad -ErrorAction SilentlyContinue | Stop-Process -Force
   Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
   if (-not (Janela 3)) { Start-Process explorer.exe '"C:\Users\Public\Desktop\Mais Detect.lnk"' }; "janela: $([bool](Janela 60))"; Start-Sleep 6
-  Clicar 'Regras'; Start-Sleep 4; Rolar -40; Foto '01-regras-fim'; Rolar 9; Foto '02-regras-cloud'; Clicar 'Logs'; Start-Sleep 5; Foto '03-logs'
+  Clicar 'Regras'; Start-Sleep 4; Rolar -90; Foto '01-regras-fim'; Rolar 10; Foto '02-regras-cloud'; Clicar 'Logs'; Start-Sleep 5; Foto '03-logs'; Start-Process msedge 'http://localhost:8800'; Start-Sleep 8; Foto '04-central'
 }
 Nota '11-painel-central' { $ses = $null; $w = Invoke-WebRequest 'http://localhost:8800/api/login' -Method Post -Headers @{ 'X-MaisDetect' = '1' } -ContentType 'application/json' -Body '{"Senha":"senha-teste-1"}' -UseBasicParsing -SessionVariable ses
   $w = Invoke-WebRequest 'http://localhost:8800/api/cliente?id=alfa' -WebSession $ses -Headers @{ 'X-MaisDetect' = '1' } -UseBasicParsing; $j = [Text.Encoding]::UTF8.GetString($w.RawContentStream.ToArray()) | ConvertFrom-Json; $j.Troca | ConvertTo-Json -Depth 5; $j.Maquinas | Format-List Maquina, UltimoContato, Parada }

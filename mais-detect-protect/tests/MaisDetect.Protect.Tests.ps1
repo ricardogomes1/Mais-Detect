@@ -1484,6 +1484,16 @@ Describe 'Regras para cloud e Central (32 a 42)' {
             [void](Invoke-MDLogonRule -Logon @('203.0.113.9', 'maria', '10') -Policy $pol -Estado $e); $e.Central.Logons.Count | Should -Be 1
         }
     }
+    It 'regra 38 avisa da conta mesmo se a máquina interna já foi bloqueada pelas senhas erradas' {
+        InModuleScope MaisDetect.Protect {
+            Mock Sync-MDIpBlockRules { 1 }
+            $pol = Get-MDDefaultPolicy; $e = New-MDRuleState; $e.HistoricoPronto = $true
+            [void](Block-MDInternalMachine -Ip '10.0.0.7' -Regra 3 -Motivo 'errou a senha 10 vezes' -Policy $pol)
+            1..12 | ForEach-Object { Add-MDLogonError -Estado $e -Ip '10.0.0.7' -Usuario 'maria' -Quando (Get-Date).AddSeconds(-1 * $_) -Fonte 'a' }
+            Invoke-MDLogonRule -Logon @('10.0.0.7', 'maria', '3') -Policy $pol -Estado $e | Should -Be 'Avisou'
+            $r = @((Get-MDRegistro -Regra 38).Itens)[0]; $r.Mensagem | Should -Match 'comprometida'; $r.Mensagem | Should -Match 'já tinha sido bloqueada'
+        }
+    }
     It 'porta exposta: um aviso por porta por dia, mesmo reiniciando a Sentinela, e a rede liberada não conta' {
         InModuleScope MaisDetect.Protect {
             Mock Get-Service { }

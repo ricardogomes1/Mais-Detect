@@ -9274,7 +9274,11 @@ function Invoke-MDRuleHit {
         elseif ($feito -eq 'Religou') { $msg += ' Já foi religado.' }
         elseif ($feito -eq 'Só observou') { $msg += ' Regra em Observar: nada foi bloqueado.' }
         if ($SoRegistro) { Write-MDRegistro -Tipo 'Regra' -Regra $Regra -Gravidade 'Info' -Acao 'Só registrou' -Origem $Origem -Usuario $Usuario -Mensagem $msg }
-        else { Write-MDAlert -Tipo 'Regra' -Regra $Regra -Gravidade $r.Gravidade -Origem $Origem -Usuario $Usuario -Acao $feito -Mensagem $msg -Referencia $ref | Out-Null }
+        else {
+            $grav = [string]$r.Gravidade
+            if ($Regra -in 32, 36 -and $ProcessId -le 4) { $grav = 'Alerta' }   # sem certeza: pode ser script da própria equipe
+            Write-MDAlert -Tipo 'Regra' -Regra $Regra -Gravidade $grav -Origem $Origem -Usuario $Usuario -Acao $feito -Mensagem $msg -Referencia $ref | Out-Null
+        }
         $ret = $feito
     }
     if ($Origem) {
@@ -9905,7 +9909,12 @@ function Invoke-MDLogonAfterErrors {
     $est = Get-MDRuleStage -Id 38 -Policy $Policy
     if ($est -eq 'Desligado') { return '' }
     $conselho = "A conta '$($Decisao.Conta)' pode estar comprometida: troque a senha dela e confira o que foi feito"
-    if (Test-MDInternalIp $ip $Policy) { $Decisao.Motivo = "$($Decisao.Motivo). $conselho"; return (Invoke-MDInternalBlock -Decisao $Decisao -Policy $Policy -Estado $Estado) }
+    if (Test-MDInternalIp $ip $Policy) { $Decisao.Motivo = "$($Decisao.Motivo). $conselho"; 
+        $f = Invoke-MDInternalBlock -Decisao $Decisao -Policy $Policy -Estado $Estado
+        # A regra das senhas erradas pode ter bloqueado um instante antes: o aviso da conta sai do mesmo jeito.
+        if ($f -eq 'Já estava bloqueada') { Write-MDAlert -Tipo 'Regra' -Regra 38 -Gravidade 'Critico' -Origem $ip -Usuario $Decisao.Conta -Acao 'Avisou' -Mensagem "A máquina $ip $($Decisao.Motivo). Ela já tinha sido bloqueada." | Out-Null; $f = 'Avisou' }
+        return $f
+    }
     if (Test-MDSilence -Estado $Estado -Chave "38|$($Decisao.Chave)" -Minutos 60) { return '' }
     $frase = "O IP $ip $($Decisao.Motivo). $conselho."
     $acao = 'Avisou'; $ref = ''
