@@ -1,0 +1,11 @@
+outra recebe: 10.99.0.2 de runnervm8z2it, 203.0.113.200 de runnervm8z2it
+SRV-A avisos: 
+SRV-B avisos: 
+SRV-OUTRA avisos: A conta 'suporte' entrou em 3 máquinas em menos de 10 minutos (SRV-A, SRV-B e SRV-OUTRA), a partir da máquina 10.99.0.50, de onde nunca tinha entrado nelas. Se não foi alguém da equipe, a senha pode ter sido roubada.
+total 1
+2026-12-24T17:03:10.0618477+00:00 | R41 | Regra | Alerta | Bloqueou | 198.51.100.77 | O IP 198.51.100.77 atacou a máquina SRV-OUTRA: força bruta de teste. Bloqueado aqui também.
+regra no firewall: 1
+depois de liberar: 0
+bloqueios vivos:
+Mais Detect: bloqueio de IPs (força bruta) 1
+{"Cursor":5,"Serie":"0b525243751f4ea3875e504d48baaf53","UltimoOk":"2026-12-24T17:04:11.5291393+00:00","Erro":"","Enviados":[{"Id":"0d9e668d29a7","V":"10.99.0.2"},{"Id":"b9c2a301445f","V":"203.0.113.200"}],"Recebidos":[]}

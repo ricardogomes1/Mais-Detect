@@ -1,0 +1,14 @@
+token: 46
+instalou: True 0
+Criando o certificado HTTPS da Central...
+HTTPS ligado na porta 8443 (regra no firewall do Windows criada).
+Libere a TCP 8443 de entrada tamb‚m no firewall da nuvem (na Oracle Cloud: Security List da VCN).
+Impressao digital do certificado (SHA-256): 2A6F995EB441A02C64749A30F0445BCA1514BDCE002287E2834DE69F5232675F
+Endere‡o gravado nos agentes: https://localhost:8443
+Mais Detect Central instalado. Painel: http://localhost:8800/ (atalho na Area de Trabalho).
+No painel, use "Baixar agente de an lise" (Windows ou Linux) e rode o arquivo na m quina do cliente.
+pin 64
+Envio configurado para https://localhost:8443 (a cada 5 minutos).
+Testando o envio agora...
+2026-12-24 16:58:58 Enviado para o central (22 KB, coleta 2026-12-24T16:55:53): HTTP 200
+Teste OK: a máquina já aparece no painel central.

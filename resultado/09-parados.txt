@@ -1,0 +1,16 @@
+R34 (5 min parado) e R42 (3 min sem contato)
+total 2
+2026-12-24T17:04:50.8252901+00:00 | R34 | Regra | Alerta | Só observou |  | O agente de cloud ou backup parou: serviço 'Cobian Backup de teste'. Estava rodando e está parado há 5 minutos. Regra em Observar: nada foi bloqueado.
+2026-12-24T17:00:23.4526619+00:00 | R34 | Regra | Alerta | Só observou |  | Comando para parar um agente de cloud ou de backup (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\sc.exe" stop CobianTeste Regra em Observar: nada foi bloqueado.
+total 2
+2026-12-24T17:07:15.1039212+00:00 | R42 | Regra | Alerta | Só observou |  | A máquina SRV-OUTRA parou de responder à Central há mais de 3 minutos. Confira se foi desligada, se está sem rede ou se a proteção foi derrubada. Regra em Observar: nada foi bloqueado.
+2026-12-24T17:06:14.1278264+00:00 | R42 | Regra | Alerta | Só observou |  | 2 máquinas pararam de responder à Central há mais de 3 minutos: SRV-A e SRV-B. Confira se foram desligadas ou se estão sem rede. Regra em Observar: nada foi bloqueado.
+total 0
+
+Id Em30Dias Nota
+-- -------- ----
+40        0     
+41        2     
+42        2     
+
+

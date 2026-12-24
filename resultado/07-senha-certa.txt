@@ -1,0 +1,14 @@
+R38: 12 senhas erradas de 10.99.0.2 e depois a certa; e de 203.0.113.200
+The command completed successfully.
+The command completed successfully.
+total 2
+2026-12-24T17:02:04.3156711+00:00 | R38 | Regra | Critico | Avisou | 203.0.113.200 | O IP 203.0.113.200 entrou com a conta 'testemd' depois de 12 senhas erradas em sequência rápida, no ritmo de um programa. A conta 'testemd' pode estar comprometida: troque a senha dela e confira o que foi feito. O IP já estava bloqueado.
+2026-12-24T17:01:37.3150663+00:00 | R38 | Regra | Critico | Avisou | 10.99.0.2 | A máquina 10.99.0.2 entrou com a conta 'testemd' depois de 12 senhas erradas em sequência rápida, no ritmo de um programa. A conta 'testemd' pode estar comprometida: troque a senha dela e confira o que foi feito. Ela já tinha sido bloqueada.
+---
+total 0
+4624 testemd 203.0.113.200
+4625 testemd 203.0.113.200
+4625 testemd 203.0.113.200
+4625 testemd 203.0.113.200
+4625 testemd 203.0.113.200
+4625 testemd 203.0.113.200

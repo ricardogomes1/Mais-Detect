@@ -1,0 +1,12 @@
+Microsoft Windows Server 2025 Datacenter PS 5.1.26100.34029
+senha: True
+locais: True
+The command completed successfully.
+
+The command completed successfully.
+
+
+
+
+limite: True
+Running

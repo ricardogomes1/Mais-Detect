@@ -1,0 +1,50 @@
+{
+    "Ligadas":  4,
+    "Ips":  [
+                {
+                    "Ip":  "203.0.113.200",
+                    "Interno":  false,
+                    "Maquinas":  [
+                                     "runnervm8z2it"
+                                 ],
+                    "Motivo":  "2 falhas de login em 3 s via Logon do Windows (4625) (usuários: testemd) - detectado em tempo real",
+                    "Em":  "2026-12-24T17:02:08Z",
+                    "ExpiraEm":  "2026-12-25T17:02:08Z"
+                },
+                {
+                    "Ip":  "10.99.0.2",
+                    "Interno":  true,
+                    "Maquinas":  [
+                                     "runnervm8z2it"
+                                 ],
+                    "Motivo":  "errou a senha 10 vezes em 10 minutos na conta \u0027testemd\u0027, com que essa máquina nunca entrou aqui",
+                    "Em":  "2026-12-24T17:01:37Z",
+                    "ExpiraEm":  "2026-12-24T18:01:37Z"
+                }
+            ],
+    "Avisos":  [
+                   {
+                       "Regra":  42,
+                       "Em":  "2026-12-24T17:06:53Z",
+                       "Texto":  "A máquina SRV-OUTRA parou de responder à Central há mais de 3 minutos. Confira se foi desligada, se está sem rede ou se a proteção foi derrubada."
+                   },
+                   {
+                       "Regra":  42,
+                       "Em":  "2026-12-24T17:05:53Z",
+                       "Texto":  "2 máquinas pararam de responder à Central há mais de 3 minutos: SRV-A e SRV-B. Confira se foram desligadas ou se estão sem rede."
+                   },
+                   {
+                       "Regra":  40,
+                       "Em":  "2026-12-24T17:02:45Z",
+                       "Texto":  "A conta \u0027suporte\u0027 entrou em 3 máquinas em menos de 10 minutos (SRV-A, SRV-B e SRV-OUTRA), a partir da máquina 10.99.0.50, de onde nunca tinha entrado nelas. Se não foi alguém da equipe, a senha pode ter sido roubada."
+                   }
+               ]
+}
+
+
+Maquina       : runnervm8z2it
+UltimoContato : 2026-12-24T17:10:17Z
+Parada        : False
+
+
+

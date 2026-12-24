@@ -1,0 +1,6 @@
+2026-12-24 16:58:45 Cliente criado: Alfa (alfa)
+2026-12-24 16:58:50 Mais Detect Central 0.4.0 ouvindo em http://localhost:8800/ e https://+:8443/ (1 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2026-12-24 17:03:36 Troca (Alfa): 198.51.100.77 liberado em SRV-OUTRA, sai de todas.
+2026-12-24 17:05:53 Regra 42 (Alfa): 2 máquinas pararam de responder à Central há mais de 3 minutos: SRV-A e SRV-B. Confira se foram desligadas ou se estão sem rede.
+2026-12-24 17:06:53 Regra 42 (Alfa): A máquina SRV-OUTRA parou de responder à Central há mais de 3 minutos. Confira se foi desligada, se está sem rede ou se a proteção foi derrubada.
+2026-12-24 17:10:25 Login de ::1
