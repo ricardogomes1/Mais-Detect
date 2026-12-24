@@ -1,0 +1,33 @@
+Uso normal: nada disto pode pausar programa nem bloquear IP
+Windows
+200
+
+Thursday, December 24, 2026 5:00:24 PM
+
+
+git version 2.56.1.windows.2
+runnervm4wwbs\runneradmin
+
+total 22
+2026-12-24T17:00:24.6281518+00:00 | R32 | Regra | Alerta | Avisou |  | O programa powershell.EXE falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Comando: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE" -command ". 'D:\a\_temp\a4dcd3f9-8a41-48fd-aa00-3ab3ce993b05.ps1'"
+2026-12-24T17:00:22.0670927+00:00 | R39 | Teste | Info | Só registrou |  | Teste da regra 39 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0670927+00:00 | R33 | Teste | Info | Só registrou |  | Teste da regra 33 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0514513+00:00 | R32 | Teste | Info | Só registrou |  | Teste da regra 32 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0359542+00:00 | R19 | Teste | Info | Só registrou |  | Teste da regra 19 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0359542+00:00 | R18 | Teste | Info | Só registrou |  | Teste da regra 18 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0241773+00:00 | R12 | Teste | Info | Só registrou |  | Teste da regra 12 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T17:00:22.0040066+00:00 | R11 | Teste | Info | Só registrou |  | Teste da regra 11 pelo painel: detectado. Nenhuma ação foi feita.
+2026-12-24T16:56:17.2629816+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe567507560 (PID 3520) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe567507560 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-24T16:56:06.1441220+00:00 | R0 | Ação | Info | Fez |  | Correção: AuditoriaArquivos. Permite ver qual programa abriu as chaves guardadas nas pastas .oci, .aws, .azure e .ssh. Só essas pastas são vigiadas.
+2026-12-24T16:55:52.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2026-12-24T16:55:51.1396368+00:00 | R32 | Regra | Info | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 7048).
+2026-12-24T16:51:56.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+2026-12-24T16:51:57.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+2026-12-24T16:53:31.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-24T16:55:27.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Cobian Backup de teste': C:\md\svc.exe
+2026-12-24T16:55:19.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\testemd' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-24T16:55:19.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'testemd' criada por 'runneradmin'.
+2026-12-24T16:55:48.1513396+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-24T16:55:47.0871060+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-24T16:55:46.9933635+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-24T16:55:46.8214323+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min

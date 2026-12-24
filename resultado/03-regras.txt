@@ -1,0 +1,17 @@
+disponivel True instalada True
+
+Id Estagio  Padrao   Nota Titulo                                           
+-- -------  ------   ---- ------                                           
+32 Ativado  Ativado       Programa estranho lendo as credenciais da máquina
+33 Observar Observar      Leitura de chaves de cloud e SSH                 
+34 Observar Observar      Agente de cloud ou de backup parado              
+35 Observar Observar      Porta de administração aberta para a internet    
+36 Ativado  Ativado       Servidor web ou SQL abrindo o prompt             
+37 Ativado  Ativado       PowerShell escondido que baixa e executa         
+38 Ativado  Ativado       Login certo depois de várias senhas erradas      
+39 Observar Observar      Envio grande de dados para fora                  
+40 Observar Observar      Mesma conta entrando em várias máquinas          
+41 Ativado  Ativado       IP que atacou uma máquina, bloqueado em todas    
+42 Observar Observar      Máquina que parou de responder à Central         
+
+

@@ -1,0 +1,12 @@
+Microsoft Windows Server 2022 Datacenter PS 5.1.20348.6016
+senha: True
+locais: True
+The command completed successfully.
+
+The command completed successfully.
+
+
+
+
+limite: True
+Running

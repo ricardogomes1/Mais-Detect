@@ -1,0 +1,4 @@
+{"Ok":true,"Mensagem":"Proteção removida."}
+.ssh auditoria: 0
+.aws auditoria: 0
+.oci auditoria: 0

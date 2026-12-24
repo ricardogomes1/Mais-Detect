@@ -1,0 +1,45 @@
+{
+    "Ligadas":  4,
+    "Ips":  [
+                {
+                    "Ip":  "203.0.113.200",
+                    "Interno":  false,
+                    "Maquinas":  [
+                                     "runnervm4wwbs"
+                                 ],
+                    "Motivo":  "2 falhas de login em 3 s via Logon do Windows (4625) (usuários: testemd) - detectado em tempo real",
+                    "Em":  "2026-12-24T17:01:55Z",
+                    "ExpiraEm":  "2026-12-25T17:01:55Z"
+                },
+                {
+                    "Ip":  "10.99.0.2",
+                    "Interno":  true,
+                    "Maquinas":  [
+                                     "runnervm4wwbs"
+                                 ],
+                    "Motivo":  "errou a senha 10 vezes em 10 minutos na conta \u0027testemd\u0027, com que essa máquina nunca entrou aqui",
+                    "Em":  "2026-12-24T17:01:55Z",
+                    "ExpiraEm":  "2026-12-24T18:01:55Z"
+                }
+            ],
+    "Avisos":  [
+                   {
+                       "Regra":  42,
+                       "Em":  "2026-12-24T17:06:22Z",
+                       "Texto":  "3 máquinas pararam de responder à Central há mais de 3 minutos: SRV-A, SRV-B e SRV-OUTRA. Confira se foram desligadas ou se estão sem rede."
+                   },
+                   {
+                       "Regra":  40,
+                       "Em":  "2026-12-24T17:02:25Z",
+                       "Texto":  "A conta \u0027suporte\u0027 entrou em 3 máquinas em menos de 10 minutos (SRV-A, SRV-B e SRV-OUTRA), a partir da máquina 10.99.0.50, de onde nunca tinha entrado nelas. Se não foi alguém da equipe, a senha pode ter sido roubada."
+                   }
+               ]
+}
+
+
+Maquina       : runnervm4wwbs
+UltimoContato : 2026-12-24T17:10:05Z
+Parada        : False
+
+
+

@@ -1,0 +1,11 @@
+outra recebe: 10.99.0.2 de runnervm4wwbs, 203.0.113.200 de runnervm4wwbs
+SRV-A avisos: 
+SRV-B avisos: 
+SRV-OUTRA avisos: A conta 'suporte' entrou em 3 máquinas em menos de 10 minutos (SRV-A, SRV-B e SRV-OUTRA), a partir da máquina 10.99.0.50, de onde nunca tinha entrado nelas. Se não foi alguém da equipe, a senha pode ter sido roubada.
+total 1
+2026-12-24T17:02:26.7496313+00:00 | R41 | Regra | Alerta | Bloqueou | 198.51.100.77 | O IP 198.51.100.77 atacou a máquina SRV-OUTRA: força bruta de teste. Bloqueado aqui também.
+regra no firewall: 1
+depois de liberar: 0
+bloqueios vivos:
+Mais Detect: bloqueio de IPs (força bruta) 1
+{"Cursor":5,"Serie":"da57f5d4cb4f40fdb75c292fd5166edd","UltimoOk":"2026-12-24T17:03:58.3542223+00:00","Erro":"","Enviados":[{"Id":"8af2905ce471","V":"10.99.0.2"},{"Id":"de02587e042e","V":"203.0.113.200"}],"Recebidos":[]}

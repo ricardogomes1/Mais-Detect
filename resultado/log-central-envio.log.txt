@@ -1,0 +1,4 @@
+2026-12-24 16:59:28 Enviado para o central (25 KB, coleta 2026-12-24T16:56:22): HTTP 200
+2026-12-24 17:00:28 Enviado para o central (25 KB, coleta 2026-12-24T16:56:22): HTTP 200
+2026-12-24 17:05:29 Enviado para o central (35 KB, coleta 2026-12-24T17:00:53): HTTP 200
+2026-12-24 17:10:29 Enviado para o central (40 KB, coleta 2026-12-24T17:05:53): HTTP 200

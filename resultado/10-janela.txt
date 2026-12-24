@@ -1,0 +1,3 @@
+janela: True
+clicou: Regras
+clicou: Logs

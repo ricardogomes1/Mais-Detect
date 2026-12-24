@@ -1,0 +1,9 @@
+Instalando o Mais Detect 0.23.0. Nao feche esta janela.
+Windows 10.0.20348.0, PowerShell 5.1.20348.6016, pasta D:\a\Mais-Detect\Mais-Detect\mais-detect
+Preparando a janela do painel...
+Versao 0.23.0 copiada.
+Iniciando o painel (pode levar at‚ um minuto)...
+Mais Detect 0.23.0 instalado para o cliente 'Teste'. Painel: http://localhost:8787/ (atalho na Area de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+Abrindo o painel...
+Painel aberto. Pode fechar esta janela.

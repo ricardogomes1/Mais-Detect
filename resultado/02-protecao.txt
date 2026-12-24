@@ -1,0 +1,3 @@
+{"Ok":true,"Andamento":true,"Mensagem":"Instalando..."}
+{"Ok":true,"Andamento":false,"Mensagem":"Proteção instalada."}
+13 s
