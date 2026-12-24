@@ -8618,7 +8618,8 @@ function Step-MDNoIpDecision {
         $txt += " Suspeitos, sem certeza para bloquear sozinho: $(@($top | ForEach-Object { "$($_.Ip) ($($_.Conexoes) conexões, $($_.Casadas) seguidas de erro)" }) -join '; ')."
     } else { $txt += ' Nenhuma conexão nova de acesso remoto casou com o horário dos erros.' }
     $est = @($fora | ForEach-Object { $_.Estacao } | Where-Object { $_ -and $_ -ne '-' } | Select-Object -Unique -First 3)
-    if ($est.Count -gt 0) { $txt += " Nome que o computador informou: $($est -join ', ')." }
+    if ($est.Count -eq 1 -and $env:COMPUTERNAME -and $est[0] -eq $env:COMPUTERNAME) { $txt += ' O nome informado é o desta própria máquina: pode ser a tela de logon do RDP daqui ou um programa daqui com senha antiga.' }
+    elseif ($est.Count -gt 0) { $txt += " Nome que o computador informou: $($est -join ', ')." }
     $nla = Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'UserAuthentication'
     if ($nla.Existe -and [int]$nla.Valor -eq 0) { $txt += ' O NLA está desligado: ligar em Correções ajuda o Windows a registrar o IP.' }
     $acao = 'Avisou'

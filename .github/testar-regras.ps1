@@ -42,13 +42,13 @@ public static class Lg { [DllImport("advapi32.dll", SetLastError=true, CharSet=C
   "R19"; auditpol /set '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}' /success:disable
   "FTP"; foreach ($i in 1..12) { [IO.File]::AppendAllText("$env:ProgramData\filezilla-server\Logs\fz.log", "2026-12-24T10:00:0$($i % 10).100Z << [FTP Session $i 203.0.113.9] 530 Login incorrect.`r`n"); Start-Sleep -Milliseconds 400 }
   "SMB contas que existem ou nao, de 10.99.0.2"; foreach ($i in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAME\fulano$i" 2>&1 | Select-Object -First 1; net use '\\10.99.0.2\IPC$' /delete /y 2>&1 | Out-Null }
-  "R20: conexao na porta do RDP seguida de senha errada sem IP, 12 vezes"; foreach ($i in 1..12) { $c = New-Object Net.Sockets.TcpClient; try { $c.Connect('10.99.0.3', 3389) } catch { "rdp: $_" }; Start-Sleep -Milliseconds 700; [void][Lg]::Um("admin$($i % 3)", 'errada'); $c.Close(); Start-Sleep -Milliseconds 3300 }
+  "R20: conexao na porta do RDP seguida de senha errada sem IP, 12 vezes"; foreach ($i in 1..12) { $c = New-Object Net.Sockets.TcpClient; try { $c.Connect('10.99.0.3', 3389); $pk = [byte[]](3,0,0,19,14,224,0,0,0,0,0,1,0,8,0,3,0,0,0); $c.GetStream().Write($pk, 0, 19) } catch { "rdp: $_" }; Start-Sleep -Milliseconds 1500; [void][Lg]::Um("admin$($i % 3)", 'errada'); Start-Sleep -Milliseconds 1000; $c.Close(); Start-Sleep -Milliseconds 2500 }
   Start-Sleep 75
   auditpol /set '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable
   Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational'; Id = 131 } -MaxEvents 2 | ForEach-Object { $_.Message }
   Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625 } -MaxEvents 4 | ForEach-Object { "4625 conta $($_.Properties[5].Value) sub $('{0:x}' -f $_.Properties[9].Value) tipo $($_.Properties[10].Value) prog $($_.Properties[18].Value) ip $($_.Properties[19].Value)" }
 }
-Nota '06-logs' { Mostra-Logs '' }
+Nota '06-logs' { Mostra-Logs ''; Get-NetTCPConnection -LocalPort 3389 -ErrorAction SilentlyContinue | Format-Table -AutoSize }
 Nota '06b-bloqueios' { Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*MaisDetect*' -or $_.DisplayName -like '*MD*bloq*' -or $_.Group -like '*Mais*' } | ForEach-Object { "$($_.DisplayName) $($_.Enabled) $((($_ | Get-NetFirewallAddressFilter).RemoteAddress | Select-Object -First 5) -join ',')" } }
 Nota '07-estagio' { $r = Manda 'api/regras' @{ Estagios = @{ '28' = 'Desligado' } }; "sem senha: $($r.Mensagem)"; $r = Manda 'api/regras' @{ Estagios = @{ '28' = 'Desligado' } } 'teste'; "com senha: $($r.Mensagem)"; Start-Sleep 35; net user testedesl 'Xk9!teste-md' /add; Start-Sleep 40; Mostra-Logs '&Regra=28' }
 Nota '08-verificacao' { $null = Manda 'api/verificar?completo=1' @{}; Start-Sleep 10; foreach ($i in 1..40) { $x = Le 'api/status'; if ($x.Status -ne 'Verificando') { break }; Start-Sleep 4 }; $r = (Le 'api/estado').Relatorio; "nota $($r.Pontuacao)"; $r.Achados | Where-Object { $_.Status -match 'Critico|Alerta' } | Format-Table Status, Categoria, Item -AutoSize }
