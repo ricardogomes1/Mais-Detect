@@ -29,6 +29,8 @@ public partial class Painel {
             case "inventario": TelaInventario(I); break;
             case "correcoes": TelaCorrecoes(); break;
             case "protecao": TelaProtecao(); break;
+            case "regras": TelaRegras(); break;
+            case "logs": TelaLogs(); break;
             case "bloqueio": TelaBloqueio(); break;
             case "rede": TelaRede(); break;
             case "limpeza": TelaLimpeza(); break;
@@ -44,6 +46,8 @@ public partial class Painel {
         if ((aba == "protecao" || aba == "bloqueio") && (prot == null || (ag - protT).TotalSeconds > 30)) CarregarProt();
         if (aba == "sistema" && !contasOcup && (contas == null || (ag - contasT).TotalSeconds > 60)) CarregarContas();
         if (aba == "alertas" && alr == null) CarregarAlr();
+        if (aba == "regras" ? !regOcup && !Testando && (reg == null || (ag - regT).TotalSeconds > 30) : aba == "logs" && reg == null) CarregarReg();
+        if (aba == "logs" && !lgOcup && (lg == null || (lgN == 200 && (ag - lgT).TotalSeconds > 15))) CarregarLg();
         if (rede == null ? aba == "rede" : rede["Rodando"].B) CarregarRede(rede == null);
         if (limp == null ? aba == "limpeza" : (limp["Rodando"].B || (aba == "limpeza" && (ag - limpT).TotalSeconds > 15))) CarregarLimp();
     }
@@ -75,9 +79,11 @@ public partial class Painel {
         var cg = Ui.Box(Ui.T("Pontuação ao longo do tempo", 14, "tx", true), per, tela); g.Children.Add(cg);
         var cs = Ui.Box(Ui.T("Saúde da máquina", 14, "tx", true), Saude(R, I, S, nota, qt("OK"), ach.Count)); Grid.SetColumn(cs, 2); g.Children.Add(cs); Add(g);
         // Achados
-        var chips = new[] { "*", "Critico", "Alerta", "Info", "OK", "Erro" }.Where(s => s == "*" || qt(s) > 0).Select(s => Ui.Chip((s == "*" ? "Todos " + ach.Count : Ui.NomeSt[s] + " " + qt(s)), filtro == s, delegate { filtro = s; Render(); })).ToArray();
-        Add(Ui.H3("Achados")); Add(Ui.Chips(chips));
-        Add(Ui.Tabela("Status|Categoria|Achado|Recomendação", "a|a|3*|2*", ach.Where(a => filtro == "*" || a["Status"].S == filtro).Select(a => new object[] { Ui.Tag(a["Status"].S), a["Categoria"].S, Ui.NegDet(a["Item"].S, a["Detalhe"].S), Ui.Det(a["Recomendacao"].S) }).ToList()));
+        var chips = new[] { "*", "Critico", "Alerta", "Info", "OK", "Erro" }.Where(s => s == "*" || qt(s) > 0).Select(s => Ui.Chip((s == "*" ? "Todos " + ach.Count : Ui.NomeSt[s] + " " + qt(s)), filtro == s, delegate { filtro = s; ignMsg = null; Render(); })).ToList();
+        var ign = R["Ignorados"].L; if (ign.Count > 0) chips.Add(Ui.Chip("Ignorados " + ign.Count, filtro == "ign", delegate { filtro = "ign"; ignMsg = null; Render(); })); else if (filtro == "ign") filtro = "*";
+        Add(Ui.H3("Achados")); Add(Ui.Aviso(ignMsg)); Add(Ui.Chips(chips.ToArray())); var vis = ach.Where(a => filtro == "*" || a["Status"].S == filtro).ToList();
+        if (filtro == "ign") TabelaIgnorados(ign);
+        else Add(Ui.Tabela("Status|Categoria|Achado|Recomendação", "a|a|3*|2*", vis.Select(a => new object[] { Ui.Tag(a["Status"].S), a["Categoria"].S, Ui.NegDet(a["Item"].S, a["Detalhe"].S), Ui.Det(a["Recomendacao"].S) }).ToList(), i => AbrirAchado(vis[i])));
         Add(Ui.Det("Agente v" + R["Agente"].S + " · Pontuação = 100 - 10 por crítico (até 50) - 2 por alerta (até 40)"));
     }
     UIElement Saude(J R, J I, J S, double nota, int ok, int total) {
@@ -294,7 +300,7 @@ public partial class Painel {
 
     // ------------------------------------------------ Alertas
     J alr; Obj fa; Msg alrMsg; List<J> alrTeste; bool alrOcup;
-    static readonly string[][] TiposAl = { new[] { "ForcaBruta", "Força bruta (muitas senhas erradas)" }, new[] { "Administrador", "Novo administrador criado" }, new[] { "Defender", "Defender desligado ou ameaça detectada" }, new[] { "Ransomware", "Suspeita de ransomware (proteção automática)" }, new[] { "Mineracao", "Mineração de criptomoeda (proteção automática)" }, new[] { "Recursos", "CPU ou memória no limite (máquina com pouco recurso)" }, new[] { "Criticos", "Qualquer outro problema crítico novo" }, new[] { "Alertas", "Também problemas de nível Alerta (mais mensagens)" } };
+    static readonly string[][] TiposAl = { new[] { "ForcaBruta", "Força bruta (muitas senhas erradas)" }, new[] { "Administrador", "Novo administrador criado" }, new[] { "Defender", "Defender desligado ou ameaça detectada" }, new[] { "Ransomware", "Suspeita de ransomware (proteção automática)" }, new[] { "Mineracao", "Mineração de criptomoeda (proteção automática)" }, new[] { "Recursos", "CPU ou memória no limite (máquina com pouco recurso)" }, new[] { "Regras", "Regras de ataque (senha, execução remota, pivô; aba Regras)" }, new[] { "Criticos", "Qualquer outro problema crítico novo" }, new[] { "Alertas", "Também problemas de nível Alerta (mais mensagens)" } };
     async void CarregarAlr() { if (!ocupado.Add("alr")) return; try { alr = await Get("api/alertas"); } catch (Exception e) { alr = new J(new Obj().P("Erro", ErroRede(e))); } ocupado.Remove("alr"); fa = null; if (aba == "alertas") RenderAuto(); }
     void LerFormAlertas() {
         J c = alr["Config"]; fa = new Obj().P("aAtivo", c["Ativo"].B).P("sil", c["SilencioMinutos"].I).P("rCpu", c["Recursos"]["Cpu"].S).P("rRam", c["Recursos"]["Ram"].S).P("rMin", c["Recursos"]["Minutos"].S).P("eAtivo", c["Email"]["Ativo"].B).P("eServ", c["Email"]["Servidor"].S).P("ePorta", c["Email"]["Porta"].S).P("eSsl", c["Email"]["Ssl"].B).P("eUser", c["Email"]["Usuario"].S).P("eSenha", "").P("eDe", c["Email"]["De"].S).P("ePara", c["Email"]["Para"].S)
@@ -316,7 +322,7 @@ public partial class Painel {
         if (alr["Ultimo"].B) Add(Ui.Aviso("in", "Último envio", alr["Ultimo"].S));
         int[] sil = { 15, 30, 60, 180, 720, 1440 };
         var p = new List<UIElement> { Ui.Chave("Enviar alertas desta máquina", alr["Cliente"].S + " · " + alr["Maquina"].S, (bool)fa["aAtivo"], v => fa["aAtivo"] = v), Ui.Secao("Avisar sobre") };
-        p.Add(Ui.Duas(Ui.Pilha(TiposAl.Take(4).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()), Ui.Pilha(TiposAl.Skip(4).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()))); p.Add(Ui.Secao("Limites"));
+        p.Add(Ui.Duas(Ui.Pilha(TiposAl.Take(5).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()), Ui.Pilha(TiposAl.Skip(5).Select(t => (UIElement)CkA("T" + t[0], t[1])).ToArray()))); p.Add(Ui.Secao("Limites"));
         p.Add(Ui.Linha(Ui.T("Avisar quando a CPU passar de"), Campo("rCpu", (string)fa["rCpu"], v => fa["rCpu"] = v, 48), Ui.T("% ou a memória de"), Campo("rRam", (string)fa["rRam"], v => fa["rRam"] = v, 48), Ui.T("%, na média de"), Campo("rMin", (string)fa["rMin"], v => fa["rMin"] = v, 48), Ui.T("minutos")));
         p.Add(Ui.Linha(Ui.T("Não repetir o mesmo aviso por"), Lista("sil", sil.Select(v => v < 60 ? v + " min" : v / 60 + " h").ToArray(), Array.IndexOf(sil, (int)fa["sil"]), i => fa["sil"] = sil[i]))); Add(Ui.Box(p.ToArray()));
         Add(Ui.H3("Por onde avisar"));

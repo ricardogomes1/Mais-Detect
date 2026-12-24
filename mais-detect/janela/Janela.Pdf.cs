@@ -37,6 +37,7 @@ public class Pdf {
         var lm = Quebra(meta, W - 2 * M - 190, 9, false); double h = Math.Max(82, 52 + lm.Count * 12); Ret(M, y, W - 2 * M, h, "#0a1659"); Ret(M, y + h, W - 2 * M, 3, "#19b8e6");
         if (logo != null) pg.Append("q 56 0 0 56 ").Append(F(M + 13)).Append(' ').Append(F(H - y - 69)).Append(" cm /Lg Do Q\n");
         Tx("Mais Dados · Mais Detect", M + 82, y + 20, 8.5, "#a9c4ff", false); Tx(tit, M + 82, y + 38, 15, "#ffffff", true); for (int i = 0; i < lm.Count; i++) Tx(lm[i], M + 82, y + 54 + i * 12, 9, "#dbe4ff", false);
+        if (nota == null) { y += h + 15; return; }
         double x = W - M - 84; Ret(x, y + 12, 72, 58, "#ffffff"); Tx("Pontuação", x + 14, y + 25, 8.5, "#5d6b87", false); Tx(nota, x + (72 - Larg(nota, 24, true)) / 2, y + 48, 24, corNota == "ok" ? "#0b8542" : corNota == "alerta" ? "#b54f02" : "#d92d20", true); Tx("de 100", x + 22, y + 63, 8.5, "#5d6b87", false); y += h + 15;
     }
     public void Cartoes(params string[] v) { int n = v.Length / 3; double w = (W - 2 * M - (n - 1) * 8) / n; for (int i = 0; i < n; i++) { double x = M + i * (w + 8); Ret(x, y, w, 46, "card"); Ret(x, y, w, 3, v[i * 3 + 2]); Tx(v[i * 3], x + 9, y + 17, 8, "mut", false); Tx(v[i * 3 + 1], x + 9, y + 36, 15, v[i * 3 + 2], true); } y += 58; }
@@ -85,13 +86,14 @@ public partial class Painel {
         catch (Exception e) { Log("PDF: " + e); Dialogo.Info(this, "Não consegui salvar o PDF", e.Message); }
     }
     static string N2(string a, string b) { return "\u0001" + a + (string.IsNullOrEmpty(b) ? "" : "\n" + b); }
-    void ExportarPdf() { if (aba == "rede" && rede != null && !rede["Resultado"].Nulo) { ExportarRedePdf(); return; } if (E == null) { Dialogo.Info(this, "Ainda não há relatório", "Espere a primeira verificação terminar."); return; } J R = E["Relatorio"]; SalvarPdf("MaisDetect_" + R["Cliente"].S + "_" + R["Maquina"].S + "_" + DateTime.Now.ToString("yyyy-MM-dd"), PdfMaquina); }
+    void ExportarPdf() { if (aba == "logs") { LogsPdf(); return; } if (aba == "rede" && rede != null && !rede["Resultado"].Nulo) { ExportarRedePdf(); return; } if (E == null) { Dialogo.Info(this, "Ainda não há relatório", "Espere a primeira verificação terminar."); return; } J R = E["Relatorio"]; SalvarPdf("MaisDetect_" + R["Cliente"].S + "_" + R["Maquina"].S + "_" + DateTime.Now.ToString("yyyy-MM-dd"), PdfMaquina); }
     void ExportarRedePdf() { SalvarPdf("MaisDetect_Rede_" + rede["Resultado"]["Cliente"].S + "_" + DateTime.Now.ToString("yyyy-MM-dd"), PdfRede); }
     Pdf PdfMaquina() {
         J R = E["Relatorio"], I = R["Inventario"], S = I["Sistema"], Q = R["Resumo"], K = I["Hardware"]; double n = R["Pontuacao"].N; var p = new Pdf(LogoJpg(), "Mais Detect v" + R["Agente"].S + " · Mais Dados · Pontuação = 100 - 10 por crítico (até 50) - 2 por alerta (até 40)");
         p.Cabecalho("Relatório de segurança da máquina", "Cliente " + R["Cliente"].S + " · Máquina " + R["Maquina"].S + "\n" + S["SO"].S + " " + S["Versao"].S + "\nVerificação de " + Ui.Data(R["DataColeta"]) + " · Emitido em " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"), n.ToString("0"), Ui.CorNota(n));
         p.Cartoes("Críticos", Q["Critico"].Ou("0"), "critico", "Alertas", Q["Alerta"].Ou("0"), "alerta", "Informativos", Q["Info"].Ou("0"), "info", "OK", Q["OK"].Ou("0"), "ok", "Situação", n >= 80 ? "Boa" : n >= 50 ? "Atenção" : "Crítica", Ui.CorNota(n));
         p.H2("Achados"); p.Tabela("Status|Categoria|Achado|Recomendação", "11|15|42|32", R["Achados"].L.OrderBy(a => Ui.Peso(a["Status"].S)).ThenBy(a => a["Categoria"].S).Select(a => new[] { a["Status"].S, a["Categoria"].S, N2(a["Item"].S, a["Detalhe"].S), a["Recomendacao"].S }), true);
+        if (R["Ignorados"].L.Count > 0) { p.H2("Ignorados nesta máquina"); p.Tabela("Achado|Motivo|Desde", "50|34|16", R["Ignorados"].L.Select(a => new[] { N2(a["Item"].S, a["Categoria"].S), a["Motivo"].S, Ui.Data(a["Em"]) })); }
         var u = InfoUpdates(R); p.H2("Atualizações do Windows"); p.Texto(u.Titulo, "tx", true); p.Texto(u.Texto); if (I["AtualizacoesPendentes"].L.Count > 0) p.Tabela("Atualização|Severidade|KB", "66|17|17", I["AtualizacoesPendentes"].L.Select(x => new[] { x["Titulo"].S, x["Severidade"].S, x["KB"].S }));
         var d = I["SoftwaresDesatualizados"].L; p.H2("Softwares desatualizados (" + d.Count + ")"); p.Tabela("Programa|Versão|Disponível", "60|20|20", d.Select(s => new[] { s["Nome"].S, s["Versao"].S, s["Disponivel"].S }));
         p.H2("Portas escutando na rede"); p.Tabela("Protocolo|Porta|Endereço|Processo", "18|14|34|34", I["Portas"].L.Select(x => new[] { x["Protocolo"].S, x["Porta"].S, x["Endereco"].S, x["Processo"].S }));

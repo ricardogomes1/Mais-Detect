@@ -1,6 +1,6 @@
 ﻿@{
     RootModule        = 'MaisDetect.Protect.psm1'
-    ModuleVersion     = '0.11.2'
+    ModuleVersion     = '0.13.0'
     GUID              = '6b1f3e0a-6a7c-4d8e-9b0e-2f6a4c1d9e21'
     Author            = 'Mais Dados'
     CompanyName       = 'Mais Dados'
@@ -19,7 +19,8 @@
         'Install-MDCanary', 'Install-MDRansomwareProtection', 'Start-MDRansomwareWatch', 'Invoke-MDRansomwareResponse',
         'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDMiningStatus', 'Get-MDMiningScan', 'Start-MDMinerTest', 'Update-MDMinerTest', 'Invoke-MDMiningResponse', 'Test-MDMinerCommand', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig', 'Stop-MDBlocking', 'Start-MDBlocking',
         'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
-        'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder', 'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand'
+        'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder', 'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
+        'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [ips]
+        caso: [regras]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -23,8 +23,8 @@ jobs:
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
-        timeout-minutes: 16
-        run: .\.github\testar-ips.ps1 -Caso ${{ matrix.caso }}
+        timeout-minutes: 21
+        run: .\.github\testar-regras.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash

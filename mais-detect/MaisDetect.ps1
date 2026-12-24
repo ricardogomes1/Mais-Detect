@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.20.5'
+$VersaoAgente = '0.22.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -445,7 +445,7 @@ if ($Instalar) {
         try {
             Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $vigiar = @(, @($Script, $dest))
-            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -575,7 +575,7 @@ if ($Instalar) {
 $FuncoesAlerta = {
 Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
 $script:CamposSecretos = @('Email.Senha', 'Telegram.Token', 'WhatsApp.ApiKey', 'WhatsApp.Url')
-$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Mineracao":true,"Recursos":true,"Criticos":true,"Alertas":false},"Recursos":{"Cpu":90,"Ram":90,"Minutos":5},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
+$script:AlertasPadraoJson = '{"Ativo":false,"SilencioMinutos":60,"Tipos":{"ForcaBruta":true,"Administrador":true,"Defender":true,"Ransomware":true,"Mineracao":true,"Recursos":true,"Regras":true,"Criticos":true,"Alertas":false},"Recursos":{"Cpu":90,"Ram":90,"Minutos":5},"Email":{"Ativo":false,"Servidor":"","Porta":587,"Ssl":true,"Usuario":"","Senha":"","De":"","Para":""},"Telegram":{"Ativo":false,"Token":"","ChatId":""},"WhatsApp":{"Ativo":false,"Modo":"callmebot","Telefone":"","ApiKey":"","Url":""}}'
 
 # Segredos cifrados com DPAPI da máquina: só esta máquina consegue ler
 function Protect-MDSegredo([string]$Texto) {
@@ -726,6 +726,7 @@ function Get-CategoriaAlerta($e) {
     if ($tipo -like 'Proteção: IP bloqueado*') { return 'ForcaBruta' }
     if ($tipo -like 'Possível força bruta*') { return 'ForcaBruta' }
     if ($msg -like 'Novo ADMINISTRADOR*') { return 'Administrador' }
+    if ($tipo -like 'Regra *') { return 'Regras' }
     if ($tipo -eq 'Ameaça detectada' -or $tipo -eq 'Proteção em tempo real desligada') { return 'Defender' }
     if ($tipo -eq 'Novo problema' -and $msg -match 'tempo real|Defender|Assinaturas|adulteração') { return 'Defender' }
     if ("$($e.Status)" -eq 'Critico') { return 'Criticos' }
@@ -734,7 +735,98 @@ function Get-CategoriaAlerta($e) {
 }
 }
 
+# ---------------------------------------------------------------- Falso positivo (lista Ignorados)
+# Usadas pelo motor e pelo painel. Um achado ignorado volta sozinho se a situação mudar.
+$FuncoesIgnorar = {
+function Get-ChaveAchado([string]$Categoria, [string]$Item) {
+    return "$Categoria|" + ($Item -replace '^Possível força bruta lenta:', 'Possível força bruta:')
+}
+# O que, dentro do achado, faz dele "a mesma situação". Números que mudam sozinhos (dias, espaço livre) não contam.
+function Get-AssinaturaAchado($f) {
+    $cat = "$($f.Categoria)"; $item = "$($f.Item)"; $det = "$($f.Detalhe)"
+    if ($item -like 'Possível força bruta*') {
+        $m = [regex]::Match($det, '^(\d+) senha')
+        if ($m.Success) { return 'fb:' + $m.Groups[1].Value }
+        return 'fb:0'
+    }
+    if ($item -eq 'Membros do grupo Administradores') { return 'lista:' + (@(($det -replace '^\d+:\s*', '') -split ',\s*' | Where-Object { $_ } | Sort-Object) -join '|') }
+    if ($cat -eq 'Portas abertas') { return 'processo:' + [regex]::Match($det, '^Processo: (.*?)\. Endereços').Groups[1].Value }
+    if ($cat -eq 'Atualizações' -or $cat -eq 'Desempenho' -or $cat -eq 'Discos' -or $item -eq 'Softwares desatualizados' -or $item -eq 'Windows Defender sem resposta') { return '' }
+    return 'texto:' + ($det -replace '\d+', '#')
+}
+# Devolve o motivo para voltar a avisar, ou '' se continua a mesma situação
+function Test-IgnoradoMudou($Reg, $f) {
+    $peso = @{ OK = 0; Info = 0; Erro = 0; Alerta = 1; Critico = 2 }
+    $antes = "$($Reg.Status)"; $agora = "$($f.Status)"
+    if ([int]$peso[$agora] -gt [int]$peso[$antes]) { return 'passou de Alerta para Crítico' }
+    $a = "$($Reg.Assinatura)"; $b = Get-AssinaturaAchado $f
+    if ($a -eq $b) { return '' }
+    if ($b -like 'fb:*') {
+        $n1 = [int]$b.Substring(3)
+        $n0 = 0; [void][int]::TryParse(($a -replace '^fb:', ''), [ref]$n0)
+        if ($n1 -ge 50 -and $n1 -ge 3 * $n0) { return "as tentativas subiram de $n0 para $n1 por hora" }
+        return ''
+    }
+    if ($b -like 'lista:*') {
+        $ja = @(($a -replace '^lista:', '') -split '\|')
+        $novos = @($b.Substring(6) -split '\|' | Where-Object { $_ -and $ja -notcontains $_ })
+        if ($novos.Count -gt 0) { return "entrou no grupo: $($novos -join ', ')" }
+        return ''
+    }
+    if ($b -like 'processo:*') { return "outro programa abriu a porta: $($b.Substring(9))" }
+    return "a situação mudou: $($f.Detalhe)"
+}
+# Separa os achados. Só esconde Crítico e Alerta: o que está em ordem ou só informa continua na lista.
+function Split-Achados($Achados, $Regs) {
+    $mapa = @{}
+    foreach ($r in @($Regs)) { if ($r) { $mapa[(Get-ChaveAchado $r.Categoria $r.Item)] = $r } }
+    $vis = New-Object System.Collections.ArrayList
+    $ign = New-Object System.Collections.ArrayList
+    $vol = New-Object System.Collections.ArrayList
+    $chaves = @{}
+    foreach ($f in @($Achados)) {
+        if ($null -eq $f) { continue }
+        $k = Get-ChaveAchado $f.Categoria $f.Item
+        $r = $mapa[$k]
+        if (-not $r -or ($f.Status -ne 'Critico' -and $f.Status -ne 'Alerta')) { [void]$vis.Add($f); continue }
+        $porque = Test-IgnoradoMudou $r $f
+        if ($porque) { [void]$vis.Add($f); [void]$vol.Add([pscustomobject]@{ Registro = $r; Achado = $f; Porque = $porque }); continue }
+        $chaves[$k] = $f
+        [void]$ign.Add($f)
+    }
+    return @{ Visiveis = $vis.ToArray(); Ignorados = $ign.ToArray(); Voltaram = $vol.ToArray(); Chaves = $chaves }
+}
+# Lista da tela: os registros com a situação de agora
+function Get-ListaIgnorados($Regs, $Chaves) {
+    $l = New-Object System.Collections.ArrayList
+    foreach ($r in @($Regs)) {
+        if (-not $r) { continue }
+        $o = New-Object PSObject
+        foreach ($k in 'Id', 'Categoria', 'Item', 'Status', 'Detalhe', 'Motivo', 'Em') { $o | Add-Member NoteProperty $k "$($r.$k)" }
+        $f = $Chaves[(Get-ChaveAchado $r.Categoria $r.Item)]
+        $o | Add-Member NoteProperty Presente ([bool]$f)
+        if ($f) { $o.Status = "$($f.Status)"; $o.Detalhe = "$($f.Detalhe)" }
+        [void]$l.Add($o)
+    }
+    return , $l.ToArray()
+}
+function Read-Ignorados([string]$Arq) {
+    if (-not (Test-Path -LiteralPath $Arq)) { return @() }
+    try { $x = [IO.File]::ReadAllText($Arq) | ConvertFrom-Json; return @(@($x.Itens) | Where-Object { $_ -and $_.Item }) } catch { return @() }
+}
+# Troca a lista inteira, no arquivo e na memória. Quem chama já está com a trava.
+function Set-Ignorados($Sync, [string]$Arq, $Regs) {
+    $itens = [object[]]@(@($Regs) | Where-Object { $_ })
+    $txt = ConvertTo-Json -Compress -Depth 4 -InputObject ([pscustomobject]@{ Itens = $itens })
+    $tmp = "$Arq.tmp"
+    [IO.File]::WriteAllText($tmp, $txt, (New-Object Text.UTF8Encoding($false)))
+    if ([IO.File]::Exists($Arq)) { [IO.File]::Replace($tmp, $Arq, [Management.Automation.Language.NullString]::Value) } else { [IO.File]::Move($tmp, $Arq) }
+    $Sync.Ignorados = $itens
+}
+}
+
 . $FuncoesAlerta
+. $FuncoesIgnorar
 # Configuração de alertas por cliente: um alertas.json ao lado do script é importado na primeira vez.
 # Segredos escritos em texto puro (ex.: arquivo distribuído por RMM) são cifrados ao iniciar.
 try {
@@ -975,6 +1067,7 @@ function Log([string]$msg) {
 
 # Alertas na hora (e-mail, Telegram, WhatsApp): um envio por verificação, juntando os eventos novos
 . ([scriptblock]::Create($opts.FuncoesAlerta))
+. ([scriptblock]::Create($opts.FuncoesIgnorar))
 $script:AlertasEnviados = @{}
 function Invoke-AlertasCiclo($novos) {
     $c = Read-ConfigAlertas $opts.ArqAlertas
@@ -1680,6 +1773,11 @@ function Get-EventosProtect {
         elseif ($tp -eq 'Mineracao') { $tipo = 'Proteção: mineração' }
         elseif ($tp -eq 'Autoprotecao') { $tipo = 'Proteção: tentativa de desativar o Mais Detect' }
         elseif ($tp -eq 'ListaAmeaca') { $tipo = 'Proteção: lista de ameaças' }
+        elseif ($tp -eq 'Regra') {
+            $tipo = "Regra $($a.Regra)"
+            $nome = $sync.NomesRegras[[int]$a.Regra]
+            if ($nome) { $tipo += ": $nome" }
+        }
         $ev += Novo-Evento $st $tipo "$($a.Mensagem)" $quando.ToString('s')
     }
     return $ev
@@ -1705,7 +1803,7 @@ function Get-EventosSeguranca([datetime]$Desde) {
         $partes = $g.Name.Split('|')
         $conta = $partes[0]
         $ip = $partes[1]
-        if (-not $ip -or $ip -eq '-') { $ip = 'local' }
+        if (-not $ip -or $ip -eq '-' -or $ip -eq '127.0.0.1' -or $ip -eq '::1') { $ip = 'local' }
         $total24 = $g.Count
         $total1h = @($g.Group | Where-Object { $_.TimeCreated -ge $limite1h }).Count
         $nivel = 0
@@ -1717,6 +1815,7 @@ function Get-EventosSeguranca([datetime]$Desde) {
         $st = 'Alerta'
         if ($nivel -eq 2) { $st = 'Critico' }
         $msg = "$total1h senha(s) errada(s) na última hora e $total24 nas últimas 24 h para '$conta' vindas de $ip."
+        if ($ip -eq 'local') { $msg = "$total1h senha(s) errada(s) na última hora e $total24 nas últimas 24 h para '$conta', sem o IP de quem tentou." }
         $script:ForcaBruta += [pscustomobject]@{ Status = $st; Titulo = $titulo; Mensagem = $msg; Chave = "$conta|$ip" }
 
         # Evita repetir o mesmo aviso a cada 5 minutos: avisa de novo só se piorar de nível,
@@ -1728,7 +1827,9 @@ function Get-EventosSeguranca([datetime]$Desde) {
         elseif ($nivel -gt $antes.Nivel) { $avisar = $true }
         elseif ((($agoraFb - $antes.Hora).TotalMinutes -ge 60) -and ($total24 -gt $antes.Total)) { $avisar = $true }
         if ($avisar) {
-            $ev += Novo-Evento $st $titulo $msg
+            $evFb = Novo-Evento $st $titulo $msg
+            $evFb | Add-Member NoteProperty Achado (Get-ChaveAchado 'Contas' "${titulo}: $chaveFb")
+            $ev += $evFb
             $script:AvisosFb[$chaveFb] = [pscustomobject]@{ Nivel = $nivel; Hora = $agoraFb; Total = $total24 }
         }
     }
@@ -1743,16 +1844,29 @@ function Get-EventosSeguranca([datetime]$Desde) {
         @{ Log = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1117; Status = 'Info';    Tipo = 'Ameaça tratada'; Msg = { "Defender agiu sobre '$(& $prop $_ 7)'." } },
         @{ Log = 'Microsoft-Windows-Windows Defender/Operational'; Id = 5001; Status = 'Critico'; Tipo = 'Proteção em tempo real desligada'; Msg = { 'A proteção em tempo real do Defender foi desativada.' } }
     )
+    # Contas de domínio: os grupos Admins. do Domínio, Administradores de Empresa e de Esquema geram 4728 e 4756
+    foreach ($idG in 4728, 4756) { $regras += @{ Log = 'Security'; Id = $idG; Status = 'Critico'; Tipo = 'Adicionado a grupo'; Msg = $regras[1].Msg } }
+    # Regras 28 a 31 da aba Regras. Desligada: o evento não é nem lido.
+    $numRegra = @{ 4720 = 28; 4740 = 30; 1102 = 31 }
     foreach ($r in $regras) {
+        $nr = [int]$numRegra[[int]$r.Id]
+        if ($nr -gt 0 -and "$($sync.EstagiosRegras[$nr])" -eq 'Desligado') { continue }
         $lista = @(Get-WinEvent -FilterHashtable @{ LogName = $r.Log; Id = $r.Id; StartTime = $Desde } -MaxEvents 200 -ErrorAction SilentlyContinue)
         foreach ($e in $lista) {
             $msg = "$($e.Id)"
             try { $msg = "$($e | ForEach-Object $r.Msg)" } catch {}
             $st = $r.Status
-            if ($r.Id -eq 4732 -and (& $prop $e 4) -eq 'S-1-5-32-544') { $st = 'Critico'; $msg = "Novo ADMINISTRADOR: $msg" }
+            if ($r.Id -eq 4732 -and (& $prop $e 4) -eq 'S-1-5-32-544') { $st = 'Critico'; $nr = 29; $msg = "Novo ADMINISTRADOR: $msg" } elseif ($r.Id -eq 4732) { $nr = 0 }
+            if ($r.Id -eq 4728 -or $r.Id -eq 4756) {
+                if ((& $prop $e 4) -notmatch '^S-1-5-21-.*-(512|518|519)$') { continue }
+                $nr = 29; $msg = "Novo ADMINISTRADOR DO DOMÍNIO: $msg"
+            }
+            if ($nr -eq 29 -and "$($sync.EstagiosRegras[29])" -eq 'Desligado') { continue }
             # Serviço instalado em pasta de programas ou do Windows é normal (atualizações); fora delas é suspeito
             if ($r.Id -eq 7045 -and (& $prop $e 1) -match '^\s*"?[A-Za-z]:\\(Program Files|Program Files \(x86\)|Windows)\\') { $st = 'Info' }
-            $ev += Novo-Evento $st $r.Tipo "$msg" $e.TimeCreated.ToString('s')
+            $novoEv = Novo-Evento $st $r.Tipo "$msg" $e.TimeCreated.ToString('s')
+            if ($nr -gt 0) { $novoEv | Add-Member NoteProperty Regra $nr }
+            $ev += $novoEv
         }
     }
     return $ev
@@ -1805,7 +1919,45 @@ function Publicar-Estado($rel) {
     $sync.JsonEstado = '{' + ($json -join ',') + '}'
     Log ("Painel atualizado ({0:N0} KB)." -f ($sync.JsonEstado.Length / 1KB))
 }
+# Nota e contagens. Cada crítico tira 10 (até 50) e cada alerta tira 2 (até 40).
+function Get-ResumoAchados($Lista) {
+    $n = @{ Critico = 0; Alerta = 0; Info = 0; OK = 0; Erro = 0 }
+    foreach ($f in @($Lista)) { if ($f -and $n.ContainsKey("$($f.Status)")) { $n["$($f.Status)"]++ } }
+    $perdaCrit = 10 * $n.Critico; if ($perdaCrit -gt 50) { $perdaCrit = 50 }
+    $perdaAlerta = 2 * $n.Alerta; if ($perdaAlerta -gt 40) { $perdaAlerta = 40 }
+    $resumo = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($k in 'Critico', 'Alerta', 'Info', 'OK', 'Erro') { $resumo.Add($k, $n[$k]) }
+    return @{ Resumo = $resumo; Pontuacao = (100 - $perdaCrit - $perdaAlerta); Critico = $n.Critico; Alerta = $n.Alerta }
+}
+# Alguém marcou ou desmarcou um falso positivo: refaz a lista na hora, sem esperar a próxima verificação
+function Update-Ignorados {
+    if ($null -eq $rel -or $null -eq $sync.AchadosAtuais) { return }
+    $s = Split-Achados $sync.AchadosAtuais $sync.Ignorados
+    $c = Get-ResumoAchados $s.Visiveis
+    $rel['Achados'] = [object[]]$s.Visiveis
+    $rel['Ignorados'] = Get-ListaIgnorados $sync.Ignorados $s.Chaves
+    $rel['Resumo'] = $c.Resumo
+    $rel['Pontuacao'] = [int]$c.Pontuacao
+    Gravar-Json $rel $ArqEstado
+    Publicar-Estado $rel
+}
+# Todo evento do motor também vai para a tela Logs (o laço principal grava; o que vem do Protect já está lá)
+function Add-Registro($e) {
+    $t = "$($e.Tipo)"; $nr = [int]$e.Regra
+    $tipo = 'Verificação'; $acao = 'Avisou'
+    if ($nr -gt 0) { $tipo = 'Regra' }
+    elseif ($t -like 'Possível força bruta*') { $tipo = 'Força bruta' }
+    elseif ($t -like 'Recursos:*') { $tipo = 'Recursos' }
+    elseif ($t -eq 'Ameaça detectada' -or $t -eq 'Ameaça tratada' -or $t -eq 'Proteção em tempo real desligada') { $tipo = 'Antivírus' }
+    if ("$($e.Status)" -eq 'OK' -or "$($e.Status)" -eq 'Info') { $acao = 'Só registrou' }
+    $sync.Registros.Enqueue([pscustomobject]@{ Data = "$($e.Data)"; Status = "$($e.Status)"; Tipo = $tipo; Regra = $nr; Acao = $acao; Mensagem = "${t}: $($e.Mensagem)" })
+}
+$rel = $null
 if ($anterior) { try { Publicar-Estado $anterior } catch { Log "[Erro] Painel: $($_.Exception.Message)" } }
+# O que estava ignorado também é "já conhecido": sem isso, viraria "Resolvido" ao reiniciar
+if ($anterior -and $anterior.Ignorados) {
+    foreach ($g in @($anterior.Ignorados)) { if ($g.Presente) { $anterior.Achados = [object[]](@($anterior.Achados) + $g) } }
+}
 
 Log "Motor iniciado. Verificação rápida a cada $($opts.Intervalo) min, completa a cada $($opts.IntervaloCompleto) min."
 
@@ -1829,6 +1981,40 @@ $Ciclo = {
     try { $novosEventos += @(Get-EventosProtect) } catch { Log "Falha lendo alertas da proteção: $($_.Exception.Message)" }
     $desdeEventos = $consulta
 
+    # Força bruta em andamento também entra nos achados (e na pontuação) enquanto durar
+    $fbAchados = @()
+    foreach ($fb in @($script:ForcaBruta)) {
+        $recFb = 'Confira se a origem é conhecida. Bloqueie o IP no firewall (módulo Protect) e use senhas fortes.'
+        if ("$($fb.Chave)" -like '*|local') { $recFb = 'O Windows não registrou o IP. A regra 20 cruza os horários com os registros de Área de Trabalho Remota, FTP e conexões para achar quem é: veja o resultado na tela Logs. Ative o NLA do RDP na aba Correções e confira serviços e tarefas com senha antiga.' }
+        $fbAchados += [pscustomobject]@{ Categoria = 'Contas'; Item = "$($fb.Titulo): $($fb.Chave)"; Status = $fb.Status; Detalhe = $fb.Mensagem; Recomendacao = $recFb }
+    }
+    # CPU ou memória no limite também, enquanto durar
+    $rec = $sync.Recursos
+    if ($rec) {
+        $invAtual['Recursos'] = $rec
+        if ($rec.CpuAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'CPU no limite'; Status = 'Alerta'; Detalhe = $rec.CpuDetalhe; Recomendacao = 'Veja se o programa que mais usa é esperado. Se acontece sempre, a máquina precisa de mais processador ou de menos carga.' } }
+        if ($rec.RamAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'Memória no limite'; Status = 'Alerta'; Detalhe = $rec.RamDetalhe; Recomendacao = 'Feche o que não é usado. Se acontece sempre, aumente a memória. Banco de dados (SQL Server) costuma reservar quase toda a memória: nesse caso, limite a memória dele ou suba o limite na aba Alertas.' } }
+    }
+    # Falsos positivos: ficam fora da lista e dos avisos. Se a situação mudou, saem dos Ignorados e avisam de novo.
+    $sep = Split-Achados ([object[]]($achadosLista + $fbAchados)) $sync.Ignorados
+    if ($sep.Voltaram.Count -gt 0) {
+        $ids = @($sep.Voltaram | ForEach-Object { $_.Registro.Id })
+        [Threading.Monitor]::Enter($sync.TravaIgnorados)
+        try { Set-Ignorados $sync $opts.ArqIgnorados @(@($sync.Ignorados) | Where-Object { $_ -and $ids -notcontains $_.Id }) }
+        catch { Log "[Erro] Ao gravar os Ignorados: $($_.Exception.Message)" }
+        finally { [Threading.Monitor]::Exit($sync.TravaIgnorados) }
+        foreach ($v in $sep.Voltaram) {
+            $novosEventos += Novo-Evento $v.Achado.Status 'Novo problema' "$($v.Achado.Item) estava nos Ignorados e voltou: $($v.Porque)."
+        }
+    }
+    $novosEventos = @($novosEventos | Where-Object {
+            $kEv = "$($_.Achado)"
+            if ("$($_.Tipo)" -like 'Recursos: *') { $kEv = 'Desempenho|' + ("$($_.Tipo)".Substring(10) -replace ' voltou ao normal$', ' no limite') }
+            -not ($kEv -and $sep.Chaves.ContainsKey($kEv))
+        })
+    $voltou = @{}
+    foreach ($v in $sep.Voltaram) { $voltou[(Get-ChaveAchado $v.Achado.Categoria $v.Achado.Item)] = 1 }
+
     # O que mudou desde a última verificação
     if ($anterior -and $anterior.Achados) {
         $chave = { param($f) "$($f.Categoria)|$($f.Item)" }
@@ -1837,6 +2023,7 @@ $Ciclo = {
         foreach ($k in $agora.Keys) {
             $f = $agora[$k]
             if ("$($f.Item)" -like 'Possível força bruta*') { continue }   # já avisada pelos eventos
+            if ($sep.Chaves.ContainsKey($k) -or $voltou.ContainsKey($k)) { continue }
             if ($f.Status -in 'Critico', 'Alerta' -and (-not $antes.ContainsKey($k) -or $antes[$k].Status -notin 'Critico', 'Alerta')) {
                 $novosEventos += Novo-Evento $f.Status 'Novo problema' "$($f.Item). $($f.Detalhe)"
             }
@@ -1863,6 +2050,21 @@ $Ciclo = {
             }
         }
     }
+    # A regra 10 já descreve o serviço suspeito: não repete como "Novo serviço instalado"
+    $txt10 = @($novosEventos | Where-Object { "$($_.Tipo)" -like 'Regra 10:*' } | ForEach-Object { "$($_.Mensagem)" })
+    if ($txt10.Count -gt 0) {
+        $novosEventos = @($novosEventos | Where-Object {
+                $m7 = [regex]::Match("$($_.Mensagem)", "^Serviço '(.+?)':")
+                $dup = $false
+                if ("$($_.Tipo)" -eq 'Novo serviço instalado' -and $m7.Success) { foreach ($x in $txt10) { if ($x.Contains($m7.Groups[1].Value)) { $dup = $true } } }
+                -not $dup
+            })
+    }
+    foreach ($e in $novosEventos) {
+        if ("$($e.Tipo)" -like 'Proteção: *' -or "$($e.Tipo)" -like 'Regra *' -or $e.JaRegistrado) { continue }
+        Add-Registro $e
+    }
+    foreach ($e in $novosEventos) { foreach ($k in 'Achado', 'JaRegistrado') { if ($e.PSObject.Properties[$k]) { $e.PSObject.Properties.Remove($k) } } }
     foreach ($e in ($novosEventos | Sort-Object Data)) {
         [void]$eventos.Add($e)
         if ($e.Status -in 'Critico', 'Alerta') { Log "[$($e.Status)] $($e.Tipo): $($e.Mensagem)" }
@@ -1873,45 +2075,19 @@ $Ciclo = {
     try { Invoke-AlertasCiclo $novosEventos } catch { Log "[Erro] Alertas: $($_.Exception.Message)" }
 
     $sync.Etapa = 'Montando relatório'
-    # Força bruta em andamento também entra nos achados (e na pontuação) enquanto durar
-    $fbAchados = @()
-    foreach ($fb in @($script:ForcaBruta)) {
-        $fbAchados += [pscustomobject]@{ Categoria = 'Contas'; Item = "$($fb.Titulo): $($fb.Chave)"; Status = $fb.Status; Detalhe = $fb.Mensagem; Recomendacao = 'Confira se a origem é conhecida. Bloqueie o IP no firewall (módulo Protect) e use senhas fortes.' }
-    }
-    # CPU ou memória no limite também, enquanto durar
-    $rec = $sync.Recursos
-    if ($rec) {
-        $invAtual['Recursos'] = $rec
-        if ($rec.CpuAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'CPU no limite'; Status = 'Alerta'; Detalhe = $rec.CpuDetalhe; Recomendacao = 'Veja se o programa que mais usa é esperado. Se acontece sempre, a máquina precisa de mais processador ou de menos carga.' } }
-        if ($rec.RamAlta) { $fbAchados += [pscustomobject]@{ Categoria = 'Desempenho'; Item = 'Memória no limite'; Status = 'Alerta'; Detalhe = $rec.RamDetalhe; Recomendacao = 'Feche o que não é usado. Se acontece sempre, aumente a memória. Banco de dados (SQL Server) costuma reservar quase toda a memória: nesse caso, limite a memória dele ou suba o limite na aba Alertas.' } }
-    }
     if ($fbAchados.Count -gt 0) { $achadosLista = [object[]]($achadosLista + $fbAchados) }
     # Contagens calculadas antes: nada de pipeline ou if dentro dos literais (o PowerShell 5.1 falha com isso)
-    $crit = 0; $alerta = 0; $nInfo = 0; $nOk = 0; $nErro = 0
-    foreach ($f in $achadosLista) {
-        switch ("$($f.Status)") {
-            'Critico' { $crit++ }
-            'Alerta'  { $alerta++ }
-            'Info'    { $nInfo++ }
-            'OK'      { $nOk++ }
-            'Erro'    { $nErro++ }
-        }
-    }
-    # Cada crítico tira 10 (até 50) e cada alerta tira 2 (até 40)
-    $perdaCrit = 10 * $crit; if ($perdaCrit -gt 50) { $perdaCrit = 50 }
-    $perdaAlerta = 2 * $alerta; if ($perdaAlerta -gt 40) { $perdaAlerta = 40 }
-    $score = 100 - $perdaCrit - $perdaAlerta
+    $todosAchados = $achadosLista
+    $sync.ReaplicarIgnorados = $false
+    $sync.AchadosAtuais = $todosAchados
+    $sep = Split-Achados $todosAchados $sync.Ignorados
+    $achadosLista = [object[]]$sep.Visiveis
+    $cont = Get-ResumoAchados $achadosLista
+    $resumo = $cont.Resumo; $score = $cont.Pontuacao; $crit = $cont.Critico; $alerta = $cont.Alerta
     $agoraTxt = (Get-Date).ToString('s')
     $ultCompTxt = ''
     if ($ultimoCompleto -ne [datetime]::MinValue) { $ultCompTxt = $ultimoCompleto.ToString('s') }
     $eventosRecentes = @($eventos | Select-Object -Last 50)
-
-    $resumo = New-Object System.Collections.Specialized.OrderedDictionary
-    $resumo.Add('Critico', $crit)
-    $resumo.Add('Alerta', $alerta)
-    $resumo.Add('Info', $nInfo)
-    $resumo.Add('OK', $nOk)
-    $resumo.Add('Erro', $nErro)
 
     $rel = New-Object System.Collections.Specialized.OrderedDictionary
     $rel.Add('Agente', "$($opts.Versao)")
@@ -1923,6 +2099,7 @@ $Ciclo = {
     $rel.Add('Resumo', $resumo)
     $rel.Add('UltimaCompleta', $ultCompTxt)
     $rel.Add('Achados', $achadosLista)
+    $rel.Add('Ignorados', (Get-ListaIgnorados $sync.Ignorados $sep.Chaves))
     $rel.Add('Inventario', $invAtual)
     $rel.Add('EventosRecentes', $eventosRecentes)
     $ponto = New-Object PSObject
@@ -1950,7 +2127,7 @@ $Ciclo = {
         } catch { Log "Não consegui gravar na pasta central $($opts.Central): $($_.Exception.Message)" }
     }
 
-    $anterior = New-Object PSObject -Property @{ Achados = $achadosLista; Inventario = $invAtual; DataColeta = $agoraTxt }
+    $anterior = New-Object PSObject -Property @{ Achados = $todosAchados; Inventario = $invAtual; DataColeta = $agoraTxt }
     $sync.Etapa = 'Atualizando painel'
     Publicar-Estado $rel
     $sync.UltimaVerificacao = $agoraTxt
@@ -1995,7 +2172,10 @@ while (-not $sync.Parar) {
     $proxima = if ($ultimoCompleto -eq [datetime]::MinValue) { Get-Date } else { $inicio.AddMinutes($opts.Intervalo) }
     $sync.Proxima = $proxima.ToString('s')
     $sync.Status = 'Aguardando'
-    while ((Get-Date) -lt $proxima -and -not $sync.Parar -and -not $sync.VerificarAgora -and -not $sync.ForcarCompleto) { Start-Sleep -Seconds 1 }
+    while ((Get-Date) -lt $proxima -and -not $sync.Parar -and -not $sync.VerificarAgora -and -not $sync.ForcarCompleto) {
+        if ($sync.ReaplicarIgnorados) { $sync.ReaplicarIgnorados = $false; try { Update-Ignorados } catch { Log "[Erro] Ignorados: $($_.Exception.Message)" } }
+        Start-Sleep -Seconds 1
+    }
     $sync.VerificarAgora = $false
 }
 $sync.Status = 'Parado'
@@ -2009,6 +2189,8 @@ $sync = [hashtable]::Synchronized(@{
     EventosExternos = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
     Buscas = @{}; BuscaEspacos = (New-Object System.Collections.ArrayList)
     Fila = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Sinal = (New-Object System.Threading.AutoResetEvent($false))
+    Registros = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; EstagiosRegras = @{}; NomesRegras = @{}
+    Ignorados = @(); TravaIgnorados = (New-Object object); ReaplicarIgnorados = $false; AchadosAtuais = $null
     Aberturas = 0; Tarefa = ''; TarefaDesde = (Get-Date)
     ArqEstado = (Join-Path $DirDados 'estado.json')
 })
@@ -2016,7 +2198,9 @@ $opts = @{
     Versao = $VersaoAgente; Cliente = $cfg.Cliente; DirDados = $DirDados; Central = $cfg.Central
     Intervalo = [int]$cfg.Intervalo; IntervaloCompleto = [int]$cfg.IntervaloCompleto; UmaVez = [bool]$UmaVez
     ArqAlertas = $ArqAlertas; FuncoesAlerta = $FuncoesAlerta.ToString(); FuncoesRecursos = $FuncoesRecursos.ToString()
+    ArqIgnorados = (Join-Path $DirDados 'ignorados.json'); FuncoesIgnorar = $FuncoesIgnorar.ToString()
 }
+$sync.Ignorados = @(Read-Ignorados $opts.ArqIgnorados)
 
 function Show-Log {
     $linha = $null
@@ -2290,13 +2474,28 @@ header.barra button.pri:hover{filter:brightness(1.1);color:#fff;background:var(-
 .lp-fer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.lp-fer input[type=search]{flex:1 1 200px;padding:7px 10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit}
 .lp-onde{min-width:270px}.lp-conf{border-color:var(--acc)}.lp-op{display:flex;gap:9px;align-items:flex-start;margin:8px 0}.lp-op input{flex:none;margin-top:2px}.lp-op .det{display:block}
 @media (max-width:1000px){.lp-ini{grid-template-columns:1fr}.lp-lado{border-left:0;padding-left:0}}
+/* abas Regras e Logs, detalhes do achado */
+.mod{position:fixed;inset:0;background:rgba(8,14,32,.6);display:flex;align-items:center;justify-content:center;z-index:900;padding:16px}
+.mod-c{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:20px 22px;width:min(560px,100%);max-height:88vh;overflow:auto;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.fp{margin-top:14px;border-top:1px solid var(--bd);padding-top:10px}.fp summary{cursor:pointer;color:var(--mut);font-size:12.5px}
+.mod-c textarea,#rgEss{width:100%;max-width:520px;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;margin-top:4px}
+tr.cli{cursor:pointer}tr.cli:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.exp-r{display:flex;gap:8px 26px;flex-wrap:wrap;color:var(--mut)}.exp-r b{color:var(--tx)}.exp-r i{display:inline-block;width:9px;height:9px;border-radius:9px;margin-right:7px}
+.tr-r small{display:block;color:var(--mut);font-size:12px;margin-top:2px}.tr-r td{vertical-align:middle}.tr-r .gr td{background:var(--th);font-weight:700;font-size:12px;color:var(--mut)}.n-r{color:var(--mut);width:38px}.c-r{text-align:center}
+.obs-o,.tr-r small.obs-o{color:var(--alerta)}.obs-d{color:var(--critico)}
+.est{display:inline-flex;border:1px solid var(--bd);background:var(--th);border-radius:9px;padding:2px;gap:2px}.est button{border:0;background:transparent;color:var(--mut);font-size:12px;padding:5px 10px;border-radius:7px}
+.est button:hover:not(:disabled){color:var(--tx)}.est .onA{background:var(--ok-s)!important;color:var(--ok)!important;font-weight:700}.est .onO{background:var(--alerta-s)!important;color:var(--alerta)!important;font-weight:700}.est .onD{background:var(--critico-s)!important;color:var(--critico)!important;font-weight:700}
+.lnk{border:0!important;background:none!important;color:var(--acc);padding:0;font:inherit;font-size:inherit;text-decoration:underline;cursor:pointer}
+@media (prefers-color-scheme:dark){.lnk{color:var(--info)}}
+.lg-f{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px}.lg-f label{font-size:12px;color:var(--mut);display:block}.lg-f select,.lg-f input{display:block;margin-top:3px;height:34px;box-sizing:border-box;padding:5px 8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:13px;max-width:230px}
+.lg-f .bus{flex:1 1 190px}.lg-f .bus input{width:100%;max-width:none}.lg-f .dt{display:none}.lg-f.datas .dt{display:block}.lg-f .bts{display:flex;gap:8px}
 /* ===== Relatório exportado (PDF) v0.12.1: mesmo visual do painel, segue o tema claro/escuro do Windows ===== */
 @media print{
  @page{size:A4;margin:0}
  html,body,*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  html,body{background:var(--bg)!important;color:var(--tx)}
  body{font-size:9.6pt;line-height:1.42}
- .wrap{display:none}#impressao{display:block;padding:11mm 10mm;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+ .wrap,.wrap.app{display:none!important}#impressao{display:block;padding:11mm 10mm;-webkit-box-decoration-break:clone;box-decoration-break:clone}
  #impressao .cab{position:relative;display:flex;align-items:center;gap:16px;margin:0 0 12px;padding:16px 20px 18px;border:0;border-radius:14px;overflow:hidden;color:#fff;
   background:radial-gradient(circle at 92% 0%,rgba(34,195,240,.35),transparent 45%),linear-gradient(120deg,#0a1659 0%,#132a9c 60%,#1e44d8 100%)}
  #impressao .cab::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#1e44d8,#19b8e6)}
@@ -2379,12 +2578,12 @@ const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLoc
 const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
 let E=null,st=null,aba='achados',filtro='*',ultVista=null;
 const MODO_ANALISE=/*MD_ANALISE*/false;
-const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['bloqueio','Bloqueio'],['limpeza','Limpeza'],['alertas','Alertas'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','bloqueio','limpeza','alertas'].includes(a[0]));
+const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['regras','Regras'],['bloqueio','Bloqueio'],['limpeza','Limpeza'],['alertas','Alertas'],['logs','Logs'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','regras','logs','bloqueio','limpeza','alertas'].includes(a[0]));
 if(MODO_ANALISE){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('conteudo');if(t){const d=document.createElement('div');d.className='aviso in';d.innerHTML='<b>Cliente de análise</b>Só leitura: o Mais Detect analisa esta máquina e a rede e manda o resultado para a Central. Nada é instalado nem alterado. Ao terminar, feche a janela preta.';t.parentNode.insertBefore(d,t)}})}
 
-const ICP={achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',limpeza:'M20 4l-8.5 8.5M9 10l5 5M9 10c-3 0-4.5 2-6 6 2 .5 3 0 3 0s0 2 1 4c3 0 5.5-1.5 7-5',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
+const ICP={achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',regras:'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M15 4v4M9 10v4M15 16v4',logs:'M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',limpeza:'M20 4l-8.5 8.5M9 10l5 5M9 10c-3 0-4.5 2-6 6 2 .5 3 0 3 0s0 2 1 4c3 0 5.5-1.5 7-5',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
 const icone=d=>`<svg class="ic" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
-const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','bloqueio','limpeza','alertas']],['Sistema',['sistema']]];
+const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','regras','bloqueio','limpeza','alertas']],['Sistema',['logs','sistema']]];
 let gPer=0;
 
 function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
@@ -2414,10 +2613,14 @@ function render(){
  if(aba==='achados'){
   const ach=arr(R.Achados).slice().sort((a,b)=>(ordem[a.Status]-ordem[b.Status])||a.Categoria.localeCompare(b.Categoria));
   const cont={};ach.forEach(a=>cont[a.Status]=(cont[a.Status]||0)+1);
-  const chips=['*','Critico','Alerta','Info','OK','Erro'].filter(s=>s==='*'||cont[s]).map(s=>`<button data-f="${s}" class="${filtro===s?'on':''}">${s==='*'?'Todos':nomeSt[s]} ${s==='*'?ach.length:cont[s]}</button>`).join('');
-  const linhas=ach.filter(a=>filtro==='*'||a.Status===filtro).map(a=>`<tr><td>${tag(a.Status)}</td><td class="nw">${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`);
-  C.innerHTML=`<div class="sec-h"><b>Achados</b><span>${ach.length} itens verificados nesta máquina</span></div><div class="chips">${chips}</div>`+tabela(['Status','Categoria','Achado','Recomendação'],linhas);
-  C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{filtro=b.dataset.f;render()});
+  const ign=arr(R.Ignorados);if(filtro==='ign'&&!ign.length)filtro='*';
+  const chips=['*','Critico','Alerta','Info','OK','Erro'].filter(s=>s==='*'||cont[s]).map(s=>`<button data-f="${s}" class="${filtro===s?'on':''}">${s==='*'?'Todos':nomeSt[s]} ${s==='*'?ach.length:cont[s]}</button>`).join('')+(ign.length?`<button data-f="ign" class="${filtro==='ign'?'on':''}">Ignorados ${ign.length}</button>`:'');
+  const vis=ach.filter(a=>filtro==='*'||a.Status===filtro);
+  const linhas=vis.map((a,i)=>`<tr class="cli" tabindex="0" data-i="${i}" title="Ver detalhes"><td>${tag(a.Status)}</td><td class="nw">${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`);
+  C.innerHTML=`<div class="sec-h"><b>Achados</b><span>${ach.length} itens verificados nesta máquina</span></div>${ignMsg}<div class="chips">${chips}</div>`+(filtro==='ign'?htmlIgnorados(ign):tabela(['Status','Categoria','Achado','Recomendação'],linhas));
+  C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{filtro=b.dataset.f;ignMsg='';render()});
+  C.querySelectorAll('tr.cli').forEach(l=>{const f=()=>abrirAchado(vis[+l.dataset.i]);l.onclick=()=>{if(!String(getSelection()))f()};l.onkeydown=e=>{if(e.key==='Enter')f()}});
+  C.querySelectorAll('button[data-volta]').forEach(b=>b.onclick=()=>{b.disabled=true;voltarIgnorado(b.dataset.volta)});
  }else if(aba==='eventos'){
   C.innerHTML='<p class="sub">Eventos de segurança do Windows e mudanças entre verificações, do mais novo para o mais antigo.</p>'+tabela(['Quando','Status','Tipo','Detalhe'],ev.slice().reverse().map(e=>`<tr><td class="nw">${fmt(e.Data)}</td><td>${tag(e.Status)}</td><td class="nw">${esc(e.Tipo)}</td><td class="det">${esc(e.Mensagem)}</td></tr>`));
  }else if(aba==='portas'){
@@ -2433,6 +2636,10 @@ function render(){
   viewCorr(C);
  }else if(aba==='protecao'){
   viewProt(C);
+ }else if(aba==='regras'){
+  viewRegras(C);
+ }else if(aba==='logs'){
+  viewLogs(C);
  }else if(aba==='bloqueio'){
   viewBloq(C);
  }else if(aba==='inventario'){
@@ -2451,6 +2658,151 @@ function render(){
    `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
   ligarContas(C);
  }
+}
+
+// ---------- Detalhes do achado e falso positivo. A opção fica dentro dos detalhes, de propósito: não é para clicar sem pensar.
+const chAch=a=>a.Categoria+'|'+a.Item;
+let ignMsg='';
+function abrirAchado(a){
+ const pode=!MODO_ANALISE&&(a.Status==='Critico'||a.Status==='Alerta');
+ const irmaos=a.Categoria==='Firewall'?arr(E.Relatorio.Achados).filter(x=>x.Categoria==='Firewall'&&x.Item!==a.Item&&x.Item.replace(/^Perfil \S+/,'')===a.Item.replace(/^Perfil \S+/,'')&&(x.Status==='Critico'||x.Status==='Alerta')):[];
+ const d=document.createElement('div');d.className='mod';
+ d.innerHTML=`<div class="mod-c" role="dialog" aria-label="Detalhes do achado"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">${tag(a.Status)}<span class="det">${esc(a.Categoria)}</span></div><b style="font-size:16px">${esc(a.Item)}</b><p style="margin:8px 0;overflow-wrap:anywhere">${esc(a.Detalhe||'Sem mais detalhes.')}</p>${a.Recomendacao?`<p class="det" style="margin:8px 0"><b style="display:inline">O que fazer:</b> ${esc(a.Recomendacao)}</p>`:''}
+ ${pode?`<details class="fp"><summary>Não é um problema nesta máquina?</summary><p class="det">Marque como falso positivo para tirar este achado da lista, da pontuação e dos avisos, só nesta máquina. Pede a senha, fica registrado nos Logs e volta sozinho se a situação mudar. Os bloqueios da proteção continuam funcionando.</p>
+ <label>Motivo<br><textarea id="fpMot" rows="2" maxlength="300" placeholder="Ex.: o firewall fica desligado por causa do sistema X"></textarea></label>
+ ${irmaos.length?`<label style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="fpIrm" checked> <span>Marcar também: ${irmaos.map(x=>esc(x.Item)).join(', ')}</span></label>`:''}
+ <div id="fpErro" style="color:var(--critico);margin-top:6px"></div><button id="fpOk" disabled style="margin-top:8px">Marcar como falso positivo</button></details>`:''}
+ <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="pri" id="fpFecha">Fechar</button></div></div>`;
+ const q=s=>d.querySelector(s),fim=()=>d.remove();
+ d.onclick=e=>{if(e.target===d)fim()};d.onkeydown=e=>{if(e.key==='Escape')fim()};q('#fpFecha').onclick=fim;
+ if(pode){
+  q('#fpMot').oninput=()=>{q('#fpOk').disabled=q('#fpMot').value.trim().length<5};
+  q('#fpOk').onclick=async()=>{
+   const it=[a].concat(irmaos.length&&q('#fpIrm').checked?irmaos:[]).map(x=>({Categoria:x.Categoria,Item:x.Item}));
+   q('#fpOk').disabled=true;const r=await postJson('/api/ignorar',{Itens:it,Motivo:q('#fpMot').value.trim()});
+   if(!r.Ok){q('#fpErro').textContent=r.Mensagem;q('#fpOk').disabled=false;return}
+   fim();ignMsg=`<div class="aviso ok"><b>Marcado como falso positivo</b><span class="det">${esc(r.Mensagem)}</span></div>`;recarregarJa();
+  };
+ }
+ document.body.appendChild(d);q('#fpFecha').focus();
+}
+function recarregarJa(){render();setTimeout(carregar,1300);setTimeout(carregar,3500)}
+function htmlIgnorados(l){
+ return '<p class="sub">Achados marcados como falso positivo nesta máquina. Não entram na pontuação nem nos avisos. Se a situação mudar (outro programa na porta, conta nova, piora), o achado volta sozinho para a lista.</p>'+tabela(['Status','Achado','Motivo','Desde','Situação',''],l.map(a=>`<tr><td>${tag(a.Status)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Categoria)} · ${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Motivo)}</td><td class="nw">${fmt(a.Em)}</td><td class="det">${a.Presente?'continua igual':'não aparece mais'}</td><td><button data-volta="${esc(a.Id)}" style="padding:3px 10px;font-size:12px;white-space:nowrap">Voltar a avisar</button></td></tr>`));
+}
+async function voltarIgnorado(id){const r=await postJson('/api/ignorar/voltar',{Id:id});ignMsg=`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Mensagem)}</b></div>`;recarregarJa()}
+
+// ---------- Regras
+let reg=null,regF='*',regMsg='',regOcup=false,regTeste=null,regEss=null,regLendo=false;
+const EST=[['Ativado','A'],['Observar','O'],['Desligado','D']];
+async function carregarRegras(){
+ if(regLendo)return;regLendo=true;
+ try{reg=await (await fetch('/api/regras',{cache:'no-store'})).json()}catch(e){reg={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ reg._t=Date.now();regLendo=false;if(aba==='regras')render();
+}
+const acaoRegra=r=>r.Estagio==='Desligado'?'<span class="obs-d">Não faz nada</span>':r.Estagio==='Observar'?(/^Avisa$/.test(r.Acao)?'<span class="obs-o">Só avisa</span>':`<span class="obs-o">Só avisa</span><small>se ativada: ${esc(r.Acao.charAt(0).toLowerCase()+r.Acao.slice(1))}</small>`):esc(r.Acao);
+function viewRegras(C){
+ if(!reg){C.innerHTML='<div class="vazio">Lendo as regras...</div>';carregarRegras();return}
+ if(document.activeElement&&document.activeElement.id==='rgEss')return;
+ if(!reg.Disponivel){C.innerHTML=`<div class="aviso er"><b>Regras indisponíveis</b><span class="det">${esc(reg.Motivo||'Módulo Protect não encontrado.')}</span></div>`;return}
+ const l=arr(reg.Regras),q=e=>l.filter(r=>r.Estagio===e).length;
+ let h=`<div class="box exp-r"><span><i style="background:var(--ok)"></i><b>Ativado:</b> detecta, avisa e bloqueia onde a regra prevê bloqueio.</span><span><i style="background:var(--alerta)"></i><b>Observar:</b> detecta e avisa, mas nunca bloqueia.</span><span><i style="background:var(--critico)"></i><b>Desligado:</b> não faz nada.</span></div>`+regMsg;
+ if(!reg.Instalada)h+='<div class="aviso al"><b>A proteção não está instalada nesta máquina</b><span class="det">As regras só funcionam com ela. Instale na aba Proteção.</span></div>';
+ h+=`<div class="chips">${[['*','Todas',l.length],['Ativado','Ativadas',q('Ativado')],['Observar','Observando',q('Observar')],['Desligado','Desligadas',q('Desligado')]].map(([k,n,c])=>`<button data-f="${k}" class="${regF===k?'on':''}">${n} ${c}</button>`).join('')}</div>`;
+ const gs=[...new Set(l.map(r=>r.Grupo))];let linhas='';
+ gs.forEach(g=>{const rs=l.filter(r=>r.Grupo===g&&(regF==='*'||r.Estagio===regF));if(!rs.length)return;linhas+=`<tr class="gr"><td colspan="5">${esc(g)}</td></tr>`+rs.map(r=>`<tr><td class="n-r">${r.Id}</td><td><b>${esc(r.Titulo)}</b><small>${esc(r.Descricao)}</small>${r.Nota?`<small class="obs-o">${esc(r.Nota)}</small>`:''}</td><td>${acaoRegra(r)}</td><td class="c-r">${r.Em30Dias?`<button class="lnk" data-log="${r.Id}" title="Ver nos Logs">${r.Em30Dias}</button>`:0}</td><td><div class="est" role="group" aria-label="Estágio da regra ${r.Id}">${EST.map(([e,c])=>`<button data-r="${r.Id}" data-e="${e}" aria-pressed="${r.Estagio===e}" class="${r.Estagio===e?'on'+c:''}" ${regOcup?'disabled':''}>${e}</button>`).join('')}</div></td></tr>`).join('')});
+ h+=linhas?`<div class="scroll"><table class="tr-r"><thead><tr><th>Nº</th><th>Regra</th><th>O que faz agora</th><th class="c-r">30 dias</th><th>Estágio</th></tr></thead><tbody>${linhas}</tbody></table></div>`:'<div class="vazio">Nenhuma regra neste estágio.</div>';
+ const fora=l.filter(r=>r.Estagio!==r.Padrao);
+ h+=`<p class="det">Diminuir uma regra (de Ativado para Observar ou Desligado) pede a senha de desinstalação. A mudança vale só nesta máquina, em até 30 segundos, e fica nos Logs.${fora.length?` <button id="rgPad" class="lnk">Voltar ${fora.length===1?'1 regra':fora.length+' regras'} ao padrão</button>`:''}</p>`;
+ const es=arr(reg.Essenciais),man=es.filter(x=>x.Manual).map(x=>x.Ip);
+ h+=`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Máquinas essenciais</h3><p class="det">Nunca são bloqueadas sozinhas: se uma delas se comportar mal, você recebe um alerta crítico e decide na tela Logs. Achadas nesta rede: ${esc(es.filter(x=>!x.Manual).map(x=>x.Ip+' ('+x.Motivo+')').join(', ')||'nenhuma')}.</p><label>Outras, um IP por linha<br><textarea id="rgEss" rows="3">${esc(regEss===null?man.join('\n'):regEss)}</textarea></label><div style="margin-top:8px"><button id="rgEssOk" ${regOcup?'disabled':''}>Salvar máquinas essenciais</button></div></div>`;
+ const t=regTeste,and=t&&t.Andamento;
+ h+=`<div class="box"><h3 style="margin-top:0">Teste inofensivo</h3><p class="det">Confere se o monitor enxerga os ataques nesta máquina: roda comandos que não fazem nada e simula um ataque de senha com endereço de exemplo. Ninguém é bloqueado. Leva até 90 segundos.</p><button class="pri" id="rgTeste" ${and?'disabled':''}>${and?'Testando...':'Testar as regras'}</button>`;
+ if(t){
+  if(t.Mensagem)h+=`<div class="aviso er" style="margin-top:10px"><b>O teste não rodou</b><span class="det">${esc(t.Mensagem)}</span></div>`;
+  const it=arr(t.Itens),nm={Pego:'<span class="tag OK">Pego</span>',Falhou:'<span class="tag Critico">Não pegou</span>',Barrado:'<span class="tag Alerta">Outro programa agiu</span>'};
+  if(it.length)h+='<div style="margin-top:10px">'+tabela(['Regra','Resultado','Tempo','Detalhe'],it.map(i=>`<tr><td>${esc(i.Rotulo)}</td><td>${nm[i.Resultado]||'<span class="tag Info">Aguardando</span>'}</td><td class="nw">${i.Resultado&&i.Segundos?esc(i.Segundos)+' s':'-'}</td><td class="det">${esc(i.Detalhe||'')}</td></tr>`))+'</div>';
+ }
+ h+='</div>';C.innerHTML=h;
+ C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{regF=b.dataset.f;render()});
+ C.querySelectorAll('.est button').forEach(b=>b.onclick=()=>{const r=l.find(x=>x.Id===+b.dataset.r);if(r.Estagio!==b.dataset.e)salvarRegras({Estagios:{[r.Id]:b.dataset.e}},`Regra ${r.Id}: ${b.dataset.e}`)});
+ C.querySelectorAll('button[data-log]').forEach(b=>b.onclick=()=>{Object.assign(lgF,{Per:'30',Tipo:'',Gravidade:'',Regra:b.dataset.log,Texto:''});lg=null;aba='logs';render()});
+ const g=id=>document.getElementById(id);
+ if(g('rgPad'))g('rgPad').onclick=()=>{const e={};fora.forEach(r=>e[r.Id]=r.Padrao);salvarRegras({Estagios:e},'Regras no padrão')};
+ g('rgEss').oninput=()=>{regEss=g('rgEss').value};
+ g('rgEssOk').onclick=()=>salvarRegras({Essenciais:g('rgEss').value.split(/[\s,;]+/).filter(Boolean)},'Máquinas essenciais salvas');
+ g('rgTeste').onclick=testarRegras;
+}
+async function salvarRegras(corpo,tit){
+ regOcup=true;render();const r=await postJson('/api/regras',corpo);regOcup=false;
+ if(r.Ok&&corpo.Essenciais)regEss=null;
+ regMsg=`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Ok?tit:'Não foi alterado')}</b><span class="det">${esc(r.Mensagem)}</span></div>`;
+ await carregarRegras();
+}
+async function testarRegras(){
+ regTeste={Andamento:true,Itens:[]};render();regTeste=await postJson('/api/regras/testar',{});if(aba==='regras')render();
+ while(regTeste&&regTeste.Andamento){await new Promise(r=>setTimeout(r,3000));try{regTeste=await (await fetch('/api/regras/testar',{cache:'no-store'})).json()}catch(e){}if(aba==='regras')render()}
+}
+
+// ---------- Logs
+let lg=null,lgF={Per:'7',De:'',Ate:'',Tipo:'',Gravidade:'',Regra:'',Texto:''},lgLendo=false,lgMsg='',lgConf='',lgN=200;
+const LG_TIPOS=['Regra','Força bruta','Listas','Ransomware','Mineração','Autoproteção','Antivírus','Porta aberta','Verificação','Recursos','Bloqueio','Ação','Configuração','Instalacao','Auditoria','Teste'];
+const nomeTipoLg=t=>t==='Instalacao'?'Instalação':t;
+const tipoLg=x=>x.Regra&&x.Tipo!=='Configuração'?'Regra '+x.Regra:nomeTipoLg(x.Tipo);
+const acaoLg=x=>x.Acao==='Configuração'?'Alterou a configuração':(x.Acao||'-');
+const diaIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function lgUrl(n){const p=new URLSearchParams(),f=lgF;
+ if(f.Per==='x'){if(f.De)p.set('De',f.De);if(f.Ate)p.set('Ate',f.Ate)}else{const d=new Date();p.set('Ate',diaIso(d));d.setDate(d.getDate()-(+f.Per-1));p.set('De',diaIso(d))}
+ ['Tipo','Gravidade','Regra','Texto'].forEach(k=>{if(f[k])p.set(k,f[k])});p.set('Quantos',n);return'/api/logs?'+p}
+async function carregarLogs(){
+ if(lgLendo)return;lgLendo=true;const u=lgUrl(lgN);
+ try{lg=await (await fetch(u,{cache:'no-store'})).json()}catch(e){lg={Erro:'Sem resposta do Mais Detect: '+e.message}}
+ lg._t=Date.now();lgLendo=false;if(aba==='logs')render();if(u!==lgUrl(lgN))carregarLogs();
+}
+const ehIp=s=>/^[0-9a-f.:]+$/i.test(s||'')&&/[.:]/.test(s||'');
+function viewLogs(C){
+ const g=id=>document.getElementById(id);
+ if(!g('lgF')){
+  const op=(l,v)=>l.map(([k,n])=>`<option value="${esc(k)}" ${v===k?'selected':''}>${esc(n)}</option>`).join('');
+  C.innerHTML=`<p class="sub">Tudo o que o Mais Detect viu e fez nesta máquina, do mais novo para o mais antigo. Guarda 90 dias.</p><div class="lg-f" id="lgF">
+  <label>Período<select data-k="Per">${op([['1','Hoje'],['7','7 dias'],['30','30 dias'],['90','90 dias'],['x','Escolher datas']],lgF.Per)}</select></label>
+  <label class="dt">De<input type="date" data-k="De" value="${esc(lgF.De)}"></label><label class="dt">Até<input type="date" data-k="Ate" value="${esc(lgF.Ate)}"></label>
+  <label>Tipo<select data-k="Tipo">${op([['','Todos']].concat(LG_TIPOS.map(t=>[t,nomeTipoLg(t)])),lgF.Tipo)}</select></label>
+  <label>Gravidade<select data-k="Gravidade">${op([['','Todas'],['Critico','Crítico'],['Alerta','Alerta'],['Info','Info']],lgF.Gravidade)}</select></label>
+  <label>Regra<select data-k="Regra" id="lgR"></select></label>
+  <label class="bus">Procurar<input type="search" data-k="Texto" value="${esc(lgF.Texto)}" placeholder="IP, usuário, programa..."></label>
+  <span class="bts"><button id="lgCsv">Exportar CSV</button><button id="lgPdf">Exportar PDF</button></span></div><div id="lgLista"></div>`;
+  let t=0;
+  C.querySelectorAll('#lgF [data-k]').forEach(e=>{const m=()=>{lgF[e.dataset.k]=e.value;lgN=200;lgMsg='';lgConf='';g('lgF').classList.toggle('datas',lgF.Per==='x');clearTimeout(t);t=setTimeout(carregarLogs,e.type==='search'?400:0)};e.type==='search'?e.oninput=m:e.onchange=m});
+  g('lgF').classList.toggle('datas',lgF.Per==='x');g('lgCsv').onclick=logsCsv;g('lgPdf').onclick=logsPdf;
+  if(!reg)carregarRegras().then(()=>{if(aba==='logs')lgRegras()});
+  lgRegras();if(!lg||Date.now()-lg._t>5000)carregarLogs();
+ }
+ const L=g('lgLista');
+ if(!lg){L.innerHTML='<div class="vazio">Lendo os Logs...</div>';return}
+ if(lg.Erro){L.innerHTML=`<div class="aviso er"><b>Não consegui ler os Logs</b><span class="det">${esc(lg.Erro)}</span></div>`;return}
+ const it=arr(lg.Itens);
+ L.innerHTML=lgMsg+`<p class="det">${lg.Cortado?'Mais de ':''}${(+lg.Total||0).toLocaleString('pt-BR')} registro(s)${it.length<lg.Total?`, mostrando ${it.length}`:''}</p>`+tabela(['Quando','Gravidade','Tipo','O que aconteceu','O que foi feito'],it.map(x=>`<tr><td class="nw">${fmtS(x.Quando)}</td><td>${tag(x.Gravidade)}</td><td class="nw">${esc(tipoLg(x))}</td><td style="overflow-wrap:anywhere">${esc(x.Mensagem)}${x.Origem||x.Usuario?`<div class="det">${[x.Origem?'Origem: '+esc(x.Origem):'',x.Usuario?'Usuário: '+esc(x.Usuario):''].filter(Boolean).join(' · ')}</div>`:''}</td><td>${esc(acaoLg(x))}${x.Acao==='Aguarda decisão'&&ehIp(x.Origem)?`<br><button data-blq="${esc(x.Id)}" style="padding:3px 10px;font-size:12px;margin-top:4px;white-space:nowrap" class="${lgConf===x.Id?'pri':''}">${lgConf===x.Id?'Confirmar bloqueio':'Bloquear agora'}</button>`:''}</td></tr>`))+(it.length<lg.Total&&lgN<5000?'<div style="margin-top:10px"><button id="lgMais">Mostrar mais</button></div>':'');
+ L.querySelectorAll('button[data-blq]').forEach(b=>b.onclick=async()=>{const x=it.find(i=>i.Id===b.dataset.blq);if(lgConf!==x.Id){lgConf=x.Id;render();return}b.disabled=true;const r=await postJson('/api/logs/bloquear',{Ip:x.Origem,Regra:x.Regra});lgConf='';lgMsg=`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Mensagem)}</b></div>`;prot=null;carregarLogs()});
+ if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
+}
+const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:31},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
+const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
+async function logsCsv(){
+ const r=await lgTudo(5000);if(!r)return;
+ /* célula que começa com = + - @ viraria fórmula no Excel */
+ const c=v=>{let s=String(v??'').replace(/\r?\n/g,' ');if(/^[=+\-@\t]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+ const l=[['Quando','Gravidade','Regra','Tipo','O que aconteceu','O que foi feito','Origem','Usuário']].concat(arr(r.Itens).map(x=>[new Date(x.Quando).toLocaleString('pt-BR').replace(',',''),nomeSt[x.Gravidade]||x.Gravidade,x.Regra||'',nomeTipoLg(x.Tipo),x.Mensagem,acaoLg(x),x.Origem,x.Usuario]));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+l.map(x=>x.map(c).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=lgNome()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+ lgMsg=r.Total>arr(r.Itens).length?`<div class="aviso al"><b>Exportados os ${arr(r.Itens).length.toLocaleString('pt-BR')} registros mais recentes</b><span class="det">Para o resto, escolha um período menor.</span></div>`:'';render();
+}
+async function logsPdf(){
+ const r=await lgTudo(1000);if(!r)return;const R=(E&&E.Relatorio)||{},it=arr(r.Itens),u=new URLSearchParams(lgUrl(1).split('?')[1]);
+ const dia=s=>s?s.split('-').reverse().join('/'):'';
+ $('#impressao').innerHTML=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div class="t"><div class="empresa">Mais Dados · Mais Detect</div><h1>Logs da máquina</h1><div class="meta">Cliente <b>${esc(R.Cliente)}</b> · Máquina <b>${esc(R.Maquina)}</b><br>De ${dia(u.get('De'))||'7 dias atrás'} a ${dia(u.get('Ate'))||'hoje'} · Emitido em ${new Date().toLocaleString('pt-BR')}</div></div></div><p>${it.length.toLocaleString('pt-BR')} registro(s)${r.Total>it.length?`, os mais recentes de ${r.Cortado?'mais de ':''}${(+r.Total).toLocaleString('pt-BR')}`:''}.</p><table><thead><tr><th>Quando</th><th>Gravidade</th><th>Tipo</th><th>O que aconteceu</th><th>O que foi feito</th></tr></thead><tbody>${it.map(x=>`<tr><td>${fmtS(x.Quando)}</td><td>${tag(x.Gravidade)}</td><td>${esc(tipoLg(x))}</td><td style="overflow-wrap:anywhere">${esc(x.Mensagem)}</td><td>${esc(acaoLg(x))}</td></tr>`).join('')}</tbody></table>`;
+ const tit=document.title;document.title=lgNome();window.print();setTimeout(()=>{document.title=tit},1000);
 }
 
 // ---------- Contas locais: caixinha para desabilitar cada usuário
@@ -2904,11 +3256,14 @@ async function desbloquearIp(id){
 // ---------- Exportar PDF (usa a impressão do navegador: "Salvar como PDF")
 // ---------- Bloqueio: proteção sempre ativa, iniciar/parar, força bruta, listas públicas e próprias
 let bloqForm=null,bloqSujo=false,bloqMsg='',bloqOcupado=false,bloqNovo={Nome:'',Url:''};
+// Sem nome digitado, usa o do arquivo da lista.
+function nomeLista(u){const p=(u.split(/[?#]/)[0].split('/').filter(Boolean).pop()||'lista').normalize('NFD').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,40);return p||'lista'}
+const inpR='flex:1;min-width:220px;padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit';
 function viewBloq(C){
  if(!prot){C.innerHTML='<div class="vazio">Consultando a proteção...</div>';carregarProt();return}
  const S=prot.Status||null,inst=!!(S&&S.Instalada),LA=(S&&S.ListasAmeacas)||{},RG=(S&&S.Regras)||{};
  const pausado=!!(S&&S.BloqueioPausado);
- let h=`<div class="aviso in"><b>Bloqueio de ataques</b><span class="det">Bloqueia no firewall do Windows, sem perguntar: IPs que erram a senha muitas vezes (força bruta), redes de listas públicas de atacantes e as listas de IPs que você informar aqui. Os IPs das suas listas ficam bloqueados de tudo, na entrada e na saída. A rede liberada (aba Proteção) nunca é bloqueada. As portas fechadas pelo painel não são afetadas aqui.</span></div>`;
+ let h=`<div class="aviso in"><b>Bloqueio de ataques</b><span class="det">Bloqueia no firewall do Windows, sem perguntar: IPs que erram a senha muitas vezes (força bruta) e qualquer IP que esteja nas listas de má reputação, já na primeira tentativa de acesso, mesmo sem errar a senha. As listas que você adicionar bloqueiam também a saída. A rede liberada (aba Proteção) nunca é bloqueada. As portas fechadas pelo painel não são afetadas aqui.</span></div>`;
  if(bloqMsg)h+=bloqMsg;
  if(!prot.Disponivel){C.innerHTML=h+`<div class="aviso er"><b>Proteção indisponível</b><span class="det">${esc(prot.Motivo||'Módulo Protect não encontrado.')}</span></div>`;return}
  // Sempre ativa
@@ -2924,7 +3279,7 @@ function viewBloq(C){
   ${temPausa?(pausado?`<button class="pri" id="bIniciar" ${bloqOcupado?'disabled':''}>Iniciar bloqueios</button>`:`<button id="bParar" ${bloqOcupado?'disabled':''}>Parar bloqueios</button>`):'<span class="det">Para iniciar e parar, atualize a pasta mais-detect-protect.</span>'}</div>`;
  if(!bloqForm){
   const fp=arr(LA.FontesPersonalizadas).map(f=>({Nome:f.Nome,Url:f.Url}));
-  bloqForm={ListasAtivas:LA.Ativo!==false,SpamhausAtivo:LA.SpamhausAtivo!==false,IntervaloPersonalizadasHoras:LA.IntervaloPersonalizadasHoras||6,LimiteFalhas:RG.LimiteFalhas??10,JanelaMinutos:RG.JanelaMinutos??60,DuracaoBloqueioHoras:RG.DuracaoBloqueioHoras??24,Fontes:fp};
+  bloqForm={ListasAtivas:LA.Ativo!==false,Prontas:arr(LA.Catalogo).filter(c=>c.Ativa).map(c=>c.Id),AbuseIPDB:{Ativo:repDe(LA,'AbuseIPDB').Ativo!==false,Chave:''},VirusTotal:{Ativo:repDe(LA,'VirusTotal').Ativo!==false,Chave:''},IntervaloPersonalizadasHoras:LA.IntervaloPersonalizadasHoras||6,LimiteFalhas:RG.LimiteFalhas??10,JanelaMinutos:RG.JanelaMinutos??60,DuracaoBloqueioHoras:RG.DuracaoBloqueioHoras??24,Fontes:fp};
  }
  const f=bloqForm,ok=prot.ConfigSuportada,dis=ok?'':'disabled';
  const inp=(id,v,w)=>`<input id="${id}" value="${esc(v)}" ${dis} style="width:${w||'80px'};padding:6px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">`;
@@ -2932,21 +3287,28 @@ function viewBloq(C){
  h+=`<div class="box"><h3 style="margin-top:0">Força bruta</h3><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Bloquear o IP depois de ${inp('bLim',f.LimiteFalhas,'70px')} senhas erradas em ${inp('bJan',f.JanelaMinutos,'70px')} minutos, por ${inp('bDur',f.DuracaoBloqueioHoras,'70px')} horas</div><p class="det" style="margin:6px 0 0">Rajadas muito rápidas (robôs) são bloqueadas na hora, mesmo antes desse limite.</p></div>`;
  h+=`<div class="box"><h3 style="margin-top:0">Listas de atacantes</h3>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bListas" ${f.ListasAtivas?'checked':''} ${dis}> Bloquear as redes das listas</label>
-  <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="bSpam" ${f.SpamhausAtivo?'checked':''} ${dis||(!f.ListasAtivas?'disabled':'')}> Lista pública de redes sequestradas por criminosos (atualizada 1 vez por dia)</label>
-  <h4 style="margin:14px 0 6px">Minhas listas</h4><p class="det" style="margin:0 0 8px">Endereço https com um IP ou faixa por linha (ex.: 203.0.113.0/24). Linhas com # são ignoradas.</p>`+
+  <h4 style="margin:14px 0 6px">Listas prontas</h4>
+  ${arr(LA.Catalogo).map(c=>`<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" data-pronta="${esc(c.Id)}" ${f.Prontas.includes(c.Id)?'checked':''} ${dis||(!f.ListasAtivas?'disabled':'')} style="margin-top:3px"><span><b>${esc(c.Titulo)}</b><span class="det" style="display:block">${esc(c.Descricao)}</span></span></label>`).join('')}
+  <h4 style="margin:14px 0 6px">Minhas listas</h4><p class="det" style="margin:0 0 8px">Cole o endereço https de uma lista com um IP ou faixa por linha (ex.: 203.0.113.0/24). Linhas com # são ignoradas. Pode adicionar quantas quiser.</p>`+
   (f.Fontes.length?tabela(['Nome','Endereço',''],f.Fontes.map((x,i)=>`<tr><td class="nw"><b>${esc(x.Nome)}</b></td><td class="det" style="word-break:break-all">${esc(x.Url)}</td><td><button data-rm="${i}" ${dis} style="padding:3px 10px;font-size:12px">Remover</button></td></tr>`)):'<div class="det">Nenhuma lista própria.</div>')+
-  `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">${inp('bNNome',bloqNovo.Nome,'160px').replace('<input','<input placeholder="nome-da-lista"')}${inp('bNUrl',bloqNovo.Url,'min(420px,100%)').replace('<input','<input placeholder="https://.../lista.txt"')}<button id="bAdd" ${dis}>Adicionar</button></div>
+  `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">${inp('bNNome',bloqNovo.Nome,'160px').replace('<input','<input placeholder="nome (opcional)"')}${inp('bNUrl',bloqNovo.Url,'min(420px,100%)').replace('<input','<input placeholder="https://.../lista.txt"')}<button id="bAdd" ${dis}>Adicionar</button></div>
   <label style="display:block;margin-top:10px">Atualizar minhas listas a cada <select id="bInt" ${dis} style="padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">${[1,2,6,12,24].map(v=>`<option value="${v}" ${+f.IntervaloPersonalizadasHoras===v?'selected':''}>${v} h</option>`).join('')}</select></label></div>`;
+ h+=`<div class="box"><h3 style="margin-top:0">Consulta de reputação</h3><p class="det" style="margin:0 0 4px">Quando um IP de fora erra a senha e não está em nenhuma lista, o Mais Detect pergunta a estes sites se ele tem denúncias. Se tiver, bloqueia na hora. IPs da sua rede nunca são enviados.</p>`+
+  ['AbuseIPDB','VirusTotal'].map(n=>{const r=repDe(LA,n);return `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-weight:600"><input type="checkbox" id="bR${n}" ${f[n].Ativo?'checked':''} ${dis}> ${n}</label>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><input type="password" autocomplete="new-password" id="bK${n}" value="${esc(f[n].Chave)}" ${dis} aria-label="Chave do ${n}" placeholder="${r.TemChave?'Chave salva (final '+esc(r.ChaveFinal)+'). Deixe em branco para manter':'Cole aqui a chave da API'}" style="${inpR}"></div>
+  <div class="det" style="margin-top:4px">${r.Erro?'<span style="color:var(--critico)">'+esc(r.Erro)+'</span>':(!r.TemChave?'Sem chave: não consulta.':esc(r.ConsultasHoje||0)+' consultas hoje nesta máquina.')}</div>`}).join('')+`</div>`;
  h+=`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="bSalvar" ${dis} ${bloqOcupado?'disabled':''}>${bloqOcupado?'Aplicando...':'Salvar e aplicar'}</button>${bloqSujo?'<button id="bDesc">Descartar alterações</button><span class="det" style="align-self:center">Há alterações não salvas.</span>':''}</div>`;
  // Situação das listas
  const fo=arr(LA.Fontes);
- h+=`<h3>Situação das listas</h3><p class="sub">${LA.Ativo?`${esc(LA.RedesBloqueadas??0)} redes bloqueadas.`:'Listas desligadas.'} <button id="prListas" style="padding:3px 10px;font-size:12px;margin-left:6px" ${LA.Ativo&&!pausado?'':'disabled'}>Atualizar listas agora</button></p>`+
-  tabela(['Lista','Entradas','Ativa','Atualizada em','Situação'],fo.map(x=>`<tr><td><b>${esc(x.Nome)}</b>${x.Personalizada?' <span class="tag Info">sua</span>':''}${x.Credito?`<div class="det">${esc(x.Credito)}</div>`:''}</td><td>${esc(x.Entradas??'-')}${x.Ignoradas?`<div class="det">${esc(x.Ignoradas)} ignoradas (rede liberada/local)</div>`:''}</td><td>${x.RegrasAtivas?'Sim':'Não'}</td><td class="nw">${fmt(x.AtualizadoEm)}</td><td class="det">${x.Erro?'<span style="color:var(--critico)">'+esc(x.Erro)+'</span>':(x.AtualizadoEm?'OK':'Aguardando a primeira baixa')}</td></tr>`));
+ h+=`<h3>Situação das listas</h3><p class="sub">${LA.Ativo?`${esc((+LA.RedesBloqueadas||0).toLocaleString('pt-BR'))} IPs e redes nas listas.`:'Listas desligadas.'} <button id="prListas" style="padding:3px 10px;font-size:12px;margin-left:6px" ${LA.Ativo&&!pausado?'':'disabled'}>Atualizar listas agora</button></p>`+
+  tabela(['Lista','Entradas','Bloqueio','Atualizada em','Situação'],fo.map(x=>`<tr><td><b>${esc(x.Titulo||x.Nome)}</b>${x.Personalizada?' <span class="tag Info">sua</span>':''}${x.Credito?`<div class="det">${esc(x.Credito)}</div>`:''}</td><td>${esc((+x.Entradas||0).toLocaleString('pt-BR'))}${x.Ignoradas?`<div class="det">${esc(x.Ignoradas)} ignoradas (inválidas ou rede liberada/local)</div>`:''}</td><td>${x.RegrasAtivas?(x.Modo==='Tentativa'?'Na 1ª tentativa':'No firewall'):'Não'}</td><td class="nw">${fmt(x.AtualizadoEm)}</td><td class="det">${x.Erro?'<span style="color:var(--critico)">'+esc(x.Erro)+'</span>':(x.AtualizadoEm?'OK':'Aguardando a primeira baixa')}</td></tr>`));
  C.innerHTML=h;ligarBloq(C);
 }
+function repDe(LA,n){return arr(LA.Reputacao).find(r=>r.Nome===n)||{}}
 function lerBloq(){
  const g=id=>document.getElementById(id);if(!g('bLim')||!bloqForm)return;
- Object.assign(bloqForm,{LimiteFalhas:g('bLim').value.trim(),JanelaMinutos:g('bJan').value.trim(),DuracaoBloqueioHoras:g('bDur').value.trim(),ListasAtivas:g('bListas').checked,SpamhausAtivo:g('bSpam').checked,IntervaloPersonalizadasHoras:+g('bInt').value});
+ Object.assign(bloqForm,{LimiteFalhas:g('bLim').value.trim(),JanelaMinutos:g('bJan').value.trim(),DuracaoBloqueioHoras:g('bDur').value.trim(),ListasAtivas:g('bListas').checked,Prontas:[...document.querySelectorAll('input[data-pronta]')].filter(e=>e.checked).map(e=>e.dataset.pronta),IntervaloPersonalizadasHoras:+g('bInt').value});
+ ['AbuseIPDB','VirusTotal'].forEach(n=>{bloqForm[n]={Ativo:g('bR'+n).checked,Chave:g('bK'+n).value.trim()}});
  bloqNovo={Nome:g('bNNome').value,Url:g('bNUrl').value};
 }
 function ligarBloq(C){
@@ -2954,9 +3316,9 @@ function ligarBloq(C){
  const a=g('bAuto');if(a)a.onchange=()=>autoBloq(a.checked);
  const bi=g('bIniciar');if(bi)bi.onclick=()=>pausarBloq(false);
  const bp=g('bParar');if(bp)bp.onclick=()=>pausarBloq(true);
- C.querySelectorAll('#bLim,#bJan,#bDur,#bNNome,#bNUrl').forEach(e=>e.oninput=()=>{lerBloq();if(e.id!=='bNNome'&&e.id!=='bNUrl')bloqSujo=true});
- C.querySelectorAll('#bListas,#bSpam,#bInt').forEach(e=>e.onchange=()=>{lerBloq();bloqSujo=true;render()});
- const ad=g('bAdd');if(ad)ad.onclick=()=>{lerBloq();const n=bloqNovo.Nome.trim(),u=bloqNovo.Url.trim();
+ C.querySelectorAll('#bLim,#bJan,#bDur,#bNNome,#bNUrl,#bKAbuseIPDB,#bKVirusTotal').forEach(e=>e.oninput=()=>{lerBloq();if(e.id!=='bNNome'&&e.id!=='bNUrl')bloqSujo=true});
+ C.querySelectorAll('#bListas,#bInt,#bRAbuseIPDB,#bRVirusTotal,input[data-pronta]').forEach(e=>e.onchange=()=>{lerBloq();bloqSujo=true;render()});
+ const ad=g('bAdd');if(ad)ad.onclick=()=>{lerBloq();const u=bloqNovo.Url.trim(),n=bloqNovo.Nome.trim()||nomeLista(u);
   if(!/^[A-Za-z0-9_.-]{1,40}$/.test(n)){bloqMsg='<div class="aviso er"><b>Nome inválido</b><span class="det">Use só letras sem acento, números, ponto, hífen ou sublinhado.</span></div>';render();return}
   if(!/^https:\/\/\S+$/.test(u)){bloqMsg='<div class="aviso er"><b>Endereço inválido</b><span class="det">Precisa começar com https://</span></div>';render();return}
   if(bloqForm.Fontes.some(x=>x.Nome.toLowerCase()===n.toLowerCase())){bloqMsg='<div class="aviso er"><b>Já existe uma lista com esse nome</b></div>';render();return}
@@ -2968,7 +3330,7 @@ function ligarBloq(C){
 }
 async function salvarBloq(){
  lerBloq();const f=bloqForm;bloqOcupado=true;render();
- const r=await postJson('/api/bloqueio/salvar',{ListasAtivas:f.ListasAtivas,SpamhausAtivo:f.SpamhausAtivo,IntervaloPersonalizadasHoras:f.IntervaloPersonalizadasHoras,LimiteFalhas:f.LimiteFalhas,JanelaMinutos:f.JanelaMinutos,DuracaoBloqueioHoras:f.DuracaoBloqueioHoras,FontesPersonalizadas:f.Fontes});
+ const r=await postJson('/api/bloqueio/salvar',{ListasAtivas:f.ListasAtivas,ListasProntas:f.Prontas,AbuseIPDBAtivo:f.AbuseIPDB.Ativo,AbuseIPDBChave:f.AbuseIPDB.Chave,VirusTotalAtivo:f.VirusTotal.Ativo,VirusTotalChave:f.VirusTotal.Chave,IntervaloPersonalizadasHoras:f.IntervaloPersonalizadasHoras,LimiteFalhas:f.LimiteFalhas,JanelaMinutos:f.JanelaMinutos,DuracaoBloqueioHoras:f.DuracaoBloqueioHoras,FontesPersonalizadas:f.Fontes});
  bloqOcupado=false;
  bloqMsg=r.Ok?'<div class="aviso ok"><b>Configuração salva e aplicada</b><span class="det">Listas novas são baixadas em instantes; veja a situação abaixo.</span></div>':`<div class="aviso er"><b>Não foi possível salvar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  if(r.Ok){bloqForm=null;bloqSujo=false}
@@ -3282,7 +3644,7 @@ async function carregarAlr(){
  try{alr=await (await fetch('/api/alertas',{cache:'no-store'})).json()}catch(e){alr={Erro:'Sem resposta do Mais Detect: '+e.message}}
  alrSujo=false;if(aba==='alertas')render();
 }
-const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Mineracao','Mineração de criptomoeda (proteção automática)'],['Recursos','CPU ou memória no limite (máquina com pouco recurso)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
+const TIPOS_AL=[['ForcaBruta','Força bruta (muitas senhas erradas)'],['Administrador','Novo administrador criado'],['Defender','Defender desligado ou ameaça detectada'],['Ransomware','Suspeita de ransomware (proteção automática)'],['Mineracao','Mineração de criptomoeda (proteção automática)'],['Recursos','CPU ou memória no limite (máquina com pouco recurso)'],['Regras','Regras de ataque: senha, execução remota, pivô, roubo de senhas (aba Regras)'],['Criticos','Qualquer outro problema crítico novo'],['Alertas','Também problemas de nível Alerta (mais mensagens)']];
 function campo(id,rot,val,extra,larg){return`<label style="display:block;margin:6px 0">${rot}<br><input id="${id}" value="${esc(val??'')}" ${extra||''} style="width:100%;max-width:${larg||'420px'};padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"></label>`}
 function numAl(id,v,min,max){return`<input id="${id}" type="number" min="${min}" max="${max}" value="${esc(v)}" style="width:64px;padding:5px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit">`}
 function segredo(id,rot,salvo){return campo(id,rot+(salvo?' <span class="det">(salvo; deixe em branco para manter)</span>':''),'',`type="password" autocomplete="new-password" placeholder="${salvo?'••••••••':''}"`)}
@@ -3358,6 +3720,7 @@ function exportarPdf(){
  let h=`<div class="cab"><img src="${$('.marca img').src}" alt="Mais Dados"><div class="t"><div class="empresa">Mais Dados · Mais Detect</div><h1>Relatório de segurança da máquina</h1><div class="meta">Cliente <b>${esc(R.Cliente)}</b> · Máquina <b>${esc(R.Maquina)}</b> · ${esc(S.SO||'')} ${esc(S.Versao||'')}<br>Verificação de ${fmt(R.DataColeta)} · Emitido em ${new Date().toLocaleString('pt-BR')}</div></div><div class="nota"><span>Pontuação</span><b>${R.Pontuacao}</b><i>de 100</i></div></div>
  <div class="resumo"><div style="--k:var(--critico)">Críticos<b>${R.Resumo.Critico}</b></div><div style="--k:var(--alerta)">Alertas<b>${R.Resumo.Alerta}</b></div><div style="--k:var(--info)">Informativos<b>${R.Resumo.Info}</b></div><div style="--k:var(--ok)">OK<b>${R.Resumo.OK}</b></div><div style="--k:${corScore(R.Pontuacao)}">Situação<b style="font-size:12pt;padding-top:5px">${R.Pontuacao>=80?'Boa':R.Pontuacao>=50?'Atenção':'Crítica'}</b></div></div>
  <h2>Achados</h2>`+t(['Status','Categoria','Achado','Recomendação'],ach.map(a=>`<tr><td>${tag(a.Status)}</td><td>${esc(a.Categoria)}</td><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Detalhe)}</div></td><td class="det">${esc(a.Recomendacao)}</td></tr>`))+
+ (arr(R.Ignorados).length?`<h2>Ignorados nesta máquina</h2>`+t(['Achado','Motivo','Desde'],arr(R.Ignorados).map(a=>`<tr><td><b>${esc(a.Item)}</b><div class="det">${esc(a.Categoria)}</div></td><td class="det">${esc(a.Motivo)}</td><td>${fmt(a.Em)}</td></tr>`)):'')+
  `<h2>Atualizações do Windows</h2><p><b>${up.t}.</b> <span class="det">${up.d}</span></p>`+
  (arr(I.AtualizacoesPendentes).length?t(['Atualização','Severidade','KB'],arr(I.AtualizacoesPendentes).map(u=>`<tr><td>${esc(u.Titulo)}</td><td>${esc(u.Severidade)}</td><td>${esc(u.KB)}</td></tr>`)):'')+
  `<h2>Softwares desatualizados (${d.length})</h2>`+t(['Programa','Versão','Disponível'],d.map(s=>`<tr><td>${esc(s.Nome)}</td><td>${esc(s.Versao)}</td><td>${esc(s.Disponivel)}</td></tr>`))+
@@ -3449,11 +3812,13 @@ async function status(){
   if(limp&&limp.Rodando)carregarLimp();
   if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
   mostrarErro();barrasRecursos();
+  if(aba==='regras'&&reg&&Date.now()-reg._t>30000&&!regOcup)carregarRegras();
+  if(aba==='logs'&&lg&&!lgConf&&Date.now()-lg._t>15000)carregarLogs();
   if(prot&&Date.now()-prot._t>30000&&((aba==='protecao'&&!protEditar&&!protConfirmar)||(aba==='bloqueio'&&!bloqSujo&&!bloqOcupado)))carregarProt();
  }catch(e){$('#dot').className='dot off';$('#pillSt').className='pill off';$('#status').textContent='Mais Detect parado ou inacessível'}
 }
 async function pedir(completo){await fetch('/api/verificar'+(completo?'?completo=1':''),{method:'POST',headers:{'X-MaisDetect':'1'}});status()}
-$('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$('#bPdf').onclick=exportarPdf;
+$('#bRapida').onclick=()=>pedir(false);$('#bCompleta').onclick=()=>pedir(true);$('#bPdf').onclick=()=>aba==='logs'?logsPdf():exportarPdf();
 carregar();status();setInterval(status,2000);
 </script></body></html>
 '@
@@ -3566,12 +3931,185 @@ if (Test-Path -LiteralPath $ArqModuloLimpeza) {
     $LimpezaErro = 'Arquivo MaisDetect.Limpeza.ps1 não encontrado ao lado do MaisDetect.ps1. Copie a pasta mais-detect inteira do zip.'
 }
 
-function Add-EventoExterno([string]$Status, [string]$Tipo, [string]$Mensagem) {
+# ---------------- Regras, Logs e Ignorados
+# Tipos que o Protect já registra sozinho nos Logs: gravar de novo duplicaria a linha
+$script:SemRegistro = @('Correção aplicada', 'Correção desfeita', 'Porta fechada', 'Bloqueios parados', 'Bloqueios iniciados', 'Regras alteradas')
+function Write-RegistrosPendentes {
+    $r = $null
+    if (-not $ProtectOk -or -not (Get-Command Write-MDRegistro -ErrorAction SilentlyContinue)) { while ($sync.Registros.TryDequeue([ref]$r)) { }; return }
+    for ($n = 0; $n -lt 200 -and $sync.Registros.TryDequeue([ref]$r); $n++) {
+        $g = "$($r.Status)"
+        if ($g -eq 'OK') { $g = 'Info' } elseif ($g -eq 'Erro') { $g = 'Alerta' }
+        $q = ''
+        try { $q = ([datetime]$r.Data).ToString('o') } catch { }
+        Write-MDRegistro -Tipo $r.Tipo -Gravidade $g -Regra ([int]$r.Regra) -Acao $r.Acao -Mensagem $r.Mensagem -Quando $q
+    }
+}
+# Estágio das regras 28 a 31 (feitas pelo motor) e nomes, para o motor ler sem carregar o Protect
+function Update-RegrasMotor {
+    if (-not $ProtectOk -or -not (Get-Command Get-MDRule -ErrorAction SilentlyContinue)) { return }
+    $e = @{}; $n = @{}
+    foreach ($r in @(Get-MDRule -SemContagem)) { $e[[int]$r.Id] = "$($r.Estagio)"; $n[[int]$r.Id] = "$($r.Titulo)" }
+    $sync.EstagiosRegras = $e
+    $sync.NomesRegras = $n
+}
+
+function Get-RegrasJson($Pre) {
+    if (-not $Pre) { $Pre = @{ Erro = "$ProtectErro" } }
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Disponivel', [bool](-not $Pre.Erro))
+    $o.Add('Motivo', "$($Pre.Erro)")
+    $o.Add('Regras', @($Pre.Regras | Where-Object { $_ }))
+    $o.Add('Essenciais', @($Pre.Essenciais | Where-Object { $_ }))
+    $o.Add('Instalada', [bool]$Pre.Instalada)
+    return (ConvertTo-Json -Compress -Depth 5 -InputObject $o)
+}
+
+function Invoke-SalvarRegrasPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $corpo = Read-Corpo $req
+        if ($null -eq $corpo) { throw 'Pedido vazio.' }
+        $est = @{}
+        if ($corpo.Estagios) { foreach ($p in $corpo.Estagios.PSObject.Properties) { $est[[int]$p.Name] = "$($p.Value)" } }
+        $params = @{ Estagios = $est }
+        if ($corpo.PSObject.Properties['Essenciais'] -and $null -ne $corpo.Essenciais) { $params['Essenciais'] = [string[]]@(@($corpo.Essenciais) | Where-Object { $_ }) }
+        if (Test-MDRuleLowering @params) { Assert-SenhaPainel $req }
+        $m = @(Set-MDRule @params -Confirm:$false -ErrorAction Stop | Where-Object { $_ })
+        Update-RegrasMotor
+        $partes = @()
+        foreach ($x in $m) { $partes += "regra $($x.Id): $($x.Antes) para $($x.Depois)" }
+        if ($params.ContainsKey('Essenciais')) { $partes += 'máquinas essenciais' }
+        if ($partes.Count -gt 0) { Add-EventoExterno 'Info' 'Regras alteradas' ('Alterado pelo painel: ' + ($partes -join '; ') + '.') }
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Salvo. Vale em até 30 segundos.')
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+$script:TesteRegras = $null
+function Get-TesteRegrasJson([bool]$Iniciar) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $msg = ''
+    $itens = New-Object System.Collections.ArrayList
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        if ($Iniciar -and (-not $script:TesteRegras -or $script:TesteRegras.Fim)) {
+            $script:TesteRegras = $null
+            $script:TesteRegras = Start-MDRuleTest
+            $sync.Log.Enqueue(('[{0}] Teste das regras iniciado pelo painel.' -f (Get-Date -Format 'dd/MM HH:mm:ss')))
+        } elseif ($script:TesteRegras) { $script:TesteRegras = Update-MDRuleTest -Teste $script:TesteRegras }
+    } catch { $msg = "$($_.Exception.Message)" }
+    if ($script:TesteRegras) {
+        foreach ($t in @($script:TesteRegras.Itens)) {
+            $i = New-Object System.Collections.Specialized.OrderedDictionary
+            foreach ($k in 'Rotulo', 'Resultado', 'Segundos', 'Detalhe') { $i.Add($k, $t.$k) }
+            [void]$itens.Add($i)
+        }
+    }
+    $andamento = [bool]($script:TesteRegras -and -not $script:TesteRegras.Fim)
+    $o.Add('Andamento', $andamento); $o.Add('Mensagem', $msg); $o.Add('Itens', $itens)
+    return (ConvertTo-Json -Compress -InputObject $o -Depth 4)
+}
+
+function Get-FiltroLogs($q) {
+    $f = @{}
+    foreach ($k in 'De', 'Ate') { $v = "$($q[$k])"; if ($v -match '^\d{4}-\d\d-\d\d$') { $f[$k] = $v } }
+    foreach ($k in 'Tipo', 'Gravidade', 'Texto') { $v = "$($q[$k])".Trim(); if ($v) { if ($v.Length -gt 120) { $v = $v.Substring(0, 120) }; $f[$k] = $v } }
+    foreach ($k in 'Regra', 'Pular', 'Quantos') { $n = 0; if ([int]::TryParse("$($q[$k])", [ref]$n) -and $n -gt 0) { $f[$k] = $n } }
+    if ($f.ContainsKey('Quantos') -and $f['Quantos'] -gt 5000) { $f['Quantos'] = 5000 }
+    return $f
+}
+
+function Invoke-BloquearAgoraPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $corpo = Read-Corpo $req
+        $ip = "$($corpo.Ip)".Trim()
+        $ipOk = $null
+        if (-not [Net.IPAddress]::TryParse($ip, [ref]$ipOk)) { throw 'Este registro não tem o IP de uma máquina para bloquear.' }
+        $regra = 0
+        [void][int]::TryParse("$($corpo.Regra)", [ref]$regra)
+        $porque = 'decisão tomada na tela Logs'
+        if ($regra -gt 0) { $porque = "decisão tomada na tela Logs, regra $regra" }
+        $r = Block-MDInternalMachine -Ip $ip -Regra $regra -Motivo $porque -Horas 24 -Manual
+        $o.Add('Ok', $true)
+        if ($r -eq 'Bloqueou') { $o.Add('Mensagem', "$ip bloqueado por 24 horas. Para liberar antes: aba Proteção, botão Desbloquear.") } else { $o.Add('Mensagem', "$ip já estava bloqueado.") }
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-IgnorarPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $corpo = Read-Corpo $req
+        $motivo = "$($corpo.Motivo)".Trim() -replace '\s+', ' '
+        if ($motivo.Length -lt 5) { throw 'Escreva o motivo: ele fica guardado nos Logs.' }
+        if ($motivo.Length -gt 300) { $motivo = $motivo.Substring(0, 300) }
+        if ($null -eq $sync.AchadosAtuais) { throw 'Espere a primeira verificação terminar e tente de novo.' }
+        $pedidos = @(@($corpo.Itens) | Where-Object { $_ })
+        if ($pedidos.Count -eq 0 -or $pedidos.Count -gt 20) { throw 'Nenhum achado escolhido.' }
+        $achou = New-Object System.Collections.ArrayList
+        foreach ($p in $pedidos) {
+            $k = Get-ChaveAchado "$($p.Categoria)" "$($p.Item)"
+            $f = @($sync.AchadosAtuais | Where-Object { (Get-ChaveAchado $_.Categoria $_.Item) -eq $k -and ($_.Status -eq 'Critico' -or $_.Status -eq 'Alerta') })
+            if ($f.Count -eq 0) { throw "O achado '$($p.Item)' não aparece mais nesta máquina." }
+            [void]$achou.Add($f[0])
+        }
+        Assert-SenhaPainel $req
+        $chaves = @{}
+        $novos = New-Object System.Collections.ArrayList
+        foreach ($f in $achou) {
+            $k = Get-ChaveAchado $f.Categoria $f.Item
+            if ($chaves.ContainsKey($k)) { continue }
+            $chaves[$k] = 1
+            [void]$novos.Add([pscustomobject]@{ Id = [guid]::NewGuid().ToString('N').Substring(0, 12); Categoria = "$($f.Categoria)"; Item = "$($f.Item)"; Status = "$($f.Status)"; Detalhe = "$($f.Detalhe)"; Assinatura = (Get-AssinaturaAchado $f); Motivo = $motivo; Em = (Get-Date).ToString('s') })
+        }
+        [Threading.Monitor]::Enter($sync.TravaIgnorados)
+        try {
+            $fica = @(@($sync.Ignorados) | Where-Object { $_ -and -not $chaves.ContainsKey((Get-ChaveAchado $_.Categoria $_.Item)) })
+            Set-Ignorados $sync $opts.ArqIgnorados (@($fica) + $novos.ToArray())
+        } finally { [Threading.Monitor]::Exit($sync.TravaIgnorados) }
+        foreach ($n in $novos) { Add-EventoExterno 'Info' 'Marcado como falso positivo' "$($n.Categoria): $($n.Item). Motivo: $motivo" 'Configuração' }
+        $sync.ReaplicarIgnorados = $true
+        $o.Add('Ok', $true); $o.Add('Mensagem', 'Pronto. Saiu da lista e dos avisos desta máquina. Se a situação mudar, ele volta sozinho.')
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Invoke-VoltarIgnoradoPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $corpo = Read-Corpo $req
+        $id = "$($corpo.Id)"
+        $r = $null
+        [Threading.Monitor]::Enter($sync.TravaIgnorados)
+        try {
+            $r = @(@($sync.Ignorados) | Where-Object { $_ -and $_.Id -eq $id })
+            if ($r.Count -eq 0) { throw 'Este item já não está nos Ignorados.' }
+            Set-Ignorados $sync $opts.ArqIgnorados @(@($sync.Ignorados) | Where-Object { $_ -and $_.Id -ne $id })
+        } finally { [Threading.Monitor]::Exit($sync.TravaIgnorados) }
+        Add-EventoExterno 'Info' 'Voltou a avisar' "$($r[0].Categoria): $($r[0].Item) saiu dos Ignorados pelo painel." 'Configuração'
+        $sync.ReaplicarIgnorados = $true
+        $o.Add('Ok', $true); $o.Add('Mensagem', "'$($r[0].Item)' volta a aparecer na lista e nos avisos.")
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
+function Add-EventoExterno([string]$Status, [string]$Tipo, [string]$Mensagem, [string]$TipoRegistro = 'Ação') {
     $ev = New-Object PSObject
     $ev | Add-Member NoteProperty Data ((Get-Date).ToString('s'))
     $ev | Add-Member NoteProperty Status $Status
     $ev | Add-Member NoteProperty Tipo $Tipo
     $ev | Add-Member NoteProperty Mensagem $Mensagem
+    $ev | Add-Member NoteProperty JaRegistrado $true
+    if ($script:SemRegistro -notcontains $Tipo) {
+        $acaoR = 'Fez'
+        if ($TipoRegistro -eq 'Configuração') { $acaoR = 'Configuração' }
+        if ($Status -eq 'Erro' -or $Status -eq 'Alerta') { $acaoR = 'Avisou' }
+        $sync.Registros.Enqueue([pscustomobject]@{ Data = $ev.Data; Status = $Status; Tipo = $TipoRegistro; Regra = 0; Acao = $acaoR; Mensagem = "${Tipo}: $Mensagem" })
+    }
     $sync.EventosExternos.Enqueue($ev)
     $sync.Log.Enqueue(('[{0}] [{1}] {2}: {3}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $Status, $Tipo, $Mensagem))
 }
@@ -4334,8 +4872,14 @@ function Invoke-SalvarBloqueioPainel($req) {
         if ($null -eq $corpo) { throw 'Pedido vazio.' }
         Assert-SenhaPainel $req
         $params = @{}
-        foreach ($k in @('ListasAtivas', 'SpamhausAtivo')) {
+        foreach ($k in @('ListasAtivas', 'SpamhausAtivo', 'AbuseIPDBAtivo', 'VirusTotalAtivo')) {
             if ($null -ne $corpo.$k -and $cmd.Parameters.ContainsKey($k)) { $params[$k] = ($corpo.$k -eq $true) }
+        }
+        foreach ($k in @('AbuseIPDBChave', 'VirusTotalChave')) {
+            if ("$($corpo.$k)".Trim() -and $cmd.Parameters.ContainsKey($k)) { $params[$k] = "$($corpo.$k)".Trim() }
+        }
+        if ($null -ne $corpo.ListasProntas -and $cmd.Parameters.ContainsKey('ListasProntas')) {
+            $params['ListasProntas'] = [string[]]@(@($corpo.ListasProntas) | Where-Object { $_ })
         }
         foreach ($k in @('IntervaloPersonalizadasHoras', 'LimiteFalhas', 'JanelaMinutos', 'DuracaoBloqueioHoras')) {
             if ($null -ne $corpo.$k -and "$($corpo.$k)" -ne '' -and $cmd.Parameters.ContainsKey($k)) {
@@ -4568,15 +5112,27 @@ $CodigoConsulta = @{
     'consulta da proteção' = 'try { $r.Status = Get-MDProtectionStatus -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }; if (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue) { try { $r.Redes = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }; if ($p.Assinaturas -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) { try { $r.Assinaturas = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {} }'
     'consulta das correções' = 'try { $r.Reforcos = @(Get-MDHardeningStatus); $r.Acoes = @(Get-MDAction -Status Ativa) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'procura de IPs' = 'try { $r.R = Get-MDConnectedIp -Dias 7 -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'consulta dos logs' = 'try { $x = Get-MDRegistro @p; $r.Json = ConvertTo-Json -Compress -Depth 4 -InputObject $x } catch { $r.Erro = "$($_.Exception.Message)" }'
     'atualização das listas' = 'try { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null } catch { $r.Erro = "$($_.Exception.Message)" }'
 }
-function Start-Consulta([string]$Nome, $ctx, [hashtable]$Params, [scriptblock]$Montar) {
-    if ($script:Consultas.ContainsKey($Nome)) { [void]$script:Consultas[$Nome].Ctxs.Add($ctx); return }
-    $rs = $script:EspacosConsulta[$Nome]
+# -Chave separa pedidos do mesmo tipo com filtros diferentes (Logs); até 4 por vez, cada um no seu espaço.
+function Start-Consulta([string]$Nome, $ctx, [hashtable]$Params, [scriptblock]$Montar, [string]$Chave) {
+    $id = $Nome
+    if ($Chave) { $id = "$Nome|$Chave" }
+    if ($script:Consultas.ContainsKey($id)) { [void]$script:Consultas[$id].Ctxs.Add($ctx); return }
+    $esp = $Nome
+    if ($Chave) {
+        $usados = @($script:Consultas.Values | ForEach-Object { $_.Espaco })
+        $esp = ''
+        foreach ($n in 1..4) { if (-not $esp -and $usados -notcontains "$Nome $n") { $esp = "$Nome $n" } }
+        if (-not $esp) { Send-Resposta $ctx 200 'application/json; charset=utf-8' '{"Erro":"Muitas consultas ao mesmo tempo. Tente de novo em instantes."}'; return }
+    }
+    $rs = $script:EspacosConsulta[$esp]
     if (-not $rs -or "$($rs.RunspaceStateInfo.State)" -ne 'Opened') {
         $rs = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
         $rs.Open()
-        $script:EspacosConsulta[$Nome] = $rs
+        $script:EspacosConsulta[$esp] = $rs
     }
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
@@ -4584,14 +5140,14 @@ function Start-Consulta([string]$Nome, $ctx, [hashtable]$Params, [scriptblock]$M
     [void]$ps.AddArgument((Join-Path $ProtectDir 'MaisDetect.Protect.psd1')).AddArgument($Params)
     $ctxs = New-Object System.Collections.ArrayList
     [void]$ctxs.Add($ctx)
-    $script:Consultas[$Nome] = @{ PS = $ps; Handle = $ps.BeginInvoke(); Ctxs = $ctxs; Montar = $Montar; Desde = (Get-Date) }
+    $script:Consultas[$id] = @{ PS = $ps; Handle = $ps.BeginInvoke(); Ctxs = $ctxs; Montar = $Montar; Desde = (Get-Date); Espaco = $esp }
 }
 function Complete-Consultas {
     foreach ($nome in @($script:Consultas.Keys)) {
         $c = $script:Consultas[$nome]
         if (-not $c.Handle.IsCompleted) { continue }
         $script:Consultas.Remove($nome)
-        Write-Demora $nome ((Get-Date) - $c.Desde).TotalSeconds
+        Write-Demora $nome.Split('|')[0] ((Get-Date) - $c.Desde).TotalSeconds
         $pre = $null
         try { $pre = @($c.PS.EndInvoke($c.Handle) | Where-Object { $_ -is [hashtable] })[-1] } catch { $pre = @{ Erro = "$($_.Exception.Message)" } }
         if (-not $pre) { $pre = @{ Erro = 'A consulta não terminou.' } }
@@ -4828,6 +5384,7 @@ if ($Analise) {
 $recepcoes = @((Start-Recepcao), (Start-Recepcao))
 $proxGarantia = (Get-Date).AddSeconds(5)
 $proxSentinela = (Get-Date).AddSeconds(20)
+try { Update-RegrasMotor } catch { $sync.Log.Enqueue("[Erro] Regras: $($_.Exception.Message)") }
 try {
     while ($listener.IsListening) {
         $pedido = $null
@@ -4845,6 +5402,7 @@ try {
                     $recepcoes[$ir] = Start-Recepcao
                 }
             }
+            try { Write-RegistrosPendentes } catch {}
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
             try { Test-InstalacaoConcluida } catch {}
@@ -4863,6 +5421,7 @@ try {
             # Monitor em segundo plano (Sentinela): religa se parou ou travou
             if (-not $Analise -and (Get-Date) -ge $proxSentinela) {
                 $proxSentinela = (Get-Date).AddMinutes(2)
+                try { Update-RegrasMotor } catch {}
                 if ($ProtectOk -and -not (Test-Instalando) -and (Get-Command Invoke-MDSentinelWatchdog -ErrorAction SilentlyContinue)) {
                     Enter-Tarefa 'conferência do monitor'
                     try { Invoke-MDSentinelWatchdog | Out-Null } catch {}
@@ -4915,6 +5474,33 @@ try {
                 '/api/protecao' {
                     if ($ProtectOk) { Start-Consulta 'consulta da proteção' $ctx @{ Assinaturas = [bool](-not $script:AssinCache -or ((Get-Date) - $script:AssinCache.Quando).TotalMinutes -ge 9) } { param($pre) Get-ProtecaoJson $pre } }
                     else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ProtecaoJson) }
+                }
+                '/api/regras' {
+                    if ($req.HttpMethod -eq 'POST') {
+                        if (-not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                        Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SalvarRegrasPainel $req)
+                    } elseif ($ProtectOk) { Start-Consulta 'consulta das regras' $ctx @{} { param($pre) Get-RegrasJson $pre } }
+                    else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-RegrasJson) }
+                }
+                '/api/regras/testar' {
+                    if ($req.HttpMethod -eq 'POST' -and -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-TesteRegrasJson ($req.HttpMethod -eq 'POST'))
+                }
+                '/api/logs' {
+                    if ($ProtectOk) { Write-RegistrosPendentes; Start-Consulta 'consulta dos logs' $ctx (Get-FiltroLogs $req.QueryString) { param($pre) if ($pre.Json) { $pre.Json } else { ConvertTo-Json -Compress -InputObject @{ Erro = "$($pre.Erro)" } } } "$($req.Url.Query)" }
+                    else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Erro = "$ProtectErro" }) }
+                }
+                '/api/logs/bloquear' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-BloquearAgoraPainel $req)
+                }
+                '/api/ignorar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-IgnorarPainel $req)
+                }
+                '/api/ignorar/voltar' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-VoltarIgnoradoPainel $req)
                 }
                 '/api/protecao/instalacao' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-InstalacaoJson) }
                 '/api/protecao/instalar' {

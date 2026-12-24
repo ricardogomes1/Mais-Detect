@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $Script = $PSCommandPath
 if (-not $Script) { $Script = $MyInvocation.MyCommand.Path }
 $PastaJanela = Join-Path (Split-Path -Parent $Script) 'janela'
-$Fontes = @('Janela.cs', 'Janela.Telas.cs', 'Janela.Protecao.cs', 'Janela.Pdf.cs' | ForEach-Object { Join-Path $PastaJanela $_ })
+$Fontes = @('Janela.cs', 'Janela.Telas.cs', 'Janela.Protecao.cs', 'Janela.Regras.cs', 'Janela.Pdf.cs' | ForEach-Object { Join-Path $PastaJanela $_ })
 
 if (-not $Url) {
     $porta = 8787

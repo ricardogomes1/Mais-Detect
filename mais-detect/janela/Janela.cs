@@ -346,6 +346,7 @@ public static class Ui {
         { "correcoes", "M14.5 5.5 a4 4 0 0 0 5 5 L11 19 a2.1 2.1 0 0 1 -3 -3 z M14.5 5.5 L17 3 l4 4 -2.5 2.5" }, { "protecao", "M12 3 l8 3 v6 c0 5 -3.5 8 -8 9 -4.5 -1 -8 -4 -8 -9 V6 z M9 12 l2 2 4 -4" },
         { "bloqueio", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M5.6 5.6 l12.8 12.8" }, { "limpeza", "M20 4 l-8.5 8.5 M9 10 l5 5 M9 10 c-3 0 -4.5 2 -6 6 2 .5 3 0 3 0 s0 2 1 4 c3 0 5.5 -1.5 7 -5" },
         { "alertas", "M21 3 L10 14 M21 3 l-7 18 -4 -7 -7 -4 z" }, { "sistema", "M12 9 a3 3 0 1 0 0 6 3 3 0 0 0 0 -6 z M12 2 v3 M12 19 v3 M2 12 h3 M19 12 h3 M5 5 l2 2 M17 17 l2 2 M5 19 l2 -2 M17 7 l2 -2" },
+        { "regras", "M4 6 h9 M17 6 h3 M4 12 h3 M11 12 h9 M4 18 h9 M17 18 h3 M15 4 v4 M9 10 v4 M15 16 v4" }, { "logs", "M6 3 h9 l4 4 v14 H6 z M9 7 h3 M9 11 h7 M9 15 h7" },
         { "aviso", "M12 3 L2 20 h20 z M12 10 v4 M12 17 v.5" }
 
     };
@@ -376,8 +377,8 @@ public partial class Painel : Window {
 
     static readonly string[][] Grupos = {
         new[] { "Monitoramento", "achados", "eventos", "rede", "portas" }, new[] { "Inventário", "softwares", "updates", "inventario" },
-        new[] { "Proteção", "correcoes", "protecao", "bloqueio", "limpeza", "alertas" }, new[] { "Sistema", "sistema" } };
-    static readonly Dictionary<string, string> NomeAba = new Dictionary<string, string> { { "achados", "Visão geral" }, { "rede", "Análise da rede" }, { "eventos", "Eventos" }, { "portas", "Portas" }, { "softwares", "Softwares" }, { "updates", "Atualizações" }, { "inventario", "Inventário" }, { "correcoes", "Correções" }, { "protecao", "Proteção" }, { "bloqueio", "Bloqueio" }, { "limpeza", "Limpeza" }, { "alertas", "Alertas" }, { "sistema", "Sistema" } };
+        new[] { "Proteção", "correcoes", "protecao", "regras", "bloqueio", "limpeza", "alertas" }, new[] { "Sistema", "logs", "sistema" } };
+    static readonly Dictionary<string, string> NomeAba = new Dictionary<string, string> { { "achados", "Visão geral" }, { "rede", "Análise da rede" }, { "eventos", "Eventos" }, { "portas", "Portas" }, { "softwares", "Softwares" }, { "updates", "Atualizações" }, { "inventario", "Inventário" }, { "correcoes", "Correções" }, { "protecao", "Proteção" }, { "bloqueio", "Bloqueio" }, { "limpeza", "Limpeza" }, { "alertas", "Alertas" }, { "sistema", "Sistema" }, { "regras", "Regras" }, { "logs", "Logs" } };
 
     static void Log(string t) { try { File.AppendAllText(arqLog, DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss ") + t + "\r\n", Encoding.UTF8); } catch { } }
 
@@ -456,7 +457,7 @@ public partial class Painel : Window {
     }
     // Monta a janela de novo com as outras cores, na mesma tela e no mesmo lugar
     void TrocarTema() {
-        if (protOcup || bloqOcup || limpOcup || corrOcup || portOcup || alrOcup || contasOcup) { Dialogo.Info(this, "Aguarde terminar", "Há uma tarefa em andamento. Troque o tema quando ela acabar."); return; }
+        if (protOcup || bloqOcup || limpOcup || corrOcup || portOcup || alrOcup || contasOcup || regOcup || lgOcup || ignOcup || Testando) { Dialogo.Info(this, "Aguarde terminar", "Há uma tarefa em andamento. Troque o tema quando ela acabar."); return; }
         bool novo = !Tema.Escuro; Tema.Preferir(novo); Tema.Carregar(novo); Ui.Estilos();
         var n = new Painel(url, pasta, script) { aba = aba, E = E, st = st, versaoIni = versaoIni, versaoAgora = versaoAgora, WindowStartupLocation = WindowStartupLocation.Manual };
         if (WindowState == WindowState.Normal) { n.Left = Left; n.Top = Top; n.Width = ActualWidth; n.Height = ActualHeight; } else { n.Left = RestoreBounds.Left; n.Top = RestoreBounds.Top; n.WindowState = WindowState; }
@@ -554,7 +555,7 @@ public partial class Painel : Window {
     // Pedido em andamento no Mais Detect, em palavras (o caminho vem do painel; as conferencias ja vem com nome)
     static string NomeTarefa(string t) {
         if (!t.StartsWith("/api/")) return t; string r = t.Substring(5).Split('/')[0];
-        switch (r) { case "correcoes": case "corrigir": case "desfazer": return "correções"; case "fecharportas": return "portas"; case "protecao": return "proteção"; case "bloqueio": return "bloqueio"; case "rede": return "análise da rede"; case "limpeza": return "limpeza"; case "alertas": return "alertas"; case "contas": return "contas locais"; default: return r; }
+        switch (r) { case "correcoes": case "corrigir": case "desfazer": return "correções"; case "fecharportas": return "portas"; case "protecao": return "proteção"; case "bloqueio": return "bloqueio"; case "rede": return "análise da rede"; case "limpeza": return "limpeza"; case "alertas": return "alertas"; case "contas": return "contas locais"; case "ignorar": return "falso positivo"; default: return r; }
     }
     void TextoStatus() {
         bool run = st != null && st["Status"].S == "Verificando"; string t;
@@ -643,6 +644,8 @@ public class Dialogo : Window {
         var p = Ui.Pilha(Ui.T(texto, 13)); foreach (var m in mais) if (m != null) { var f = m as FrameworkElement; if (f != null && f.Margin.Top < 8) f.Margin = new Thickness(0, 8, 0, 0); p.Children.Add(m); }
         var d = new Dialogo(dono, tit, p, txtOk, txtOk == "Abrir a pasta" ? "Fechar" : "Cancelar"); if (preparar != null) preparar(d.ok); d.ShowDialog(); return d.sim;
     }
+    // Detalhes com conteudo proprio; o corpo recebe a acao de fechar
+    public static void Detalhe(Window dono, string tit, Func<Action, UIElement> corpo) { Dialogo d = null; var c = corpo(delegate { d.Close(); }); d = new Dialogo(dono, tit, c, "Fechar", null); d.ShowDialog(); }
     public static void Info(Window dono, string tit, string texto) { new Dialogo(dono, tit, Ui.T(texto, 13), "Fechar", null).ShowDialog(); }
     public static string Senha(Window dono, string texto) {
         var s = new PasswordBox { Padding = new Thickness(7), Margin = new Thickness(0, 10, 0, 2), Background = Tema.P("card"), Foreground = Tema.P("tx"), CaretBrush = Tema.P("tx"), BorderBrush = Tema.P("mut") };
