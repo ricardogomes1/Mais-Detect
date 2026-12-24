@@ -1,6 +1,6 @@
 ﻿@{
     RootModule        = 'MaisDetect.Protect.psm1'
-    ModuleVersion     = '0.13.0'
+    ModuleVersion     = '0.14.0'
     GUID              = '6b1f3e0a-6a7c-4d8e-9b0e-2f6a4c1d9e21'
     Author            = 'Mais Dados'
     CompanyName       = 'Mais Dados'

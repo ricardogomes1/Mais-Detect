@@ -39,7 +39,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.22.0'
+$VersaoAgente = '0.23.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2795,7 +2795,7 @@ function viewLogs(C){
  if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
 }
 const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
-function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:31},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:42},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
 async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
 const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
 async function logsCsv(){

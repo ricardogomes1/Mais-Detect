@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.13.0)
+# Mais Detect — Módulo de proteção (v0.14.0)
 
 Uma ferramenta **Mais Dados**.
 
@@ -19,7 +19,7 @@ Reforços disponíveis: `FirewallLigado`, `AuditoriaFalhaLogon`, `SMBv1Desligado
 
 ## Regras (v0.13)
 
-`Get-MDRule` lista as 31 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
+`Get-MDRule` lista as 42 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
 
 ## Monitor em segundo plano: Sentinela (v0.7)
 

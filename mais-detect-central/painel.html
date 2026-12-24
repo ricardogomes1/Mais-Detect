@@ -98,7 +98,11 @@ button.lixo{padding:4px 10px;font-size:.85em;color:var(--critico)}td.sel{width:1
 .nova{display:inline-block;padding:1px 7px;border-radius:6px;background:var(--acc2);color:#04263a;font-size:.78em;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 /* ===== Visual console (Central 0.4): barra lateral, postura geral, cartões com ícone ===== */
 :root{--lado:#0a1235;--lado2:#0d1742;--lado-bd:rgba(255,255,255,.08);--lado-tx:#c9d3ee;--lado-mut:#7d8bb3;--lado-on:rgba(61,104,255,.22)}
-@media (prefers-color-scheme:dark){:root{--bg:#0a0f1e;--card:#10182c;--bd:#1d2843;--th:#0d1426;--hover:#141e36;--lado:#080d1d;--lado2:#0c1328;--lado-bd:#18223c;--lado-on:rgba(61,104,255,.2);--sombra:0 1px 3px rgba(0,0,0,.35)}}
+/* Tema escuro: mesma paleta do painel do Mais Detect (0.20.2). Mudou lá, mude aqui. */
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#2b3753;--card:#394867;--tx:#f6f8fd;--mut:#ccd6ea;--bd:#52648c;--pri:#3a66fa;--th:#334160;--hover:#445477;
+ --critico:#ffb3ab;--alerta:#ffd27a;--info:#a9d4ff;--ok:#7deeb8;--erro:#d6c9ff;
+ --critico-s:#6a3a46;--alerta-s:#5e4e32;--info-s:#345683;--ok-s:#2b5c4b;--erro-s:#504a88;--cinza-s:#4b5b80;
+ --lado:#222d4a;--lado2:#293558;--lado-bd:#3c4b72;--lado-tx:#e6ecfa;--lado-mut:#b3c0de;--lado-on:#3d559c;--sombra:0 1px 3px rgba(0,0,0,.18)}}
 body{background:var(--bg)}
 .wrap{max-width:none!important;padding:0!important;margin:0}
 #login{margin:12vh auto!important}
@@ -166,6 +170,19 @@ h2{font-size:15px;margin:24px 0 10px}
 }
 header.barra .sub{color:var(--mut)}
 @media (min-width:901px){.cards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+/* Tema escuro: contraste de links, botões, campos e gráfico sobre o cartão mais claro */
+@media (prefers-color-scheme:dark){
+ a,button:hover:not(.pri):not(.per):not(.lixo),header.barra h1 a{color:#c6d6ff}
+ #conteudo button:not(.pri),.modal button:not(.pri){background:#46577c;border-color:#7f91ba}
+ #conteudo button.per,.modal button.per,#conteudo button.lixo{background:#3f4e72;border-color:var(--critico);color:var(--critico)}
+ #conteudo button.per:hover:not(:disabled),.modal button.per:hover:not(:disabled),#conteudo button.lixo:hover{background:var(--critico);color:#3b1218}
+ input:not([type=checkbox]),select{background:#303d5c;border-color:#7a8cb5}input::placeholder{color:#a9b6d3}
+ input:focus,select:focus{outline-color:#8fabff;border-color:#8fabff}
+ .chart path{stroke:#9dbbff}.card:not([class*="k-"]){--k:var(--info)}
+ .abaM.ativa,.abaM.ativa:hover{background:var(--pri);color:#fff}
+ .lado nav a:hover{background:#334160}.lado nav a.on:hover{background:var(--lado-on)}.lado nav i{background:#3c4b72}.lado nav i.cr{background:#6a3a46;color:#ffb3ab}
+ .modal{background:rgba(16,23,42,.6)}
+}
 </style></head><body>
 <div class="wrap">
  <div id="login" class="box oculto">
@@ -256,6 +273,7 @@ async function telaVisao(){
   <div class="card"><div class="l">Críticos</div><div class="n" style="color:var(--critico)">${tot('Critico')}</div></div>
   <div class="card"><div class="l">Alertas</div><div class="n" style="color:var(--alerta)">${tot('Alerta')}</div></div>
   <div class="card"><div class="l">Sem coletar</div><div class="n" style="color:${tot('SemColeta')?'var(--critico)':'var(--ok)'}">${tot('SemColeta')}</div><div class="det">há mais de ${v.MinutosSemColeta} min</div></div>
+  ${tot('SemResposta')?`<div class="card"><div class="l">Pararam de responder</div><div class="n" style="color:var(--critico)">${tot('SemResposta')}</div></div>`:''}
   <div class="card"><div class="l">IPs bloqueados agora</div><div class="n">${tot('BloqueiosAtivos')}</div></div>
  </div>
  <h2>Baixar agente de análise</h2><div class="box agente"><div class="linha">
@@ -322,11 +340,19 @@ async function telaCliente(id,maq){
   ms.forEach((m,i)=>{h+=`<tr class="clic" data-i="${i}"><td class="sel"><input type="checkbox" class="selM" data-i="${i}"></td><td><b>${esc(m.Maquina)}</b>${ehNova(m)?' <span class="nova">nova</span>':''}<div class="det">${m.Modo==='Analise'?'análise ':''}${esc(m.Plataforma||'')} ${esc(m.Agente||'?')}</div></td><td>${esc(m.SO)} <span class="det">${esc(m.VersaoSO)}</span></td>
    <td class="num" style="color:${cor(m.Pontuacao)};font-weight:700">${m.Pontuacao}</td><td class="num">${m.Critico?`<span class="tag Critico">${m.Critico}</span>`:0}</td><td class="num">${m.Alerta?`<span class="tag Alerta">${m.Alerta}</span>`:0}</td>
    <td>${m.Modo==='Analise'?`<span class="tag Cinza">só análise</span>${m.Rede?(m.Rede.Erro?' <span class="tag Erro">rede: não analisada</span>':` <span class="tag ${m.Rede.Critico?'Critico':(m.Rede.Alerta?'Alerta':'OK')}">rede ${m.Rede.Pontuacao} · ${arr(m.Rede.Dispositivos).filter(d=>!d.EstaMaquina).length} aparelho(s)</span>`):''}`:m.ProtecaoInstalada?`<span class="tag OK">ativa</span>${m.Sentinela?(m.Sentinela.Rodando?' <span class="tag OK">monitor 24h</span>':' <span class="tag Critico">monitor parado</span>'):''}${arr(m.Bloqueios).length?` <span class="det">${arr(m.Bloqueios).length} IP(s)</span>`:''}`:'<span class="tag Cinza">não instalada</span>'}</td>
-   <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}</td><td class="sel"><button class="lixo" data-x="${i}" title="Excluir resultado">Excluir</button></td></tr>`});
+   <td>${fmt(m.DataColeta)} ${m.SemColeta?`<span class="tag Critico">sem coletar ${ha(m.DataColeta)}</span>`:`<span class="det">${ha(m.DataColeta)}</span>`}${m.UltimoContato?`<div class="det">${m.Parada?`<span class="tag Critico">parou de responder ${ha(m.UltimoContato)}</span>`:`em contato ${ha(m.UltimoContato)}`}</div>`:''}</td><td class="sel"><button class="lixo" data-x="${i}" title="Excluir resultado">Excluir</button></td></tr>`});
   h+=`</tbody></table></div><div class="linha" style="margin-top:8px"><button class="per" id="exSel" disabled>Excluir selecionadas</button><span class="det">Marque as máquinas para excluir os resultados de várias de uma vez.</span></div>`}
  const alp=ms.flatMap(m=>arr(m.AlertasProtecao).map(a=>Object.assign({Maquina:m.Maquina},a))).sort((a,b)=>String(b.Quando).localeCompare(String(a.Quando)));
  if(alp.length){h+=`<h2>Alertas da proteção (24 h)</h2><div class="scroll"><table><thead><tr><th>Quando</th><th>Máquina</th><th>Tipo</th><th>Mensagem</th></tr></thead><tbody>`;
   alp.slice(0,50).forEach(a=>{h+=`<tr><td>${fmt(a.Quando)}</td><td>${esc(a.Maquina)}</td><td><span class="tag ${a.Gravidade==='Critico'?'Critico':'Alerta'}">${esc(a.Tipo==='ForcaBruta'?'Força bruta':a.Tipo)}</span></td><td>${esc(a.Mensagem)}</td></tr>`});h+='</tbody></table></div>'}
+ const tr=c.Troca||{},tav=arr(tr.Avisos),tip=arr(tr.Ips);
+ h+=`<h2>Entre as máquinas deste cliente</h2>`;
+ if(!tr.Ligadas)h+=`<div class="box"><span class="det">Nenhuma máquina conversando com a Central ainda. Com o Mais Detect 0.23.0 ou mais novo e o envio configurado (Configurar-Envio.cmd), um IP que ataca uma máquina é bloqueado em todas, e a Central avisa quando uma máquina para de responder ou quando a mesma conta entra em várias.</span></div>`;
+ else{if(tav.length){h+=`<div class="scroll"><table><thead><tr><th>Quando</th><th>Regra</th><th>Aviso</th></tr></thead><tbody>`;
+   tav.forEach(a=>{h+=`<tr><td>${fmt(a.Em)}</td><td><span class="tag Alerta">${esc(({40:'40. Conta em várias máquinas',41:'41. IP em todas',42:'42. Sem resposta'})[a.Regra]||a.Regra)}</span></td><td>${esc(a.Texto)}</td></tr>`});h+='</tbody></table></div>'}
+  if(tip.length){h+=`<h3>IPs que atacaram uma máquina e foram passados para todas</h3><div class="scroll"><table><thead><tr><th>IP</th><th>Atacou</th><th>Motivo</th><th>Desde</th><th>Até</th><th></th></tr></thead><tbody>`;
+   tip.forEach(b=>{h+=`<tr><td><b>${esc(b.Ip)}</b>${b.Interno?' <span class="det">(rede interna)</span>':''}</td><td>${esc(arr(b.Maquinas).join(', '))}</td><td>${esc(b.Motivo)}</td><td>${fmt(b.Em)}</td><td>${fmt(b.ExpiraEm)}</td><td><button data-lib="${esc(b.Ip)}">Liberar em todas</button></td></tr>`});h+='</tbody></table></div>'}
+  if(!tav.length&&!tip.length)h+=`<div class="msg ok">${tr.Ligadas} máquina(s) em contato. Nenhum ataque nem aviso nos últimos 7 dias.</div>`}
  if(bloqs.length){h+=`<h2>IPs bloqueados agora</h2><div class="scroll"><table><thead><tr><th>IP</th><th>Máquina</th><th>Motivo</th><th>Desde</th><th>Até</th></tr></thead><tbody>`;
   bloqs.forEach(b=>{h+=`<tr><td><b>${esc(b.Ip)}</b></td><td>${esc(b.Maquina)}</td><td>${esc(b.Motivo)}</td><td>${fmt(b.CriadoEm)}</td><td>${b.ExpiraEm?fmt(b.ExpiraEm):'sem prazo'}</td></tr>`});h+='</tbody></table></div>'}
  // Relatórios
@@ -361,6 +387,7 @@ async function telaCliente(id,maq){
  }
  $('#iWin').onclick=e=>baixarAgente('windows',{Id:c.Id},e.target,$('#iMsg')).then(id=>{if(id)setTimeout(rota,1500)});$('#iLin').onclick=e=>baixarAgente('linux',{Id:c.Id},e.target,$('#iMsg')).then(id=>{if(id)setTimeout(rota,1500)});
  document.querySelectorAll('[data-rev]').forEach(b=>b.onclick=async()=>{if(!confirm('Revogar este arquivo? Ele para de conseguir enviar resultados para a Central.'))return;try{await api('/api/clientes/revogar-instalador',{Id:c.Id,Instalador:b.dataset.rev});rota()}catch(err){alert(err.message)}});
+ document.querySelectorAll('[data-lib]').forEach(b=>b.onclick=async()=>{if(!confirm(`Liberar o IP ${b.dataset.lib} em todas as máquinas deste cliente?`))return;try{await api('/api/clientes/liberar-ip',{Id:c.Id,Ip:b.dataset.lib});rota()}catch(err){alert(err.message)}});
  $('#aExc').onclick=()=>excluirCliente(c);
  $('#aAtv').onclick=async()=>{if(c.Ativo&&!confirm('Desativar este cliente? As máquinas dele deixam de ser aceitas até reativar.'))return;
   try{await api('/api/clientes/ativo',{Id:c.Id,Ativo:!c.Ativo});rota()}catch(err){alert(err.message)}};

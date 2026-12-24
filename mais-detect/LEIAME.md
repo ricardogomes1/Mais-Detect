@@ -1,10 +1,12 @@
-# Mais Detect v0.22.0: monitor contínuo
+# Mais Detect v0.23.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.22.0: **menu Regras, tela Logs e falso positivo.** As 31 regras de detecção ficam numa tela só, cada uma em Ativado, Observar ou Desligado. As novas cobrem os ataques mais comuns do MITRE ATT&CK: máquina da rede interna testando senhas, execução remota, pivô, roubo de senhas e defesas desligadas. A tela Logs guarda 90 dias de tudo o que foi visto e feito. Veja "Regras", "Logs" e "Falso positivo". As telas agora são 15.
+Novo na 0.23.0: **11 regras para ambientes de cloud com várias máquinas.** Roubo das credenciais da máquina na cloud, leitura de chaves, agente de cloud ou de backup parado, porta de administração aberta para a internet, invasão pelo site, PowerShell escondido, login certo depois de várias senhas erradas e envio grande de dados. Com a Central, as máquinas do mesmo cliente se ajudam: o IP que ataca uma é bloqueado em todas, e há aviso quando a mesma conta entra em várias máquinas ou quando uma máquina para de responder. São as regras 32 a 42, em "Regras".
+
+Na 0.22.0: **menu Regras, tela Logs e falso positivo.** As 31 regras de detecção ficam numa tela só, cada uma em Ativado, Observar ou Desligado. As novas cobrem os ataques mais comuns do MITRE ATT&CK: máquina da rede interna testando senhas, execução remota, pivô, roubo de senhas e defesas desligadas. A tela Logs guarda 90 dias de tudo o que foi visto e feito. Veja "Regras", "Logs" e "Falso positivo". As telas agora são 15.
 
 Na 0.21.0: **bloqueio por má reputação, já na primeira tentativa.** A aba Bloqueio traz listas prontas ligadas: a lista de atacantes da Mais Dados, AbuseIPDB, IPsum e a de redes sequestradas. Lista com até 10 mil redes vira regra de firewall (o IP nem chega na máquina); lista maior fica na memória do monitor, e o IP é bloqueado quando abre a tela da Área de Trabalho Remota ou erra a primeira senha. IP de fora que erra a senha e não está em nenhuma lista é consultado no AbuseIPDB (bloqueia com nota 80 ou mais) e no VirusTotal (5 ou mais antivírus acusando). As consultas dividem o limite diário das contas entre todas as máquinas com a mesma chave; quando acaba, as listas continuam valendo. IP que acessa de fora e é confiável deve estar na rede liberada.
 
@@ -116,7 +118,7 @@ Quem já tem a proteção instalada não precisa fazer nada: ao abrir a versão 
 A aba **Regras** lista tudo o que a proteção procura nesta máquina. Cada regra tem três estágios:
 
 - **Ativado:** detecta, avisa e bloqueia onde a regra prevê bloqueio.
-- **Observar:** detecta e avisa, mas nunca bloqueia. É o padrão das regras 9, 10, 12, 17, 18 e 19.
+- **Observar:** detecta e avisa, mas nunca bloqueia. É o padrão das regras 9, 10, 12, 17, 18, 19, 33, 34, 35, 39, 40 e 42.
 - **Desligado:** não faz nada.
 
 Diminuir uma regra pede a senha de desinstalação; aumentar não pede. A mudança vale só nesta máquina, em até 30 segundos. O botão **Testar as regras** confere se o monitor enxerga os ataques, com comandos que não fazem nada.
@@ -126,6 +128,24 @@ Diminuir uma regra pede a senha de desinstalação; aumentar não pede. A mudan�
 **Regra 20, força bruta sem IP registrado:** quando o Windows não grava de onde veio a senha errada (aparece como "local"), a proteção cruza o horário dos erros com as conexões da Área de Trabalho Remota, os logs de FTP (FileZilla e IIS) e as conexões abertas. Bloqueia só com certeza; na dúvida, avisa e mostra os suspeitos. Também diz quando a origem é um programa, serviço ou tarefa da própria máquina. O FileZilla Server só ajuda com o registro em arquivo ligado (Settings, Logging), que vem desligado.
 
 As regras de execução remota e de roubo de senhas usam a auditoria de criação de processos do Windows, que a proteção liga sozinha.
+
+**Regras para servidores na cloud (32 a 39):**
+
+- **32, credenciais da máquina:** só avisa de quem não é agente conhecido da Oracle, AWS, Azure ou Google. Pausa o programa apenas quando não há dúvida.
+- **33, chaves de cloud e SSH:** vigia a leitura das pastas `.oci`, `.aws`, `.azure`, `.ssh` e parecidas. Para isso liga a auditoria de arquivos do Windows só nelas; ao desinstalar, a marcação das pastas é retirada.
+- **34, agente parado:** só conta agente que já rodava nesta máquina. Em Ativado, religa o serviço.
+- **35, porta exposta:** avisa quando RDP, SMB, WinRM, SSH ou banco recebe conexão direta da internet. A porta nunca é fechada sozinha.
+- **36, servidor web ou SQL abrindo o prompt**, e **37, PowerShell escondido que baixa e executa:** programa que você conhece pode ser liberado passando a regra para Observar.
+- **38, login certo depois de várias senhas erradas:** bloqueia o IP e avisa na hora que a conta pode estar comprometida. Quem já costuma entrar daquele endereço e errou algumas vezes não conta.
+- **39, envio grande:** mais de 2 GB em 1 hora para fora por um mesmo programa, ou Rclone, Mega e parecidos. Só conta conexões IPv4 que a própria máquina abriu; backup e agentes conhecidos ficam de fora.
+
+**Regras entre as máquinas (40 a 42):** precisam da Central 0.4.0 e do envio configurado em cada máquina (`Configurar-Envio.cmd`). A cada 30 segundos a máquina troca com a Central só os IPs que bloqueou e as entradas vindas de um lugar novo.
+
+- **40, mesma conta em 3 ou mais máquinas em 10 minutos,** vinda de um lugar de onde nunca tinha entrado nelas.
+- **41, IP que atacou uma máquina é bloqueado em todas do mesmo cliente.** Nada passa de um cliente para outro. Máquinas essenciais e as redes liberadas são respeitadas, há limite por hora, e liberar o IP na máquina atacada (ou na página do cliente, na Central) libera em todas.
+- **42, máquina sem contato há mais de 10 minutos:** outra máquina do cliente manda o alerta. Cliente com uma máquina só não tem quem avise: aparece só na Central.
+
+Sem a Central, essas três regras mostram o motivo na própria tela e não fazem nada.
 
 ## Logs
 

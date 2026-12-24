@@ -152,7 +152,7 @@ public partial class Painel {
     }
     void TelaLogs() {
         Add(Ui.Sub("Tudo o que o Mais Detect viu e fez nesta máquina, do mais novo para o mais antigo. Guarda 90 dias."));
-        var nr = new List<string> { "Todas" }; var regs = reg != null && reg["Disponivel"].B ? reg["Regras"].L : null; for (int i = 1; i <= (regs == null ? 31 : regs.Count); i++) nr.Add(regs == null ? "Regra " + i : regs[i - 1]["Id"].S + ". " + regs[i - 1]["Titulo"].S);
+        var nr = new List<string> { "Todas" }; var regs = reg != null && reg["Disponivel"].B ? reg["Regras"].L : null; for (int i = 1; i <= (regs == null ? 42 : regs.Count); i++) nr.Add(regs == null ? "Regra " + i : regs[i - 1]["Id"].S + ". " + regs[i - 1]["Titulo"].S);
         var f = Ui.Linha(Rotulo("Período", Lista("lgPer", LgPer, lgPer, i => { lgPer = i; FiltrarLg(true); })),
             lgPer == 4 ? Rotulo("De (dia/mês/ano)", Campo("lgDe", lgDe, v => { lgDe = v; FiltrarLg(false); }, 110)) : null, lgPer == 4 ? Rotulo("Até", Campo("lgAte", lgAte, v => { lgAte = v; FiltrarLg(false); }, 110)) : null,
             Rotulo("Tipo", Lista("lgTipo", LgTipos.Select(t => t == "" ? "Todos" : NomeTipoLg(t)).ToArray(), lgTipo, i => { lgTipo = i; FiltrarLg(false); })), Rotulo("Gravidade", Lista("lgGrav", LgGravs.Select(g => g == "" ? "Todas" : Ui.NomeSt[g]).ToArray(), lgGrav, i => { lgGrav = i; FiltrarLg(false); })),

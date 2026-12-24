@@ -8,6 +8,7 @@
     até ele pela internet com HTTPS, use o Cloudflare Tunnel (veja o LEIAME.md).
 
     - POST /api/coleta     : as máquinas enviam o estado (token do cliente no cabeçalho Authorization)
+    - POST /api/troca      : a cada 30 s, as máquinas do mesmo cliente trocam os IPs que atacaram (regras 40 a 42)
     - /                    : painel com todos os clientes (login com a senha do administrador)
     - /relatorio           : relatório mensal por cliente (HTML) e /relatorio.pdf (PDF via Microsoft Edge)
 
@@ -33,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.3.8'
+$VersaoCentral = '0.4.0'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
@@ -149,7 +150,7 @@ function Iso([datetime]$d) { return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH
 
 function Ler-Config {
     $c = Ler-Json $ArqConfig
-    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; UrlPublica = '' }
+    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; UrlPublica = '' }
     if ($c) {
         foreach ($k in @($cfg.Keys)) {
             if ($c.PSObject.Properties[$k] -and $null -ne $c.$k -and "$($c.$k)" -ne '') { $cfg[$k] = $c.$k }
@@ -658,7 +659,8 @@ function Dados-Visao {
             if (-not $m.ProtecaoInstalada -and -not ($m.PSObject.Properties['Modo'] -and [string]$m.Modo -eq 'Analise')) { $semProt++ }
             if ($m.DataColeta -gt $ult) { $ult = $m.DataColeta }
         }
-        $o = [ordered]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; Maquinas = $maqs.Count; Media = $media; Critico = $crit; Alerta = $alerta; SemColeta = $sem; SemProtecao = $semProt; BloqueiosAtivos = $bloq; UltimaColeta = $ult }
+        $par = @((Troca-Do-Cliente $cli.Id).Contatos.Values | Where-Object { $_.Parada }).Count
+        $o = [ordered]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; Maquinas = $maqs.Count; Media = $media; Critico = $crit; Alerta = $alerta; SemColeta = $sem; SemResposta = $par; SemProtecao = $semProt; BloqueiosAtivos = $bloq; UltimaColeta = $ult }
         [void]$lista.Add([pscustomobject]$o)
     }
     $arr = $lista.ToArray()
@@ -668,11 +670,18 @@ function Dados-Visao {
 function Dados-Cliente([string]$id) {
     $cli = Achar-Cliente $id
     if (-not $cli) { return $null }
+    $tr = Troca-Do-Cliente $id
+    $troca = Dados-Troca $id
     $maqs = New-Object System.Collections.ArrayList
     foreach ($m in (Resumos-Do-Cliente $id | Sort-Object Pontuacao)) {
         $atr = Atrasada $m
         $c = $m.PSObject.Copy()
         $c | Add-Member NoteProperty SemColeta $atr -Force
+        $ct = $tr.Contatos[(Nome-Arquivo-Maquina $m.Maquina)]
+        $em = ''; $par = $false
+        if ($ct) { $em = $ct.Em; $par = [bool]$ct.Parada }
+        $c | Add-Member NoteProperty UltimoContato $em -Force
+        $c | Add-Member NoteProperty Parada $par -Force
         [void]$maqs.Add($c)
     }
     $hoje = Get-Date
@@ -687,7 +696,7 @@ function Dados-Cliente([string]$id) {
         [void]$insts.Add($oi)
     }
     $instArr = $insts.ToArray()
-    return [pscustomobject]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; TokenFinal = $cli.TokenFinal; CriadoEm = $cli.CriadoEm; MinutosSemColeta = [int]$Cfg.MinutosSemColeta; Maquinas = $maqArr; Serie = $serie; Instaladores = $instArr }
+    return [pscustomobject]@{ Id = $cli.Id; Nome = $cli.Nome; Ativo = [bool]$cli.Ativo; TokenFinal = $cli.TokenFinal; CriadoEm = $cli.CriadoEm; MinutosSemColeta = [int]$Cfg.MinutosSemColeta; Maquinas = $maqArr; Serie = $serie; Instaladores = $instArr; Troca = $troca }
 }
 
 function Meses-Disponiveis([string]$id) {
@@ -892,6 +901,242 @@ if ($GerarRelatorios) {
 }
 
 # ---------------------------------------------------------------------------
+# Troca entre as máquinas do mesmo cliente (regras 40 a 42 do Mais Detect 0.23.0)
+# Cada máquina fala aqui a cada 30 segundos (POST /api/troca): conta os IPs que bloqueou e as entradas novas, e recebe os IPs
+# que atacaram as outras. Nada passa de um cliente para outro. Quem bloqueia é cada máquina, conforme as regras dela.
+# ---------------------------------------------------------------------------
+
+$Trocas = @{}
+$IniciouEm = (Get-Date).ToUniversalTime()
+
+function Campo($o, [string]$nome) {
+    if ($null -eq $o) { return $null }
+    $p = $o.PSObject.Properties[$nome]
+    if ($p) { return $p.Value }
+    return $null
+}
+
+function Texto-Curto($v, [int]$max) {
+    $t = ([string]$v) -replace '[\x00-\x1f]', ' '
+    if ($t.Length -gt $max) { $t = $t.Substring(0, $max) + '...' }
+    return $t
+}
+
+function Ip-Valido([string]$txt) {
+    # Um endereço só, de verdade: nada de rede inteira, loopback, metadados da cloud ou multicast.
+    if ($txt -notmatch '^[0-9A-Fa-f:.]{3,45}$') { return '' }
+    $ip = $null
+    if (-not [Net.IPAddress]::TryParse($txt, [ref]$ip)) { return '' }
+    if ([Net.IPAddress]::IsLoopback($ip)) { return '' }
+    $b = $ip.GetAddressBytes()
+    if ($b.Length -eq 4) {
+        if ($txt -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $b[0] -eq 0 -or $b[0] -ge 224 -or ($b[0] -eq 169 -and $b[1] -eq 254)) { return '' }
+    } elseif ($ip.IsIPv6LinkLocal -or $ip.IsIPv6Multicast -or $ip.ToString() -eq '::') { return '' }
+    return $ip.ToString()
+}
+
+function Ip-Interno([string]$ip) {
+    if ($ip -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)') { return $true }
+    return ($ip -match '^f[cd][0-9a-f]{2}:')
+}
+
+function Troca-Do-Cliente([string]$id) {
+    if ($Trocas.ContainsKey($id)) { return $Trocas[$id] }
+    $t = @{ Serie = ([guid]::NewGuid().ToString('N')); Seq = [long]0; Ips = (New-Object System.Collections.ArrayList); Avisos = (New-Object System.Collections.ArrayList); Contatos = @{}
+        Logons = (New-Object System.Collections.ArrayList); Calados = @{}; Mudou = $false; GravadoEm = [datetime]::MinValue }
+    $j = Ler-Json (Join-Path (Dir-Cliente $id) 'troca.json')
+    if ($j -and $j.Serie) {
+        $t.Serie = [string]$j.Serie; $t.Seq = [long]$j.Seq
+        foreach ($x in @($j.Ips)) { if ($x -and $x.Ip) { $x.Em = Data-Texto $x.Em; $x.ExpiraEm = Data-Texto $x.ExpiraEm; [void]$t.Ips.Add($x) } }
+        foreach ($x in @($j.Avisos)) { if ($x -and $x.Texto) { $x.Em = Data-Texto $x.Em; [void]$t.Avisos.Add($x) } }
+        foreach ($x in @($j.Contatos)) { if ($x -and $x.Maquina) { $x.Em = Data-Texto $x.Em; $t.Contatos[(Nome-Arquivo-Maquina $x.Maquina)] = $x } }
+    }
+    $Trocas[$id] = $t
+    return $t
+}
+
+function Data-Texto($v) {
+    # O PowerShell novo transforma a data do JSON em objeto
+    if ($v -is [datetime]) { return (Iso $v) }
+    return [string]$v
+}
+
+function Gravar-Troca([string]$id, [switch]$Agora) {
+    $t = $Trocas[$id]
+    if (-not $t) { return }
+    if (-not $Agora -and -not $t.Mudou -and ((Get-Date) - $t.GravadoEm).TotalMinutes -lt 5) { return }
+    $dir = Dir-Cliente $id
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    # Fora do que venceu há mais de 7 dias
+    $lim = Iso (Get-Date).AddDays(-7)
+    $ips = @($t.Ips | Where-Object { $_.ExpiraEm -gt $lim }); $avs = @($t.Avisos | Where-Object { $_.Em -gt $lim } | Select-Object -Last 200); $cts = @($t.Contatos.Values)
+    $t.Ips.Clear(); foreach ($x in $ips) { [void]$t.Ips.Add($x) }
+    $t.Avisos.Clear(); foreach ($x in $avs) { [void]$t.Avisos.Add($x) }
+    $o = [pscustomobject]@{ Serie = $t.Serie; Seq = $t.Seq; Ips = $ips; Avisos = $avs; Contatos = $cts }
+    Gravar-Json $o (Join-Path $dir 'troca.json') 6
+    $t.Mudou = $false; $t.GravadoEm = Get-Date
+}
+
+function Novo-Aviso($t, [int]$regra, [string]$texto, [string[]]$origens, [string[]]$para, [string]$principal, [string[]]$sobre) {
+    $t.Seq++
+    $a = [pscustomobject]@{ Seq = $t.Seq; Id = ([guid]::NewGuid().ToString('N')).Substring(0, 12); Regra = $regra; Em = (Iso (Get-Date)); Texto = $texto; Origens = @($origens); Para = @($para); Principal = $principal; Sobre = @($sobre | Where-Object { $_ }) }
+    [void]$t.Avisos.Add($a)
+    $t.Mudou = $true
+    return $a
+}
+
+function Ip-Das-Maquinas([string]$ip) {
+    # Endereço de uma máquina que fala com esta Central (de qualquer cliente): nunca vai para a lista de bloqueio de fora.
+    foreach ($id in @($Trocas.Keys)) { foreach ($c in $Trocas[$id].Contatos.Values) { if ($c.IpOrigem -eq $ip -or @($c.Ips) -contains $ip) { return $true } } }
+    foreach ($r in $Resumos.Values) { if ([string]$r.IpOrigem -eq $ip) { return $true } }
+    if ([string]$Cfg.UrlPublica) { try { if (([Uri][string]$Cfg.UrlPublica).Host -eq $ip) { return $true } } catch {} }
+    return $false
+}
+
+function Juntar-Nomes($nomes) {
+    $l = @($nomes)
+    if ($l.Count -le 1) { return ($l -join '') }
+    if ($l.Count -gt 8) { return (($l | Select-Object -First 8) -join ', ') + " e mais $($l.Count - 8)" }
+    return (($l | Select-Object -First ($l.Count - 1)) -join ', ') + ' e ' + $l[-1]
+}
+
+function Receber-Ataques($t, $cli, [string]$maq, $lista, [string[]]$ipsMaq) {
+    $agora = Get-Date
+    foreach ($a in @($lista)) {
+        if (-not $a) { continue }
+        $ip = Ip-Valido ([string](Campo $a 'Ip'))
+        if (-not $ip) { continue }
+        $int = Ip-Interno $ip
+        if (-not $int -and (Ip-Das-Maquinas $ip)) { Log "Troca ($($cli.Nome)): $ip é de uma máquina ligada à Central, não foi repassado."; continue }
+        $txtAgora = Iso $agora
+        $ja = @($t.Ips | Where-Object { $_.Ip -eq $ip -and -not $_.Retirado -and $_.ExpiraEm -gt $txtAgora })
+        if ($ja.Count -gt 0) {
+            if (@($ja[0].Maquinas) -notcontains $maq) { $ja[0].Maquinas = @($ja[0].Maquinas) + $maq; $ja[0].Acoes = @($ja[0].Acoes) + "$maq|$(Texto-Curto (Campo $a 'Acao') 40)"; $t.Mudou = $true }
+            continue
+        }
+        # Limite por hora: acima disso é engano ou ataque enorme, e cada máquina já se defende sozinha.
+        $umaHora = Iso $agora.AddHours(-1)
+        $naHora = @($t.Ips | Where-Object { $_.Em -gt $umaHora })
+        if ($naHora.Count -ge 100 -or @($naHora | Where-Object { @($_.Maquinas)[0] -eq $maq }).Count -ge 50) {
+            if (-not $t.Calados['limite'] -or $t.Calados['limite'] -lt $agora) { $t.Calados['limite'] = $agora.AddHours(1); [void](Novo-Aviso $t 41 "Muitos IPs em 1 hora: os novos não são repassados para as outras máquinas até baixar. Último da máquina $maq." @() @() '') }
+            continue
+        }
+        $h = 1; try { $h = [int](Campo $a 'Horas') } catch {}
+        if ($h -lt 1) { $h = 24 }; if ($h -gt 720) { $h = 720 }
+        if ($int -and $h -gt 24) { $h = 24 }
+        $t.Seq++
+        $o = [pscustomobject]@{ Seq = $t.Seq; Id = ([guid]::NewGuid().ToString('N')).Substring(0, 12); Ip = $ip; Interno = $int; Regra = [int](Campo $a 'Regra'); Motivo = (Texto-Curto (Campo $a 'Motivo') 300)
+            Maquinas = @($maq); IpsMaquina = @($ipsMaq); Acoes = @("$maq|$(Texto-Curto (Campo $a 'Acao') 40)"); Em = $txtAgora; ExpiraEm = (Iso $agora.AddHours($h)); Horas = $h; Retirado = $false }
+        [void]$t.Ips.Add($o)
+        $t.Mudou = $true
+    }
+}
+
+function Receber-Entradas($t, [string]$maq, $lista) {
+    # Regra 40: conta entrando em 3 máquinas em 10 minutos, de um lugar de onde nunca tinha entrado nelas (a máquina só manda essas).
+    $agora = Get-Date
+    $lim = $agora.AddMinutes(-10)
+    for ($i = $t.Logons.Count - 1; $i -ge 0; $i--) { if ($t.Logons[$i].Em -lt $lim) { $t.Logons.RemoveAt($i) } }
+    $contas = @{}
+    foreach ($l in @($lista)) {
+        if (-not $l) { continue }
+        $c = (Texto-Curto (Campo $l 'Conta') 80).Trim().ToLower(); $ip = Ip-Valido ([string](Campo $l 'Ip'))
+        if (-not $c -or -not $ip -or $t.Logons.Count -ge 5000) { continue }
+        [void]$t.Logons.Add([pscustomobject]@{ Conta = $c; Origem = $ip; Maquina = $maq; Em = $agora })
+        $contas[$c] = $true
+    }
+    foreach ($c in $contas.Keys) {
+        $s = @($t.Logons | Where-Object { $_.Conta -eq $c })
+        $ms = @($s | ForEach-Object { $_.Maquina } | Sort-Object -Unique)
+        if ($ms.Count -lt 3 -or ($t.Calados["40|$c"] -and $t.Calados["40|$c"] -gt $agora)) { continue }
+        $t.Calados["40|$c"] = $agora.AddHours(1)
+        $or = @($s | ForEach-Object { $_.Origem } | Sort-Object -Unique)
+        $de = "da máquina $($or[0])"
+        if ($or.Count -gt 1) { $de = "de $($or.Count) endereços ($(Juntar-Nomes $or))" }
+        [void](Novo-Aviso $t 40 "A conta '$c' entrou em $($ms.Count) máquinas em menos de 10 minutos ($(Juntar-Nomes $ms)), a partir $de, de onde nunca tinha entrado nelas. Se não foi alguém da equipe, a senha pode ter sido roubada." $or $ms $maq)
+    }
+}
+
+function Tratar-Troca($cli, $r, [string]$ip) {
+    $maq = [string](Campo $r 'Maquina')
+    if (-not $maq -or $maq.Length -gt 64) { throw 'Troca sem o nome da máquina.' }
+    $maq = Texto-Curto $maq 64
+    $t = Troca-Do-Cliente $cli.Id
+    $chave = Nome-Arquivo-Maquina $maq
+    $ips = @(@(Campo $r 'Ips') | Where-Object { $_ } | Select-Object -First 20 | ForEach-Object { Ip-Valido ([string]$_) } | Where-Object { $_ })
+    $est = Campo $r 'Estagios'
+    $e42 = [string](Campo $est '42')
+    if (-not $e42) { $e42 = 'Observar' }
+    $agora = Iso (Get-Date)
+    $velho = $t.Contatos[$chave]
+    if ($velho -and $velho.Parada) { [void](Novo-Aviso $t 42 "A máquina $maq voltou a responder." @() @() 'ninguém') }
+    if (-not $velho) { $t.Mudou = $true }
+    $t.Contatos[$chave] = [pscustomobject]@{ Maquina = $maq; Em = $agora; Versao = (Texto-Curto (Campo $r 'Versao') 20); Ips = $ips; IpOrigem = $ip; Estagio42 = $e42; Estagio41 = [string](Campo $est '41'); Parada = $false }
+
+    $desde = [long]0
+    if ([string](Campo $r 'Serie') -eq $t.Serie) { try { $desde = [long](Campo $r 'Cursor') } catch {} }
+    # Desbloqueado na máquina que avisou: sai de todas.
+    foreach ($a in @(Campo $r 'Retirados')) {
+        if (-not $a) { continue }
+        foreach ($x in @($t.Ips | Where-Object { -not $_.Retirado -and @($_.Acoes) -contains "$maq|$a" })) { Liberar-Ip $t $x; Log "Troca ($($cli.Nome)): $($x.Ip) liberado em $maq, sai de todas." }
+    }
+    Receber-Ataques $t $cli $maq (Campo $r 'Ataques') $ips
+    Receber-Entradas $t $maq (Campo $r 'Logons')
+
+    $bl = @($t.Ips | Where-Object { $_.Seq -gt $desde -and -not $_.Retirado -and $_.ExpiraEm -gt $agora -and @($_.Maquinas) -notcontains $maq } | Select-Object -Last 300 | ForEach-Object {
+            $falta = [int][Math]::Ceiling(((Para-Utc $_.ExpiraEm) - (Get-Date).ToUniversalTime()).TotalHours)
+            [pscustomobject]@{ Id = $_.Id; Ip = $_.Ip; Interno = $_.Interno; Maquina = @($_.Maquinas)[0]; IpsMaquina = @($_.IpsMaquina); Motivo = $_.Motivo; Horas = $falta } })
+    $li = @($t.Ips | Where-Object { $_.Seq -gt $desde -and $_.Retirado -and $_.ExpiraEm -gt $agora } | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Ip = $_.Ip } })
+    $recente = Iso (Get-Date).AddHours(-1)
+    $av = New-Object System.Collections.ArrayList
+    foreach ($a in @($t.Avisos | Where-Object { $_.Seq -gt $desde -and $_.Em -gt $recente })) {
+        # Regra 42 vai para a primeira máquina que aparecer: ela manda o alerta por e-mail ou Telegram.
+        if ([int]$a.Regra -eq 42 -and -not $a.Principal -and $e42 -ne 'Desligado' -and @($a.Sobre) -notcontains $maq) { $a.Principal = $maq; $t.Mudou = $true }
+        elseif (@($a.Para) -notcontains $maq -and $a.Principal -ne $maq) { continue }
+        [void]$av.Add([pscustomobject]@{ Id = $a.Id; Regra = $a.Regra; Texto = $a.Texto; Origens = @($a.Origens); Principal = ($a.Principal -eq $maq) })
+    }
+    $avArr = $av.ToArray()
+    $resp = [pscustomobject]@{ Ok = $true; Serie = $t.Serie; Cursor = $t.Seq; Bloquear = $bl; Liberar = $li; Avisos = $avArr }
+    Gravar-Troca $cli.Id
+    return $resp
+}
+
+function Liberar-Ip($t, $x) {
+    $t.Seq++
+    $x.Seq = $t.Seq; $x.Retirado = $true
+    $t.Mudou = $true
+}
+
+function Verificar-Paradas {
+    # Regra 42, uma vez por minuto. Depois de ligar a Central, dá tempo de as máquinas aparecerem.
+    $agora = (Get-Date).ToUniversalTime()
+    $min = [int]$Cfg.MinutosSemResposta
+    if ($min -lt 3) { $min = 10 }
+    if (($agora - $IniciouEm).TotalMinutes -lt ($min + 2)) { return }
+    foreach ($cli in $Clientes) {
+        $t = Troca-Do-Cliente $cli.Id
+        if ($t.Contatos.Count -eq 0 -or -not $cli.Ativo) { continue }
+        $novas = @($t.Contatos.Values | Where-Object { -not $_.Parada -and $_.Estagio42 -ne 'Desligado' -and ($agora - (Para-Utc $_.Em)).TotalMinutes -gt $min })
+        if ($novas.Count -eq 0) { continue }
+        foreach ($c in $novas) { $c.Parada = $true }
+        $n = @($novas | ForEach-Object { $_.Maquina } | Sort-Object)
+        if ($n.Count -eq 1) { $x = "A máquina $($n[0]) parou de responder à Central há mais de $min minutos. Confira se foi desligada, se está sem rede ou se a proteção foi derrubada." }
+        else { $x = "$($n.Count) máquinas pararam de responder à Central há mais de $min minutos: $(Juntar-Nomes $n). Confira se foram desligadas ou se estão sem rede." }
+        if ($n.Count -gt 1 -and @($t.Contatos.Values | Where-Object { -not $_.Parada }).Count -eq 0) { $x += ' Todas pararam juntas: pode ser a rede do cliente ou a da Central.' }
+        [void](Novo-Aviso $t 42 $x @() @() '' $n)
+        Log "Regra 42 ($($cli.Nome)): $x"
+    }
+}
+
+function Dados-Troca([string]$id) {
+    $t = Troca-Do-Cliente $id
+    $agora = Iso (Get-Date)
+    $ips = @($t.Ips | Where-Object { -not $_.Retirado -and $_.ExpiraEm -gt $agora } | Sort-Object Em -Descending | Select-Object -First 300 | ForEach-Object { [pscustomobject]@{ Ip = $_.Ip; Interno = [bool]$_.Interno; Maquinas = @($_.Maquinas); Motivo = $_.Motivo; Em = $_.Em; ExpiraEm = $_.ExpiraEm } })
+    $avs = @($t.Avisos | Sort-Object Em -Descending | Select-Object -First 50 | ForEach-Object { [pscustomobject]@{ Regra = $_.Regra; Em = $_.Em; Texto = $_.Texto } })
+    return [pscustomobject]@{ Ligadas = $t.Contatos.Count; Ips = $ips; Avisos = $avs }
+}
+
+# ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
 
@@ -996,7 +1241,7 @@ function Login-Bloqueado([string]$ip) {
     return ($recentes.Count -ge 5)
 }
 
-function Cliente-Do-Token($req) {
+function Cliente-Do-Token($req, [switch]$SoPrincipal) {
     $auth = $req.Headers['Authorization']
     if (-not $auth -or -not $auth.StartsWith('Bearer ')) { return $null }
     $tok = $auth.Substring(7).Trim()
@@ -1004,6 +1249,7 @@ function Cliente-Do-Token($req) {
     $h = Hash-Texto $tok
     foreach ($c in $Clientes) {
         if (Iguais-Seguro $c.TokenHash $h) { return $c }
+        if ($SoPrincipal) { continue }
         foreach ($t in (Tokens-Extras $c)) { if (Iguais-Seguro ([string]$t.Hash) $h) { return $c } }
     }
     return $null
@@ -1023,6 +1269,8 @@ function Excluir-Maquina($cli, [string]$maq, [bool]$historico) {
     }
     $Resumos.Remove("$($cli.Id)|$nome")
     $UltHist.Remove("$($cli.Id)|$nome")
+    $tr = Troca-Do-Cliente $cli.Id
+    if ($tr.Contatos.ContainsKey($nome)) { $tr.Contatos.Remove($nome); Gravar-Troca $cli.Id -Agora }
     if ($historico) {
         foreach ($f in @(Get-ChildItem -LiteralPath (Dir-Cliente $cli.Id) -Filter 'historico-*.jsonl' -File -ErrorAction SilentlyContinue)) {
             $manter = New-Object System.Collections.ArrayList
@@ -1043,6 +1291,7 @@ function Excluir-Maquina($cli, [string]$maq, [bool]$historico) {
 function Excluir-Cliente($cli) {
     foreach ($k in @($Resumos.Keys)) { if ($k.StartsWith("$($cli.Id)|")) { $Resumos.Remove($k) } }
     foreach ($k in @($UltHist.Keys)) { if ($k.StartsWith("$($cli.Id)|")) { $UltHist.Remove($k) } }
+    $Trocas.Remove($cli.Id)
     [void]$Clientes.Remove($cli)
     Salvar-Clientes
     foreach ($d in @((Dir-Cliente $cli.Id), (Join-Path (Join-Path $Dados 'relatorios') $cli.Id))) {
@@ -1071,6 +1320,18 @@ function Atender($ctx) {
         try { Receber-Coleta $cli $corpo $ip }
         catch { Log "[Erro] Coleta de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 $_.Exception.Message; return }
         Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true; Cliente = $cli.Nome }) $null
+        return
+    }
+
+    if ($caminho -eq '/api/troca' -and $metodo -eq 'POST') {
+        # Só o token do cliente (envio configurado). O dos arquivos de análise, que circulam mais, não pode mandar bloquear IP.
+        $cli = Cliente-Do-Token $req -SoPrincipal
+        if (-not $cli) { Log "Troca recusada (token inválido) de $ip"; Erro-Json $ctx 401 'Token inválido.'; return }
+        if (-not $cli.Ativo) { Erro-Json $ctx 403 'Cliente desativado.'; return }
+        $corpo = Ler-Corpo $req 512KB
+        try { $resp = Tratar-Troca $cli ($corpo | ConvertFrom-Json) $ip }
+        catch { Log "[Erro] Troca de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 'Pedido não entendido.'; return }
+        Responder-Json $ctx 200 $resp $null
         return
     }
 
@@ -1215,6 +1476,20 @@ function Atender($ctx) {
             Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
             return
         }
+        '/api/clientes/liberar-ip' {
+            if ($metodo -ne 'POST') { break }
+            $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
+            $cli = Achar-Cliente ([string]$b.Id)
+            if (-not $cli) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
+            $t = Troca-Do-Cliente $cli.Id
+            $alvo = @($t.Ips | Where-Object { $_.Ip -eq [string]$b.Ip -and -not $_.Retirado })
+            if ($alvo.Count -eq 0) { Erro-Json $ctx 404 'Esse IP não está na lista.'; return }
+            foreach ($x in $alvo) { Liberar-Ip $t $x }
+            Gravar-Troca $cli.Id -Agora
+            Log "IP liberado em todas as máquinas de $($cli.Nome): $([string]$b.Ip)"
+            Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true }) $null
+            return
+        }
         '/api/clientes/remover-maquina' {
             if ($metodo -ne 'POST') { break }
             $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
@@ -1317,6 +1592,7 @@ if (-not $abriu) {
 Log "Mais Detect Central $VersaoCentral ouvindo em $prefixo ($($Clientes.Count) cliente(s), $($Resumos.Count) máquina(s)). Dados: $Dados"
 
 $proxManut = Get-Date
+$proxParadas = (Get-Date).AddMinutes(1)
 $pedido = $listener.GetContextAsync()
 try {
     while ($listener.IsListening) {
@@ -1329,6 +1605,10 @@ try {
                 try { Erro-Json $ctx 500 'Erro interno. Veja o central.log.' } catch {}
             }
         }
+        if ((Get-Date) -ge $proxParadas) {
+            $proxParadas = (Get-Date).AddMinutes(1)
+            try { Verificar-Paradas; foreach ($k in @($Trocas.Keys)) { Gravar-Troca $k } } catch { Log "[Erro] Máquinas sem resposta: $($_.Exception.Message)" }
+        }
         if ((Get-Date) -ge $proxManut) {
             $proxManut = (Get-Date).AddMinutes(10)
             # Limpa sessões vencidas e gera relatórios do mês anterior
@@ -1338,6 +1618,7 @@ try {
         }
     }
 } finally {
+    foreach ($k in @($Trocas.Keys)) { try { Gravar-Troca $k -Agora } catch {} }
     $listener.Stop()
     Log 'Servidor parado.'
 }

@@ -1,8 +1,10 @@
-# Mais Detect Central v0.3.8
+# Mais Detect Central v0.4.0
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
+
+Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Detect 0.23.0 nas máquinas). Na página do cliente, em "Entre as máquinas deste cliente", aparecem o IP que atacou uma máquina e foi bloqueado em todas (com o botão **Liberar em todas**), a conta que entrou em várias máquinas em poucos minutos e a máquina que parou de responder. Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Nada muda no envio já configurado nas máquinas.
 
 ## Por que essa tecnologia
 
@@ -44,7 +46,7 @@ O que falta fazer à mão, uma vez:
 1. **Na nuvem:** libere a TCP 8443 de entrada. Na Oracle Cloud: *Networking > Virtual Cloud Networks > (sua VCN) > Security Lists > Default Security List > Add Ingress Rules*, Source CIDR `0.0.0.0/0` (ou só os IPs dos clientes, se forem fixos), IP Protocol TCP, Destination Port Range `8443`.
 2. **Teste de fora:** `https://IP-PUBLICO:8443/saude` deve responder `ok` com a versão da Central (o navegador avisa do certificado próprio; é esperado).
 
-Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem senha forte e bloqueio após 5 erros, mas fica exposto).
+Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem senha forte e bloqueio após 5 erros, mas fica exposto).
 
 Outra porta: `Instalar-Central.ps1 -PortaHttps 9443`. Sem HTTPS (só para testes locais): `-SemHttps`.
 
@@ -79,6 +81,7 @@ Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e confi
 - **Cliente:** gráfico de 30 dias, máquinas (clique para ver os problemas e como resolver), IPs bloqueados agora, relatório mensal, troca de token e desativação do cliente.
 - **Sem coletar:** máquina cuja última verificação tem mais de 60 minutos (ajuste `MinutosSemColeta` no `config.json`). Isso pega tanto máquina desligada quanto o Mais Detect parado.
 - **Monitor em segundo plano e alertas da proteção (agente 0.2):** na coluna Proteção aparece "monitor 24h" (ou "monitor parado" em vermelho), e o cliente e a máquina mostram os alertas da proteção das últimas 24 h (força bruta, ransomware). Alerta novo da proteção é enviado na hora, sem esperar a próxima coleta. Atualize o agente nas máquinas copiando o `agente\Enviar-Central.ps1` novo e rodando `Configurar-Envio.cmd` de novo.
+- **Parou de responder:** máquina com o Mais Detect 0.23.0 que não fala com a Central há mais de 10 minutos (ajuste `MinutosSemResposta` no `config.json`). É mais rápido que o "sem coletar". Outra máquina do mesmo cliente manda o alerta por e-mail ou Telegram, conforme a regra 42 dela.
 - **Remover máquina do painel:** para máquina formatada ou aposentada. O histórico mensal continua.
 
 ## Máquinas separadas e relatório por máquina
@@ -112,6 +115,7 @@ O relatório traz: pontuação média do início e do fim do mês, gráfico diá
 
 - **Token por cliente:** a máquina só envia com o token do cliente, e o central grava a coleta no cliente dono do token, ignorando o nome de cliente que vem da máquina. Assim, um cliente não consegue mandar dados como se fosse outro. O central guarda só o hash SHA-256 do token.
 - **Na máquina do cliente,** o token fica em `C:\ProgramData\MaisDetect\central-envio.json`, legível só por SYSTEM e Administradores.
+- **Troca entre máquinas:** cada máquina só recebe IPs do próprio cliente. A Central recusa redes inteiras e endereços das próprias máquinas, aceita até 50 IPs por hora de cada máquina e 100 por cliente, e o token dos agentes de análise baixados não vale para isso. Quem tiver o token do envio consegue mandar bloquear IPs nas máquinas daquele cliente: se vazar, gere outro.
 - **Painel:** senha com PBKDF2 (150 mil iterações), sessão em cookie HttpOnly e SameSite=Strict de 12 h, bloqueio de 15 minutos após 5 senhas erradas do mesmo IP, e proteção contra CSRF.
 - **O agente não envia** `alertas.json` (segredos de alertas) nem `journal.json` inteiro: só o `estado.json` e os bloqueios de IP ativos.
 - A pasta de dados do central fica acessível só para SYSTEM e Administradores.
@@ -125,6 +129,7 @@ C:\ProgramData\MaisDetectCentral\
   clientes\<id>\maquinas\         última coleta de cada máquina (.json) e o resumo (.resumo.json)
   clientes\<id>\historico-AAAA-MM.jsonl   pontos de pontuação (quando muda, ou a cada 6 h)
   clientes\<id>\bloqueios.json    registro dos IPs bloqueados
+  clientes\<id>\troca.json        IPs passados entre as máquinas, avisos e último contato
   relatorios\<id>\AAAA-MM.pdf     relatórios mensais
   central.log
 ```
