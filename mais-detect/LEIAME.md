@@ -1,10 +1,14 @@
-# Mais Detect v0.20.5: monitor contínuo
+# Mais Detect v0.22.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.20.5: **"Descobrir IPs" bem mais rápido.** As leituras (conexões, logons, área de trabalho remota e senhas erradas) correm ao mesmo tempo, sem montar o texto de cada evento, e a busca não espera o monitor terminar outra tarefa. A leitura dos registros para em 8 segundos: se o registro do Windows for grande demais, a lista vem com os mais recentes e um aviso diz até que dia ela leu.
+Novo na 0.22.0: **menu Regras, tela Logs e falso positivo.** As 31 regras de detecção ficam numa tela só, cada uma em Ativado, Observar ou Desligado. As novas cobrem os ataques mais comuns do MITRE ATT&CK: máquina da rede interna testando senhas, execução remota, pivô, roubo de senhas e defesas desligadas. A tela Logs guarda 90 dias de tudo o que foi visto e feito. Veja "Regras", "Logs" e "Falso positivo". As telas agora são 15.
+
+Na 0.21.0: **bloqueio por má reputação, já na primeira tentativa.** A aba Bloqueio traz listas prontas ligadas: a lista de atacantes da Mais Dados, AbuseIPDB, IPsum e a de redes sequestradas. Lista com até 10 mil redes vira regra de firewall (o IP nem chega na máquina); lista maior fica na memória do monitor, e o IP é bloqueado quando abre a tela da Área de Trabalho Remota ou erra a primeira senha. IP de fora que erra a senha e não está em nenhuma lista é consultado no AbuseIPDB (bloqueia com nota 80 ou mais) e no VirusTotal (5 ou mais antivírus acusando). As consultas dividem o limite diário das contas entre todas as máquinas com a mesma chave; quando acaba, as listas continuam valendo. IP que acessa de fora e é confiável deve estar na rede liberada.
+
+Na 0.20.5: **"Descobrir IPs" bem mais rápido.** As leituras (conexões, logons, área de trabalho remota e senhas erradas) correm ao mesmo tempo, sem montar o texto de cada evento, e a busca não espera o monitor terminar outra tarefa. A leitura dos registros para em 8 segundos: se o registro do Windows for grande demais, a lista vem com os mais recentes e um aviso diz até que dia ela leu.
 
 Na 0.20.3: **o painel responde mesmo durante uma consulta demorada.** Em servidores maiores, uma consulta longa fazia a janela dizer que o Mais Detect estava parado. Agora a janela mostra "ocupado" com o nome da tarefa, as consultas pesadas rodam à parte e o que passar de 10 segundos fica registrado como `[Demora]` em `C:\ProgramData\MaisDetect\maisdetect.log`.
 
@@ -107,6 +111,30 @@ Novo na v0.8 (precisa do módulo de proteção v0.7). Junto com a proteção aut
 
 Quem já tem a proteção instalada não precisa fazer nada: ao abrir a versão nova, o Mais Detect atualiza a proteção sozinho (mantendo cliente, rede liberada e opções) e remove as tarefas antigas. O Mais Detect confere a Sentinela a cada 2 minutos e religa se parar. Para testar: `mais-detect-protect\Testar-Sentinela.cmd`. Detalhes no README do módulo.
 
+## Regras
+
+A aba **Regras** lista tudo o que a proteção procura nesta máquina. Cada regra tem três estágios:
+
+- **Ativado:** detecta, avisa e bloqueia onde a regra prevê bloqueio.
+- **Observar:** detecta e avisa, mas nunca bloqueia. É o padrão das regras 9, 10, 12, 17, 18 e 19.
+- **Desligado:** não faz nada.
+
+Diminuir uma regra pede a senha de desinstalação; aumentar não pede. A mudança vale só nesta máquina, em até 30 segundos. O botão **Testar as regras** confere se o monitor enxerga os ataques, com comandos que não fazem nada.
+
+**Máquina da rede interna** que testa várias contas, tenta contas que não existem ou insiste numa conta que nunca usou aqui é bloqueada sozinha, mesmo estando na rede liberada: 1 hora na primeira vez, 24 horas se repetir. Uma senha antiga salva só gera aviso. **Máquinas essenciais** (controlador de domínio, DNS, roteador, Central e as que você marcar) nunca são bloqueadas sozinhas: vem um alerta crítico, e o botão **Bloquear agora** fica na tela Logs.
+
+**Regra 20, força bruta sem IP registrado:** quando o Windows não grava de onde veio a senha errada (aparece como "local"), a proteção cruza o horário dos erros com as conexões da Área de Trabalho Remota, os logs de FTP (FileZilla e IIS) e as conexões abertas. Bloqueia só com certeza; na dúvida, avisa e mostra os suspeitos. Também diz quando a origem é um programa, serviço ou tarefa da própria máquina. O FileZilla Server só ajuda com o registro em arquivo ligado (Settings, Logging), que vem desligado.
+
+As regras de execução remota e de roubo de senhas usam a auditoria de criação de processos do Windows, que a proteção liga sozinha.
+
+## Logs
+
+Tudo o que o Mais Detect viu e fez, do mais novo para o mais antigo, por 90 dias. Filtra por período, tipo, gravidade, regra e texto, e exporta CSV (até 5.000 linhas) e PDF (até 1.000). Senhas que apareçam em linhas de comando são escondidas. Os arquivos ficam em `C:\ProgramData\MaisDetect` e só administradores leem.
+
+## Falso positivo
+
+Na Visão geral, clique num achado para ver os detalhes. Dentro deles, em **Não é um problema nesta máquina?**, dá para marcá-lo como falso positivo, com senha e motivo. Ele sai da lista, da pontuação e dos avisos só nesta máquina e vai para **Ignorados**, de onde pode voltar. Se a situação mudar (outro programa na porta, conta nova, piora), volta a avisar sozinho. Os bloqueios da proteção continuam funcionando.
+
 ## Bloqueio
 
 A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
@@ -114,7 +142,8 @@ A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
 - **Manter a proteção sempre ativa** (ligado por padrão): ao iniciar, e a cada 30 minutos, o Mais Detect confere se a proteção automática está instalada e instala sozinho se não estiver, com o nome do cliente e a rede local liberada. Se você remover a proteção na aba Proteção, esta opção é desligada junto.
 - **Iniciar / Parar bloqueios:** parar desativa as regras de IPs bloqueados (força bruta e listas) sem apagar nada. Os ataques continuam registrados, mas não são bloqueados. Iniciar volta tudo. Portas fechadas, correções e a resposta a ransomware não mudam.
 - **Força bruta:** quantas senhas erradas, em quantos minutos e por quantas horas o IP fica bloqueado (0 = permanente).
-- **Listas de atacantes:** a lista pública (atualizada 1 vez por dia) e **suas próprias listas**: um nome e um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com # ou ; são ignoradas). Os IPs dessas listas ficam bloqueados de tudo, na entrada e na saída, e são atualizados no intervalo escolhido (1 a 24 h). A rede liberada e as redes locais nunca são bloqueadas. Remover uma lista desfaz os bloqueios dela na hora.
+- **Listas de atacantes:** marque as listas prontas que quer usar e adicione **suas próprias listas**, quantas quiser: cole um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com `#` são ignoradas). O nome é opcional e o endereço da página do GitHub também serve. As listas adicionadas por você bloqueiam entrada e saída.
+- **Consulta de reputação:** liga ou desliga o AbuseIPDB e o VirusTotal e troca as chaves. A chave salva nunca aparece inteira.
 
 ## Remoção automática de ransomware e mineradores (Detect 0.14 / Protect 0.9)
 

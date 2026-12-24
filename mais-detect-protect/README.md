@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.10.0)
+# Mais Detect — Módulo de proteção (v0.13.0)
 
 Uma ferramenta **Mais Dados**.
 
@@ -16,6 +16,10 @@ Módulo PowerShell para Windows que **bloqueia ataques possíveis**, sempre **re
 | Relatório central | `Export-MDReport` | — |
 
 Reforços disponíveis: `FirewallLigado`, `AuditoriaFalhaLogon`, `SMBv1Desligado`, `RdpNla`, `LlmnrDesligado`, `AutoRunDesligado`, `WDigestDesligado`, `ConvidadoDesligado`.
+
+## Regras (v0.13)
+
+`Get-MDRule` lista as 31 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
 
 ## Monitor em segundo plano: Sentinela (v0.7)
 
@@ -59,6 +63,8 @@ Substitui as tarefas antigas "Protecao forca bruta (evento)" (um PowerShell por 
 - Usa a **Spamhaus DROP** (IPv4 e IPv6): redes sequestradas ou controladas por criminosos. O uso é livre, inclusive comercial, com duas condições: dar crédito à Spamhaus (o painel mostra a fonte e a cópia baixada guarda o aviso de copyright) e **não usar o nome Spamhaus em material de venda**. A Spamhaus pode revogar o uso.
 - A lista é baixada no máximo 1 vez por dia, pela tarefa periódica. As regras de firewall bloqueiam entrada e saída e são trocadas sem deixar intervalo desprotegido. Se o download falhar, as regras anteriores continuam valendo.
 - Nunca bloqueia a lista liberada do cliente nem redes locais ou reservadas.
+- Desde a 0.12.0 há outras listas prontas (`Catalogo` em `Get-MDThreatListStatus`): `atacantes-mais-dados` (só entrada, porque tem faixas grandes de provedores), `abuseipdb` (7 dias, reunida por borestad/blocklist-abuseipdb) e `ipsum` (3 ou mais listas). Acima de 10.000 entradas a lista não vira regra: a Sentinela confere cada tentativa (4625, 4771, RDP 131/140, SMB, SSH, SQL) e bloqueia o IP na primeira.
+- `Reputacao` na política: consulta o AbuseIPDB e o VirusTotal para IP de fora que errou a senha. Chaves: `Set-MDBlockingConfig -AbuseIPDBChave ... -VirusTotalChave ...` ou o padrão no topo do `.psm1` (**vazio no GitHub**). A API gratuita do VirusTotal não é para uso em produto comercial.
 - Dá para acrescentar listas próprias (`FontesPersonalizadas`, só https, um IP/CIDR por linha). A licença dessas listas fica por sua conta.
 - Comandos: `Update-MDThreatList -Forcar` e `Get-MDThreatListStatus`.
 
@@ -93,7 +99,7 @@ O painel chama estas funções (todas aceitam `-Confirm:$false` e devolvem objet
 | `Update-MDThreatList -Forcar` / `Get-MDThreatListStatus` | Atualizar e ver as listas de atacantes |
 | `Get-MDRansomwareStatus` | Vigia, iscas, respostas ativas e último alerta de ransomware |
 | `Get-MDSignatureStatus` | Situação da assinatura de cada script |
-| `Set-MDBlockingConfig [-ListasAtivas $true] [-SpamhausAtivo $false] [-FontesPersonalizadas @(@{Nome='x';Url='https://...'})] [-IntervaloPersonalizadasHoras 6] [-LimiteFalhas] [-JanelaMinutos] [-DuracaoBloqueioHoras 0]` | Muda listas e força bruta sem reinstalar (0 h = bloqueio permanente) |
+| `Set-MDBlockingConfig [-ListasAtivas $true] [-ListasProntas 'abuseipdb','ipsum'] [-FontesPersonalizadas @(@{Nome='x';Url='https://...'})] [-IntervaloPersonalizadasHoras 6] [-LimiteFalhas] [-JanelaMinutos] [-DuracaoBloqueioHoras 0]` | Muda listas e força bruta sem reinstalar (0 h = bloqueio permanente) |
 | `Stop-MDBlocking` / `Start-MDBlocking` | Pausa/retoma os bloqueios de IP e listas (desabilita as regras; força bruta só registra). Portas fechadas, correções e ransomware continuam |
 
 **Emergência:** `Desinstalar-Protect-Emergencia.cmd` (dois cliques) remove as tarefas e desbloqueia todos os IPs, mesmo sem o painel. Também desliga "Manter a proteção sempre ativa" no `config.json` do Mais Detect, para ele não reinstalar a proteção sozinho; religue pela aba Bloqueio.

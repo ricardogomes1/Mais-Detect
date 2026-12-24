@@ -1864,6 +1864,10 @@ function Get-EventosSeguranca([datetime]$Desde) {
             if ($nr -eq 29 -and "$($sync.EstagiosRegras[29])" -eq 'Desligado') { continue }
             # Serviço instalado em pasta de programas ou do Windows é normal (atualizações); fora delas é suspeito
             if ($r.Id -eq 7045 -and (& $prop $e 1) -match '^\s*"?[A-Za-z]:\\(Program Files|Program Files \(x86\)|Windows)\\') { $st = 'Info' }
+            # Serviço do próprio Mais Detect (a pasta só aceita administrador)
+            if ($r.Id -eq 7045 -and (& $prop $e 0) -eq 'Mais Detect Reserva' -and (& $prop $e 1) -like '*\MaisDetect\reserva\MaisDetectReserva.exe*') { continue }
+            # Toda conta nova entra em Usuários: já foi avisada como conta criada
+            if ($r.Id -eq 4732 -and (& $prop $e 4) -eq 'S-1-5-32-545') { $st = 'Info' }
             $novoEv = Novo-Evento $st $r.Tipo "$msg" $e.TimeCreated.ToString('s')
             if ($nr -gt 0) { $novoEv | Add-Member NoteProperty Regra $nr }
             $ev += $novoEv
@@ -2050,6 +2054,10 @@ $Ciclo = {
             }
         }
     }
+    # Evento do Windows lido em duas verificações seguidas (caiu na virada): fica só uma vez
+    $jaVi = @{}
+    foreach ($e in @($eventos | Select-Object -Last 300)) { if ($e) { $jaVi["$($e.Data)|$($e.Tipo)|$($e.Mensagem)"] = 1 } }
+    $novosEventos = @($novosEventos | Where-Object { $_ -and -not $jaVi.ContainsKey("$($_.Data)|$($_.Tipo)|$($_.Mensagem)") })
     # A regra 10 já descreve o serviço suspeito: não repete como "Novo serviço instalado"
     $txt10 = @($novosEventos | Where-Object { "$($_.Tipo)" -like 'Regra 10:*' } | ForEach-Object { "$($_.Mensagem)" })
     if ($txt10.Count -gt 0) {

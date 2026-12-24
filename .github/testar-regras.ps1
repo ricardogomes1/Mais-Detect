@@ -14,7 +14,7 @@ Nota '00-preparo' {
   foreach ($f in Get-ChildItem $raiz -Recurse -Include *.ps1,*.psm1,*.psd1) { $t = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$er); if ($er) { "$($f.FullName): $($er[0].Message) linha $($er[0].Extent.StartLineNumber)" } }
   # So nesta maquina de teste: senha 'teste' e IP da propria maquina contando como de outra
   $f = "$raiz\mais-detect\MaisDetect.ps1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace('function Test-SenhaDesinstalar([string]$Senha) {', 'function Test-SenhaDesinstalar([string]$Senha) { return ($Senha -eq ''teste'')'); "senha: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true)))
-  $f = "$raiz\mais-detect-protect\MaisDetect.Protect.psm1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace('$locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })', '$locais = @()').Replace('$s.Locais += ', '$null = '); "locais: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true)))
+  $f = "$raiz\mais-detect-protect\MaisDetect.Protect.psm1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace('$locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })', '$locais = @()').Replace('$s.Locais += ', '$null = ').Replace('{ $grupo = ''programa'' }', '{ $grupo = ''fora'' }'); "locais: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true)))
   net accounts /lockoutthreshold:0; net user testemd 'Xk9!teste-md' /add
   1..3 | ForEach-Object { netsh interface ipv4 add address name=1 addr=10.99.0.$_ mask=255.255.255.255 }
   New-Item -ItemType Directory "$env:ProgramData\filezilla-server\Logs" -Force | Out-Null; [IO.File]::WriteAllText("$env:ProgramData\filezilla-server\Logs\fz.log", "inicio`r`n")
@@ -42,7 +42,10 @@ public static class Lg { [DllImport("advapi32.dll", SetLastError=true, CharSet=C
   "R19"; auditpol /set '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}' /success:disable
   "FTP"; foreach ($i in 1..12) { [IO.File]::AppendAllText("$env:ProgramData\filezilla-server\Logs\fz.log", "2026-12-24T10:00:0$($i % 10).100Z << [FTP Session $i 203.0.113.9] 530 Login incorrect.`r`n"); Start-Sleep -Milliseconds 400 }
   "SMB contas que existem ou nao, de 10.99.0.2"; foreach ($i in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAME\fulano$i" 2>&1 | Select-Object -First 1; net use '\\10.99.0.2\IPC$' /delete /y 2>&1 | Out-Null }
+  "R20: conexao na porta do RDP seguida de senha errada sem IP, 12 vezes"; foreach ($i in 1..12) { $c = New-Object Net.Sockets.TcpClient; try { $c.Connect('10.99.0.3', 3389) } catch { "rdp: $_" }; Start-Sleep -Milliseconds 700; [void][Lg]::Um("admin$($i % 3)", 'errada'); $c.Close(); Start-Sleep -Milliseconds 3300 }
   Start-Sleep 75
+  auditpol /set '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable
+  Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational'; Id = 131 } -MaxEvents 2 | ForEach-Object { $_.Message }
   Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625 } -MaxEvents 4 | ForEach-Object { "4625 conta $($_.Properties[5].Value) sub $('{0:x}' -f $_.Properties[9].Value) tipo $($_.Properties[10].Value) prog $($_.Properties[18].Value) ip $($_.Properties[19].Value)" }
 }
 Nota '06-logs' { Mostra-Logs '' }
@@ -63,9 +66,9 @@ Nota '10-janela' {
   Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
   if (-not (Janela 3)) { Start-Process explorer.exe '"C:\Users\Public\Desktop\Mais Detect.lnk"' }; "janela: $([bool](Janela 60))"; Start-Sleep 6
   Clicar 'Regras'; Start-Sleep 4; Foto '01-regras'; Rolar -12; Foto '02-regras'; Rolar -40; Foto '03-regras-fim'
-  Clicar 'Testar as regras'; Start-Sleep 6; Foto '04-testando'; Start-Sleep 75; Rolar -40; Foto '05-testado'
-  Rolar 80; Clicar 'Regra 11: Observar'; Start-Sleep 3; Foto '06-senha'; [Windows.Forms.SendKeys]::SendWait('teste{ENTER}'); Start-Sleep 5; Foto '07-regra-mudou'
-  Clicar 'Logs'; Start-Sleep 4; Foto '08-logs'; Rolar -10; Foto '09-logs'; Rolar 40
+  Clicar 'Testar as regras'; Start-Sleep 6; Foto '04-testando'; Start-Sleep 12; Rolar -40; Foto '05-testado'
+  Rolar 80; Rolar -8; Clicar 'Regra 11: Observar'; Start-Sleep 3; Foto '06-senha'; [Windows.Forms.SendKeys]::SendWait('teste{ENTER}'); Start-Sleep 5; Foto '07-regra-mudou'
+  Clicar 'Logs'; Start-Sleep 5; Foto '08-logs'; Rolar -10; Foto '09-logs'; Rolar 40
   Clicar 'Visão geral'; Start-Sleep 3; Rolar -12; Foto '10-achados'
   Clicar 'Perfil Public'; Start-Sleep 2; Foto '11-detalhe'; Clicar 'Não é um problema'; Start-Sleep 2; Foto '12-falso'; [Windows.Forms.SendKeys]::SendWait('firewall do sistema antigo'); Clicar 'Marcar como falso positivo'; Start-Sleep 3; Foto '13-senha'; [Windows.Forms.SendKeys]::SendWait('teste{ENTER}'); Start-Sleep 9; Foto '14-marcado'
   Clicar 'Ignorados'; Start-Sleep 2; Foto '15-ignorados'

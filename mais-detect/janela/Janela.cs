@@ -150,7 +150,7 @@ public static class Ui {
         estBotao = Ler(EstiloBotao(Hx("botao"), Hx("tx"), Hx("bd"), Hx("sel"), "7", "13,7,13,7"));
         estPri = Ler(EstiloBotao(Hx("acc"), "#ffffff", Hx("acc"), "#2f57ea", "7", "13,7,13,7"));
         estChip = Ler(EstiloBotao(Hx("card"), Hx("tx"), Hx("bd"), Hx("sel"), "14", "12,4,12,5"));
-        estNav = Ler(EstiloBotao("#00000000", Hx("ladotx"), "#00000000", Hx("ladoon"), "7", "10,8,10,8"));
+        estNav = Ler(EstiloBotao("#00000000", Hx("ladotx"), "#00000000", Hx("ladoon"), "7", "10,5,10,6"));
         EstilosCampos();
         estRol = Ler("<Style TargetType='ScrollBar'><Setter Property='Width' Value='11'/><Setter Property='MinWidth' Value='11'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Grid Background='Transparent'><Track x:Name='PART_Track' IsDirectionReversed='True'><Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='" + Hx("rol") + "' CornerRadius='4' Margin='2,0,2,0'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter></Style>");
     }
@@ -584,7 +584,7 @@ public partial class Painel : Window {
         menu.Children.Clear(); int cr = 0, al = 0, ev = 0; bool evc = false;
         if (E != null) { var r = E["Relatorio"]["Resumo"]; cr = r["Critico"].I; al = r["Alerta"].I; var l = Eventos24(); ev = l.Count; evc = l.Any(x => x["Status"].S == "Critico"); }
         foreach (var g in Grupos) {
-            var h = Ui.T(g[0].ToUpper(Ui.Br), 11, "ladomut", true); h.Margin = new Thickness(10, 12, 0, 4); menu.Children.Add(h);
+            var h = Ui.T(g[0].ToUpper(Ui.Br), 11, "ladomut", true); h.Margin = new Thickness(10, 9, 0, 3); menu.Children.Add(h);
             foreach (var k in g.Skip(1)) { var c = k; menu.Children.Add(Nav(NomeAba[k], k, k, k == "achados" ? cr + al : k == "eventos" ? ev : 0, (k == "achados" ? cr > 0 : evc) ? "critico" : "alerta", delegate { Ir(c); })); }
         }
     }

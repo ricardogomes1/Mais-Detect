@@ -8921,7 +8921,10 @@ function Invoke-MDProcessRule {
     if ($regra -eq 17) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDDefender } }
     elseif ($regra -eq 18) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDFirewall -Estado $Estado } }
     elseif ($regra -eq 19) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDAuditing -Policy $Policy } }
-    return (Invoke-MDRuleHit @par)
+    $feito = Invoke-MDRuleHit @par
+    # O comando já foi avisado: a conferência do minuto não repete que o firewall está desligado.
+    if ($regra -eq 18 -and $feito) { [void](Test-MDSilence -Estado $Estado -Chave '18|perfil' -Minutos 10) }
+    return $feito
 }
 
 function Restore-MDDefender {
