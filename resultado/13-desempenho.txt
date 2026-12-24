@@ -1,0 +1,4 @@
+7692 cpu 7 s mem 181 MB vida 674 s "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE" -command ". 'D:\a\_temp\9f9ec5ed-8418-4ba8-97e9-762e7c81e8b3.ps1'"
+8660 cpu 45 s mem 208 MB vida 659 s "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+8372 cpu 16 s mem 201 MB vida 658 s "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+2332 cpu 41 s mem 311 MB vida 644 s "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"

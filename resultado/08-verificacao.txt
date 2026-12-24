@@ -1,0 +1,29 @@
+nota 40
+
+Status  Categoria      Item                                    
+------  ---------      ----                                    
+Alerta  Atualizações   Atualizações pendentes                  
+Critico Antivírus      Proteção em tempo real desativada       
+Alerta  Antivírus      Assinaturas desatualizadas              
+Alerta  Antivírus      Proteção contra adulteração desligada   
+Critico Firewall       Perfil Public desativado                
+Alerta  Portas abertas TCP 135 (RPC) exposta                   
+Alerta  Portas abertas TCP 139 (NetBIOS) exposta               
+Alerta  Portas abertas TCP 445 (SMB) exposta                   
+Alerta  Portas abertas TCP 3389 (RDP) exposta                  
+Alerta  Portas abertas TCP 5985 (WinRM HTTP) exposta           
+Alerta  Portas abertas TCP 5986 (WinRM HTTPS) exposta          
+Alerta  Portas abertas UDP 137 (NetBIOS) exposta               
+Alerta  Portas abertas UDP 138 (NetBIOS) exposta               
+Alerta  Portas abertas UDP 3389 (RDP) exposta                  
+Alerta  Serviços       Assinatura SMB não exigida              
+Alerta  Serviços       Área de Trabalho Remota ativa           
+Alerta  Contas         Administrador interno ativo             
+Alerta  Contas         Tamanho mínimo de senha baixo           
+Alerta  Contas         Sem bloqueio por tentativas erradas     
+Alerta  Configurações  UAC sem confirmação para administradores
+Alerta  Configurações  Disco do sistema sem criptografia       
+Alerta  Configurações  Secure Boot desativado                  
+Alerta  Contas         Possível força bruta: testemd|local     
+
+

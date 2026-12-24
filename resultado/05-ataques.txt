@@ -1,0 +1,74 @@
+R20 programa local
+R11
+
+
+R10
+[SC] CreateService SUCCESS
+[SC] DeleteService SUCCESS
+R28/29
+The command completed successfully.
+
+The command completed successfully.
+
+R18
+Ok.
+
+R15
+The operation completed successfully.
+
+R19
+The command was successfully executed.
+
+FTP
+SMB contas que existem ou nao, de 10.99.0.2
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-regras.ps1:44 char:73
++ ...  in 1..6) { net use '\\10.99.0.2\IPC$' errada "/user:$env:COMPUTERNAM ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+R20: conexao na porta do RDP seguida de senha errada sem IP, 12 vezes
+The command was successfully executed.
+
+The server accepted a new TCP connection from client 10.99.0.3:58392.
+The server accepted a new TCP connection from client 10.99.0.3:58384.
+4625 conta admin0 sub c0000064 tipo 3 prog C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe ip -
+4625 conta admin2 sub c0000064 tipo 3 prog C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe ip -
+4625 conta admin1 sub c0000064 tipo 3 prog C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe ip -
+4625 conta admin0 sub c0000064 tipo 3 prog C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe ip -

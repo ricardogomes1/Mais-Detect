@@ -1,0 +1,33 @@
+﻿2026-12-24 15:44:27 Instalando a proteção: módulo 0.13.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-24 15:44:33 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.6F905DF7A137CDB8.dll
+2026-12-24 15:44:34 Componente nativo pronto para a Sentinela.
+2026-12-24 15:44:37 Autoproteção: serviço de vigia ligado.
+2026-12-24 15:44:37 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-24 15:44:39 Sentinela v0.13.0 iniciada (modo nativo): 13 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-24 15:45:04 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe1076058092 (PID 2004) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1076058092 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-24 15:45:40 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-24 15:45:40 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-24 15:45:40 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-24 15:45:40 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-24 15:45:40 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-24 15:45:40 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-24 15:45:40 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-24 15:45:40 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-24 15:45:40 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-24 15:49:00 Teste das regras iniciado pelo painel.
+2026-12-24 15:49:03 Teste das regras: 1 = Pego; 2 = Pego; 3 = Pego; 11 = Pego; 12 = Pego; 18 = Pego; 19 = Pego.
+2026-12-24 15:49:04 ALERTA [Alerta] Regra - Redirecionamento de porta criado (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\netsh.exe" interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=45999 connectaddress=127.0.0.1 connectport=80
+2026-12-24 15:49:07 ALERTA [Alerta] Regra - Serviço novo suspeito 'MdTesteSvc', que abre o prompt de comando. Caminho: C:\Windows\System32\cmd.exe /c echo teste Regra em Observar: nada foi bloqueado.
+2026-12-24 15:49:10 ALERTA [Critico] Regra - Comando para desligar o Firewall do Windows (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\netsh.exe" advfirewall set publicprofile state off Regra em Observar: nada foi bloqueado.
+2026-12-24 15:49:10 ALERTA [Critico] Regra - Cópia dos arquivos de senha do Windows (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\reg.exe" save HKLM\SAM C:\Users\RUNNER~1\AppData\Local\Temp\sam.teste /y
+2026-12-24 15:49:10 ALERTA [Critico] Regra - Comando para parar de registrar os eventos (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+2026-12-24 15:49:10 ALERTA [Alerta] ForcaBruta - IP 203.0.113.9 bloqueado: 2 falhas de login em 3 s via FTP (FileZilla) (usuários: não informado) - detectado em tempo real
+2026-12-24 15:49:12 ALERTA [Critico] Regra - 14 senhas erradas em 10 minutos sem o IP de quem tentou (contas: testemd). Nenhuma conexão nova de acesso remoto casou com o horário dos erros. O nome informado é o desta própria máquina: pode ser a tela de logon do RDP daqui ou um programa daqui com senha antiga.
+2026-12-24 15:49:20 ALERTA [Critico] Regra - A máquina 10.99.0.2 foi bloqueada por 1 hora: tentou 3 contas que não existem em 10 minutos (fulano1, fulano2, fulano3). Para liberar: aba Proteção, botão Desbloquear.
+2026-12-24 15:49:53 ALERTA [Critico] Regra - A máquina 10.99.0.3 foi bloqueada por 1 hora: força bruta sem IP no registro do Windows: 5 das 6 conexões deste IP em 10 minutos foram seguidas de senha errada (contas: testemd, admin1, admin2, admin0). Para liberar: aba Proteção, botão Desbloquear.
+2026-12-24 15:51:44 Regra 28 (Conta criada): Ativado -> Desligado.
+2026-12-24 15:52:12 Sentinela: política relida.
+2026-12-24 15:53:42 Teste das regras iniciado pelo painel.
+2026-12-24 15:53:45 Teste das regras: 1 = Pego; 2 = Pego; 3 = Pego; 11 = Pego; 12 = Pego; 18 = Pego; 19 = Pego.
+2026-12-24 15:54:15 Regra 11 (Redirecionamento de porta do Windows): Ativado -> Observar.
+2026-12-24 15:54:43 Sentinela: política relida.

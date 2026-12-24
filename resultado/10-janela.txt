@@ -1,0 +1,14 @@
+janela: True
+clicou: Regras
+clicou: Testar as regras
+clicou: Regra 11: Observar
+clicou: Logs
+clicou: Visão geral
+clicou: Perfil Public desativado
+clicou: Não é um problema nesta máquina?
+clicou: Marcar como falso positivo
+clicou: Ignorados 1
+clicou: Alertas
+clicou: Logs
+clicou: Exportar PDF
+pdf: True

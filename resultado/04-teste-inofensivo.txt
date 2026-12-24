@@ -1,0 +1,40 @@
+
+
+
+Rotulo    : 1. Senha errada em várias contas
+Resultado : Pego
+Segundos  : 0
+Detalhe   : Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+
+Rotulo    : 2. Tentativa em contas que não existem
+Resultado : Pego
+Segundos  : 0
+Detalhe   : Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+
+Rotulo    : 3. Insistência em conta nunca usada neste servidor
+Resultado : Pego
+Segundos  : 0
+Detalhe   : Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+
+Rotulo    : 11. Redirecionamento de porta do Windows
+Resultado : Pego
+Segundos  : 1
+Detalhe   : A Sentinela viu o comando de teste.
+
+Rotulo    : 12. Túneis (chisel, plink, ngrok)
+Resultado : Pego
+Segundos  : 1
+Detalhe   : A Sentinela viu o comando de teste.
+
+Rotulo    : 18. Firewall desligado por comando
+Resultado : Pego
+Segundos  : 1
+Detalhe   : A Sentinela viu o comando de teste.
+
+Rotulo    : 19. Auditoria desligada por comando
+Resultado : Pego
+Segundos  : 1
+Detalhe   : A Sentinela viu o comando de teste.
+
+
+
