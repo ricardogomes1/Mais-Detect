@@ -1,0 +1,15 @@
+Visão geral -> clicou: Visão geral
+Eventos -> clicou: Eventos
+Análise da rede -> clicou: Análise da rede
+Portas -> clicou: Portas
+Softwares -> clicou: Softwares
+Atualizações -> clicou: Atualizações
+Inventário -> clicou: Inventário
+Correções -> clicou: Correções
+Proteção -> clicou: Proteção
+Regras -> clicou: Regras
+Bloqueio -> clicou: Bloqueio
+Limpeza -> clicou: Limpeza
+Alertas -> clicou: Alertas
+Logs -> clicou: Logs
+Sistema -> clicou: Sistema

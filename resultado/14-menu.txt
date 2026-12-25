@@ -1,0 +1,6 @@
+clicou: Visão geral
+clicou: Abrir o menu
+guardado: 1
+reabriu: True
+clicou: Recolher o menu
+guardado: 0

@@ -1,0 +1,25 @@
+Recolher o menu
+Visão geral
+Eventos
+Análise da rede
+Portas
+Softwares
+Atualizações
+Inventário
+Correções
+Proteção
+Regras
+Bloqueio
+Limpeza
+Alertas
+Logs
+Sistema
+Abrir no navegador
+Usar tema escuro
+Ver eventos
+Exportar PDF
+Verificação completa
+Verificar agora
+
+clicou: Usar tema escuro
+tema agora: escuro

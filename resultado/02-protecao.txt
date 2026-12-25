@@ -1,0 +1,1 @@
+{"Ok":true,"Andamento":false,"Mensagem":"Proteção instalada."}

@@ -1,0 +1,5 @@
+1 visivel: True em 0.2187215 s
+2 visivel: True em 0.2031283 s
+3 visivel: True em 0.2031129 s
+4 visivel: True em 0.2032462 s
+5 visivel: True em 0.2031196 s
