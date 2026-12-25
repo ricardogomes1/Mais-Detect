@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Controls.Primitives;
 
 namespace MaisDetect {
 public partial class Painel {
@@ -44,6 +45,7 @@ public partial class Painel {
         var ag = DateTime.Now;
         if ((aba == "correcoes" || aba == "portas") && (corr == null || (ag - corrT).TotalSeconds > 60)) CarregarCorr();
         if ((aba == "protecao" || aba == "bloqueio") && (prot == null || (ag - protT).TotalSeconds > 30)) CarregarProt();
+        if (aba == "achados" && E != null && (prot == null || (ag - protT).TotalSeconds > 300)) CarregarProt();   // lista de IPs bloqueados
         if (aba == "sistema" && !contasOcup && (contas == null || (ag - contasT).TotalSeconds > 60)) CarregarContas();
         if (aba == "alertas" && alr == null) CarregarAlr();
         if (aba == "regras" ? !regOcup && !Testando && (reg == null || (ag - regT).TotalSeconds > 30) : aba == "logs" && reg == null) CarregarReg();
@@ -55,72 +57,152 @@ public partial class Painel {
     static J SemResposta(Exception e) { return new J(new Obj().P("Disponivel", false).P("Motivo", ErroRede(e))); }
 
     // ------------------------------------------------ Visao geral
-    string filtro = "*"; double gPer = 0;
+    string filtro = "*"; double gPer = 168;
     void TelaGeral(J R, J I) {
         J S = I["Sistema"], Q = R["Resumo"]; int cr = Q["Critico"].I, al = Q["Alerta"].I; double nota = R["Pontuacao"].N; var ev = Eventos; var e24 = Eventos24();
         var ach = R["Achados"].L.OrderBy(a => Ui.Peso(a["Status"].S)).ThenBy(a => a["Categoria"].S, StringComparer.Create(Ui.Br, true)).ToList();
         Func<string, int> qt = s => ach.Count(a => a["Status"].S == s);
-        // Postura
-        string nv = cr > 0 ? "critico" : (al > 0 || nota < 80) ? "alerta" : "ok";
-        var d = new DockPanel(); var ic = (FrameworkElement)Ui.Icone(nv == "ok" ? "protecao" : "aviso", Tema.P(nv), 34); ic.Margin = new Thickness(0, 0, 16, 0); d.Children.Add(ic);
-        d.Children.Add(Ui.Pilha(Ui.T("Postura de segurança", 12, "mut"), Ui.T(nv == "critico" ? "Crítica" : nv == "alerta" ? "Atenção" : "Protegida", 21, nv, true),
-            Ui.T((nv == "critico" ? "Há itens críticos que pedem ação imediata." : nv == "alerta" ? "Há alertas para revisar, nada crítico no momento." : "Nenhum problema relevante encontrado.") + " " + cr + " crítico(s), " + al + " alerta(s) e " + e24.Count + " evento(s) importante(s) nas últimas 24 h.")));
-        var bp = Ui.Box(d); bp.BorderBrush = Tema.P(nv); bp.BorderThickness = new Thickness(5, 1, 1, 1); Add(bp);
-        int evc = e24.Count(e => e["Status"].S == "Critico");
-        Add(Ui.Cartoes(Ui.Cartao("Pontuação", nota.ToString("0"), Ui.CorNota(nota), (nota >= 80 ? "Boa" : nota >= 50 ? "Regular" : "Ruim") + " · " + qt("OK") + " em ordem", 26, Ui.CorNota(nota)),
-            Ui.Cartao("Críticos", cr.ToString(), cr > 0 ? "critico" : "tx", cr > 0 ? "pedem ação imediata" : "nenhum item crítico", 26, "critico"),
-            Ui.Cartao("Alertas", al.ToString(), al > 0 ? "alerta" : "tx", qt("Info") + " informativo(s) · " + qt("Erro") + " sem leitura", 26, "alerta"),
-            Ui.Cartao("Eventos 24 h", e24.Count.ToString(), evc > 0 ? "critico" : e24.Count > 0 ? "alerta" : "tx", evc + " crítico(s) · " + ev.Count + " no histórico", 26, "info"),
-            Ui.Cartao("Última verificação", Ui.Data(R["DataColeta"]), "tx", "completa: " + Ui.Data(R["UltimaCompleta"]), 17, "acc")));
-        // Historico e saude lado a lado
-        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        var tela = new Canvas { Height = 210, ClipToBounds = true }; tela.SizeChanged += delegate { Grafico(tela, E["Historico"].L); };
-        var per = Ui.Chips(new[] { Tuple.Create("24 h", 24.0), Tuple.Create("7 dias", 168.0), Tuple.Create("Tudo", 0.0) }.Select(p => Ui.Chip(p.Item1, gPer == p.Item2, delegate { gPer = p.Item2; Render(); })).ToArray());
-        var cg = Ui.Box(Ui.T("Pontuação ao longo do tempo", 14, "tx", true), per, tela); g.Children.Add(cg);
-        var cs = Ui.Box(Ui.T("Saúde da máquina", 14, "tx", true), Saude(R, I, S, nota, qt("OK"), ach.Count)); Grid.SetColumn(cs, 2); g.Children.Add(cs); Add(g);
+        // Coluna principal e coluna da direita (que desce para o fim em janela estreita)
+        var esq = new StackPanel(); var lat = Lado(new[] { PainelSaude(R, I, S, qt("OK"), ach.Count), PainelEventos(ev), PainelIps() });
+        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); var cl = new ColumnDefinition { Width = new GridLength(0) }; g.ColumnDefinitions.Add(cl); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var bl = new Border { BorderBrush = Tema.P("bd"), Child = lat.Item1 }; g.Children.Add(esq); g.Children.Add(bl); int modo = -1;
+        Action<double> arruma = w => {
+            int m = w >= 1080 ? 2 : w >= 720 ? 1 : 0; if (m == modo) return; modo = m; bool larga = m == 2;
+            cl.Width = new GridLength(larga ? 306 : 0); Grid.SetColumn(bl, larga ? 1 : 0); Grid.SetRow(bl, larga ? 0 : 1); bl.Margin = new Thickness(larga ? 18 : 0, 0, 0, 0); bl.Padding = new Thickness(larga ? 18 : 0, 0, 0, 0); bl.BorderThickness = new Thickness(larga ? 1 : 0, 0, 0, 0); lat.Item2(m == 1);
+        };
+        arruma(rol.ActualWidth > 0 ? rol.ActualWidth - 44 : 900); g.SizeChanged += delegate { arruma(g.ActualWidth); }; Add(g); destino = esq;
+        // Postura e numeros
+        string nv = cr > 0 ? "critico" : (al > 0 || nota < 80) ? "alerta" : "ok"; int evc = e24.Count(e => e["Status"].S == "Critico");
+        var tit = Ui.T("Postura de segurança", 15, "tx", true, false); var cab = new DockPanel(); var selo = (FrameworkElement)Ui.Selo(nv == "critico" ? "Crítica" : nv == "alerta" ? "Atenção" : "Protegida", nv); selo.Margin = new Thickness(0, 0, 9, 0);
+        var quando = Ui.T("Última verificação " + Ui.Data(R["DataColeta"]) + (R["UltimaCompleta"].B ? " · completa " + Ui.Data(R["UltimaCompleta"]) : ""), 12, "mut", false, false); quando.TextTrimming = TextTrimming.CharacterEllipsis; quando.ToolTip = quando.Text; cab.SizeChanged += delegate { quando.Visibility = cab.ActualWidth < 560 ? Visibility.Collapsed : Visibility.Visible; };
+        DockPanel.SetDock(acoes, Dock.Right); cab.Children.Add(selo); cab.Children.Add(acoes); cab.Children.Add(quando);
+        var hist = E["Historico"].L.Where(x => x["Data"].D != null && x["Data"].D.Value > DateTime.Now.AddDays(-7)).ToList(); string antes = hist.Count > 1 && hist[0]["Pontuacao"].N != nota ? "era " + hist[0]["Pontuacao"].S + " em " + hist[0]["Data"].D.Value.ToString("dd/MM") : qt("OK") + " em ordem";
+        var pp = Ui.Painel(tit, cab, Ui.Cartoes(Ui.Cartao("Pontuação", nota.ToString("0"), "tx", (nota >= 80 ? "Boa" : nota >= 50 ? "Regular" : "Ruim") + " · " + antes, 25, "alvo"),
+            Ui.Cartao("Críticos", cr.ToString(), "tx", cr > 0 ? "pedem ação imediata" : "nenhum item crítico", 25, "aviso", "critico"),
+            Ui.Cartao("Alertas", al.ToString(), "tx", Ui.Pl(qt("Info"), "informativo", "informativos") + " · " + qt("Erro") + " sem leitura", 25, "sino", "alerta"),
+            Ui.Cartao("Eventos 24 h", e24.Count.ToString(), "tx", Ui.Pl(evc, "crítico", "críticos") + " · " + ev.Count + " no histórico", 25, "eventos"))); cab.HorizontalAlignment = HorizontalAlignment.Stretch; ((FrameworkElement)((DockPanel)pp.Child).Children[1]).Margin = new Thickness(0); Add(pp);
+        // Historico e situacao lado a lado
+        var par = new Grid(); var c2 = new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star), MinWidth = 0 }; par.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.9, GridUnitType.Star) }); par.ColumnDefinitions.Add(c2); par.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); par.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var ph = PainelHistorico(); var ps = PainelSituacao(ach.Count, qt, cr, al); par.Children.Add(ph); par.Children.Add(ps);
+        bool? junto = null; Action<double> lado = w => { bool j = w >= 640; if (junto == j) return; junto = j; c2.Width = new GridLength(j ? 1.05 : 0, GridUnitType.Star); Grid.SetColumn(ps, j ? 1 : 0); Grid.SetRow(ps, j ? 0 : 1); ps.Margin = new Thickness(j ? 16 : 0, 0, 0, 16); }; lado(700); par.SizeChanged += delegate { lado(par.ActualWidth); }; Add(par);
         // Achados
         var chips = new[] { "*", "Critico", "Alerta", "Info", "OK", "Erro" }.Where(s => s == "*" || qt(s) > 0).Select(s => Ui.Chip((s == "*" ? "Todos " + ach.Count : Ui.NomeSt[s] + " " + qt(s)), filtro == s, delegate { filtro = s; ignMsg = null; Render(); })).ToList();
         var ign = R["Ignorados"].L; if (ign.Count > 0) chips.Add(Ui.Chip("Ignorados " + ign.Count, filtro == "ign", delegate { filtro = "ign"; ignMsg = null; Render(); })); else if (filtro == "ign") filtro = "*";
-        Add(Ui.H3("Achados")); Add(Ui.Aviso(ignMsg)); Add(Ui.Chips(chips.ToArray())); var vis = ach.Where(a => filtro == "*" || a["Status"].S == filtro).ToList();
+        Add(Ui.H3("Achados")); Add(Ui.Chips(chips.ToArray())); Add(Ui.Aviso(ignMsg)); var vis = ach.Where(a => filtro == "*" || a["Status"].S == filtro).ToList();
         if (filtro == "ign") TabelaIgnorados(ign);
         else Add(Ui.Tabela("Status|Categoria|Achado|Recomendação", "a|a|3*|2*", vis.Select(a => new object[] { Ui.Tag(a["Status"].S), a["Categoria"].S, Ui.NegDet(a["Item"].S, a["Detalhe"].S), Ui.Det(a["Recomendacao"].S) }).ToList(), i => AbrirAchado(vis[i])));
         Add(Ui.Det("Agente v" + R["Agente"].S + " · Pontuação = 100 - 10 por crítico (até 50) - 2 por alerta (até 40)"));
     }
-    UIElement Saude(J R, J I, J S, double nota, int ok, int total) {
-        var anel = new Grid { Width = 112, Height = 112, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 16, 6) };
-        anel.Children.Add(new Ellipse { Stroke = Tema.P("bd"), StrokeThickness = 10 });
-        double v = Math.Max(0, Math.Min(99.99, nota)); double an = v / 100 * 2 * Math.PI, r = 51;
-        if (v > 0) {
-            var f = new PathFigure { StartPoint = new Point(56, 5) }; f.Segments.Add(new ArcSegment(new Point(56 + r * Math.Sin(an), 56 - r * Math.Cos(an)), new Size(r, r), 0, v > 50, SweepDirection.Clockwise, true));
-            anel.Children.Add(new Path { Data = new PathGeometry(new[] { f }), Stroke = Tema.P(Ui.CorNota(nota)), StrokeThickness = 10, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
-        }
-        var tx = Ui.Pilha(Ui.T(nota.ToString("0"), 28, Ui.CorNota(nota), true), Ui.Det("de 100")); foreach (TextBlock t in tx.Children) t.HorizontalAlignment = HorizontalAlignment.Center; tx.VerticalAlignment = VerticalAlignment.Center; anel.Children.Add(tx);
+    // Os tres paineis da direita: um embaixo do outro, ou lado a lado quando descem para o fim
+    static Tuple<Grid, Action<bool>> Lado(Border[] ps) {
+        var g = new Grid(); foreach (var p in ps) { g.ColumnDefinitions.Add(new ColumnDefinition()); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.Children.Add(p); }
+        Action<bool> a = deitado => { for (int i = 0; i < ps.Length; i++) { Grid.SetColumn(ps[i], deitado ? i : 0); Grid.SetRow(ps[i], deitado ? 0 : i); Grid.SetColumnSpan(ps[i], deitado ? 1 : ps.Length); ps[i].Margin = new Thickness(deitado && i > 0 ? 16 : 0, 0, 0, 16); } };
+        a(false); return Tuple.Create(g, a);
+    }
+    static TextBlock TitPainel(string t) { return Ui.T(t, 15, "tx", true, false); }
+    static Border Corpo(double lados, double alto, params UIElement[] f) { var c = Ui.Cartela(Ui.Pilha(f)); c.Padding = new Thickness(lados, alto, lados, alto); return c; }
+    Border PainelSaude(J R, J I, J S, int ok, int total) {
         var barras = new StackPanel(); Action pinta = delegate {
             barras.Children.Clear(); J q = st != null ? st["Recursos"] : J.Vazio; if (q.Nulo) q = I["Recursos"]; if (q.Nulo) return;
-            barras.Children.Add(Ui.Barra("CPU em uso", q["Cpu"].N, q["Cpu"].S + "%", q["CpuAlta"].B ? "critico" : q["Cpu"].N >= q["LimiteCpu"].N ? "alerta" : "acc"));
-            barras.Children.Add(Ui.Barra("Memória em uso", q["Ram"].N, q["Ram"].S + "%", q["RamAlta"].B ? "critico" : q["Ram"].N >= q["LimiteRam"].N ? "alerta" : "acc"));
+            barras.Children.Add(Ui.Barra("CPU em uso", q["Cpu"].N, q["Cpu"].S + "%", q["CpuAlta"].B ? "gcr" : q["Cpu"].N >= q["LimiteCpu"].N ? "gal" : "gin"));
+            barras.Children.Add(Ui.Barra("Memória em uso", q["Ram"].N, q["Ram"].S + "%", q["RamAlta"].B ? "gcr" : q["Ram"].N >= q["LimiteRam"].N ? "gal" : "gin"));
         };
         pinta(); aoVivo = pinta;
         var dk = I["Discos"].L; J c = dk.FirstOrDefault(x => x["Unidade"].S.StartsWith("C", StringComparison.OrdinalIgnoreCase)) ?? dk.FirstOrDefault();
         double okp = Math.Round(100.0 * ok / Math.Max(1, total)); string lig = "-"; var b = S["UltimoBoot"].D; if (b != null) { double h = (DateTime.Now - b.Value).TotalHours; if (h > 0) lig = h < 48 ? h.ToString("0.0", Ui.Br) + " h" : Math.Floor(h / 24) + " dias"; }
-        var dir = Ui.Pilha(barras, Ui.Barra("Itens em ordem", okp, okp + "%", "ok"), c == null ? null : Ui.Barra("Disco " + c["Unidade"].S + " em uso", 100 - c["PctLivre"].N, (100 - c["PctLivre"].N).ToString("0.#", Ui.Br) + "%", c["PctLivre"].N < 10 ? "critico" : c["PctLivre"].N < 20 ? "alerta" : "acc")); dir.Margin = new Thickness(0, 10, 0, 0);
-        var topo = new DockPanel(); topo.Children.Add(anel); topo.Children.Add(dir);
-        return Ui.Pilha(topo, Ui.Det(Ui.Junta(" · ", "Ligada há " + lig, S["MemoriaGB"].Nulo ? "" : S["MemoriaGB"].S + " GB de memória", S["Dominio"].B ? "Domínio " + S["Dominio"].S : "", S["Modelo"].S, S["Arquitetura"].S)));
+        return Ui.Painel(TitPainel("Saúde da máquina"), Ui.Link("Inventário", delegate { Ir("inventario"); }), Corpo(14, 11, barras,
+            c == null ? null : Ui.Barra("Disco " + c["Unidade"].S + " em uso", 100 - c["PctLivre"].N, (100 - c["PctLivre"].N).ToString("0.#", Ui.Br) + "%", c["PctLivre"].N < 10 ? "gcr" : c["PctLivre"].N < 20 ? "gal" : "gin"), Ui.Barra("Itens em ordem", okp, okp + "%", "gok"),
+            Ui.Det(Ui.Junta(" · ", "Ligada há " + lig, S["MemoriaGB"].Nulo ? "" : S["MemoriaGB"].S + " GB de memória", S["Dominio"].B ? "Domínio " + S["Dominio"].S : "", S["Modelo"].S))));
     }
-    void Grafico(Canvas g, List<J> h) {
-        g.Children.Clear(); double W = g.ActualWidth, H = g.ActualHeight; if (W < 60) return;
-        var ps = h.Where(x => x["Data"].D != null).Select(x => Tuple.Create(x["Data"].D.Value, x["Pontuacao"].N)); if (gPer > 0) { var lim = DateTime.Now.AddHours(-gPer); ps = ps.Where(p => p.Item1 >= lim); }
-        var l = ps.ToList(); if (l.Count > 300) l = l.Skip(l.Count - 300).ToList();
+    static string Curta(J d) { var x = d.D; return x == null ? "" : x.Value.ToString(x.Value.Date == DateTime.Today ? "HH:mm" : "dd/MM", Ui.Br); }
+    static string Encurta(string t, int max) { if (t.Length <= max) return t; int k = t.LastIndexOf(' ', max - 1); return t.Substring(0, k > max / 2 ? k : max - 1).TrimEnd(' ', ',', '.', ';') + "…"; }
+    Border PainelEventos(List<J> ev) {
+        var l = Enumerable.Reverse(ev).Take(4).ToList(); var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int i = 0; i < l.Count; i++) {
+            string s = l[i]["Status"].S, c = Ui.CorSt(s); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            if (i < l.Count - 1) { var r = new Border { Width = 1, Background = Tema.P("bd"), Margin = new Thickness(0, 27, 0, 0), HorizontalAlignment = HorizontalAlignment.Center }; Grid.SetRow(r, i); g.Children.Add(r); }
+            var q = Ui.Quadro(s == "Critico" || s == "Erro" ? "aviso" : s == "Alerta" ? "sino" : s == "OK" ? "protecao" : "info", c, 26, 13); q.BorderBrush = Tema.Suave(c, 150); q.BorderThickness = new Thickness(1); q.VerticalAlignment = VerticalAlignment.Top;
+            string msg = l[i]["Mensagem"].S; var m = Ui.Det(Encurta(msg, 58)); m.ToolTip = msg; m.VerticalAlignment = VerticalAlignment.Top; var tx = Ui.Pilha(Ui.Neg(l[i]["Tipo"].S), m); tx.Margin = new Thickness(10, 0, 8, i < l.Count - 1 ? 11 : 0);
+            var h = Ui.Det(Curta(l[i]["Data"])); h.VerticalAlignment = VerticalAlignment.Top; h.Margin = new Thickness(0, 1, 0, 0); Grid.SetColumn(tx, 1); Grid.SetColumn(h, 2); foreach (var x in new UIElement[] { q, tx, h }) { Grid.SetRow(x, i); g.Children.Add(x); }
+        }
+        return Ui.Painel(TitPainel("Últimos eventos"), Ui.Link("Ver todos", delegate { Ir("eventos"); }), Corpo(13, 12, l.Count == 0 ? (UIElement)Ui.Det("Nenhum evento registrado ainda.") : g));
+    }
+    Border PainelIps() {
+        J S = prot == null ? J.Vazio : prot["Status"]; var p = new StackPanel(); var l = Enumerable.Reverse(S["Bloqueios"].L).Take(3).ToList(); int n = S["Bloqueios"].L.Count;
+        foreach (var b in l) {
+            var h = Ui.Det(Curta(b["CriadoEm"])); h.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(h, Dock.Right); var m = Ui.T(b["Motivo"].Ou("Bloqueado"), 12, "mut", false, false); m.TextTrimming = TextTrimming.CharacterEllipsis; m.ToolTip = b["Motivo"].S;
+            var d = new DockPanel(); d.Children.Add(h); d.Children.Add(Ui.Pilha(Ui.Neg(b["Ip"].S), m)); p.Children.Add(new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, p.Children.Count == 0 ? 0 : 1, 0, 0), Padding = new Thickness(13, 6, 13, 7), Child = d });
+        }
+        if (l.Count == 0) { var v = Ui.Det(prot == null ? "Consultando a proteção..." : S.Nulo ? "Não consegui consultar a proteção." : !S["Instalada"].B ? "A proteção não está instalada nesta máquina." : "Nenhum IP bloqueado agora."); v.Margin = new Thickness(13, 11, 13, 12); p.Children.Add(v); }
+        return Ui.Painel(TitPainel("IPs bloqueados" + (n > 3 ? " (" + n + ")" : "")), Ui.Link(l.Count == 0 ? "Ver proteção" : "Ver todos", delegate { Ir("protecao"); }), Ui.Cartela(p));
+    }
+    Border PainelSituacao(int total, Func<string, int> qt, int cr, int al) {
+        var ps = new[] { Tuple.Create("Críticos", qt("Critico"), "gcr"), Tuple.Create("Alertas", qt("Alerta"), "gal"), Tuple.Create("Informativos", qt("Info"), "gin"), Tuple.Create("Em ordem", qt("OK"), "gok"), Tuple.Create("Sem leitura", qt("Erro"), "ger") }.Where(x => x.Item2 > 0 || x.Item3 != "ger").ToList();
+        var anel = new Grid { Width = 156, Height = 156, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 12, 0, 12) }; const double r = 70, m = 78; double ini = 0; int cheias = ps.Count(x => x.Item2 > 0);
+        if (cheias < 2) { var u = ps.FirstOrDefault(x => x.Item2 > 0); anel.Children.Add(new Ellipse { Width = 2 * r + 14, Height = 2 * r + 14, Stroke = Tema.P(u == null ? "trk" : u.Item3), StrokeThickness = 14 }); }
+        else foreach (var x in ps.Where(x => x.Item2 > 0)) {
+            double tam = 2 * Math.PI * x.Item2 / total, folga = Math.Min(0.03, tam / 4), a = ini + folga, b = ini + tam - folga; ini += tam;
+            var f = new PathFigure { StartPoint = new Point(m + r * Math.Sin(a), m - r * Math.Cos(a)), IsFilled = false }; f.Segments.Add(new ArcSegment(new Point(m + r * Math.Sin(b), m - r * Math.Cos(b)), new Size(r, r), 0, b - a > Math.PI, SweepDirection.Clockwise, true));
+            anel.Children.Add(new Path { Data = new PathGeometry(new[] { f }), Stroke = Tema.P(x.Item3), StrokeThickness = 14 });
+        }
+        var tx = Ui.Pilha(Ui.Det("Itens verificados"), Ui.T(total.ToString(), 25, "tx", true)); foreach (TextBlock t in tx.Children) t.HorizontalAlignment = HorizontalAlignment.Center; tx.VerticalAlignment = VerticalAlignment.Center; anel.Children.Add(tx);
+        var leg = new Grid(); foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(42) }) leg.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        for (int i = 0; i < ps.Count; i++) {
+            leg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var pc = Ui.Det(Math.Round(100.0 * ps[i].Item2 / Math.Max(1, total)) + "%"); pc.HorizontalAlignment = HorizontalAlignment.Right;
+            var cs = new UIElement[] { new Ellipse { Width = 9, Height = 9, Fill = Tema.P(ps[i].Item3), Margin = new Thickness(0, 1, 9, 0) }, Ui.T(ps[i].Item1), Ui.Neg(ps[i].Item2.ToString()), pc }; for (int k = 0; k < 4; k++) { Grid.SetRow(cs[k], i); Grid.SetColumn(cs[k], k); if (k > 0) ((FrameworkElement)cs[k]).Margin = new Thickness(0, 3, 0, 3); leg.Children.Add(cs[k]); }
+        }
+        string cor = cr > 0 ? "critico" : al > 0 ? "alerta" : "ok"; var ic = (FrameworkElement)Ui.Icone(cor == "ok" ? "protecao" : "aviso", Tema.P(cor), 16); ic.Margin = new Thickness(0, 0, 8, 0); var av = new DockPanel(); av.Children.Add(ic);
+        if (cor != "ok") { var lk = Ui.Link(cr > 0 ? "Corrigir" : "Ver", delegate { if (cr > 0) Ir("correcoes"); else { filtro = "Alerta"; Render(); } }); lk.Foreground = Tema.P(cor); DockPanel.SetDock(lk, Dock.Right); av.Children.Add(lk); }
+        av.Children.Add(Ui.T(cr > 0 ? Ui.Pl(cr, "item crítico", "itens críticos") : al > 0 ? Ui.Pl(al, "alerta para revisar", "alertas para revisar") : "Nada para corrigir"));
+        var ba = new Border { Background = Tema.P(cor + "s"), CornerRadius = new CornerRadius(9), Padding = new Thickness(11, 5, 6, 6), Margin = new Thickness(10, 0, 10, 10), Child = av }; var bl = new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(14, 8, 14, 9), Child = leg };
+        var d = new DockPanel(); DockPanel.SetDock(ba, Dock.Bottom); DockPanel.SetDock(bl, Dock.Bottom); d.Children.Add(ba); d.Children.Add(bl); d.Children.Add(anel); return Ui.Painel(TitPainel("Achados por situação"), null, Ui.Cartela(d));
+    }
+    // ------------------------------------------------ Grafico da pontuacao
+    List<Tuple<DateTime, double>> PontosGrafico() {
+        var ps = E["Historico"].L.Where(x => x["Data"].D != null).Select(x => Tuple.Create(x["Data"].D.Value, x["Pontuacao"].N)); if (gPer > 0) { var lim = DateTime.Now.AddHours(-gPer); ps = ps.Where(p => p.Item1 >= lim); }
+        var l = ps.ToList(); return l.Count > 300 ? l.Skip(l.Count - 300).ToList() : l;
+    }
+    static UIElement LegendaLinha(string t, string c, bool tracejada) {
+        var l = new Line { X1 = 0, X2 = 16, Y1 = 8, Y2 = 8, Stroke = Tema.P(c), StrokeThickness = tracejada ? 1.5 : 2, Margin = new Thickness(16, 1, 6, 0) }; if (tracejada) l.StrokeDashArray = new DoubleCollection(new double[] { 2.5, 2 });
+        var p = new StackPanel { Orientation = Orientation.Horizontal }; p.Children.Add(l); p.Children.Add(Ui.Det(t)); return p;
+    }
+    Border PainelHistorico() {
+        var l = PontosGrafico(); Func<Func<double>, string> nm = f => l.Count == 0 ? "-" : f().ToString("0"); var mini = new UniformGrid { Rows = 1, Margin = new Thickness(0, 10, 0, 9) };
+        foreach (var x in new[] { Tuple.Create("Agora", nm(() => l[l.Count - 1].Item2)), Tuple.Create("Mais baixa", nm(() => l.Min(p => p.Item2))), Tuple.Create("Mais alta", nm(() => l.Max(p => p.Item2))) }) mini.Children.Add(new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(mini.Children.Count == 0 ? 0 : 1, 0, 0, 0), Padding = new Thickness(mini.Children.Count == 0 ? 0 : 14, 0, 0, 0), Child = Ui.Pilha(Ui.Det(x.Item1), Ui.T(x.Item2, 17, "tx", true)) });
+        var bm = new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(14, 0, 14, 0), Child = mini }; var leg = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 7, 14, 4) }; leg.Children.Add(LegendaLinha("Pontuação", "link", false)); leg.Children.Add(LegendaLinha("Nível bom (80)", "mut", true));
+        var tela = new Canvas { MinHeight = 215, ClipToBounds = true, Background = Brushes.Transparent, Margin = new Thickness(14, 0, 14, 8) }; tela.SizeChanged += delegate { Grafico(tela, l); };
+        var d = new DockPanel(); DockPanel.SetDock(bm, Dock.Top); DockPanel.SetDock(leg, Dock.Top); d.Children.Add(bm); d.Children.Add(leg); d.Children.Add(tela);
+        var per = Ui.Chips(new[] { Tuple.Create("24 h", 24.0), Tuple.Create("7 dias", 168.0), Tuple.Create("Tudo", 0.0) }.Select(p => Ui.Chip(p.Item1, gPer == p.Item2, delegate { gPer = p.Item2; Render(); })).ToArray()); per.Margin = new Thickness(0);
+        return Ui.Painel(TitPainel("Pontuação ao longo do tempo"), per, Ui.Cartela(d));
+    }
+    void Grafico(Canvas g, List<Tuple<DateTime, double>> l) {
+        g.Children.Clear(); double W = g.ActualWidth, H = g.ActualHeight; if (W < 60 || H < 60) return;
         Action<string, double, double> tx = (s, x, y) => { var t = Ui.T(s, 11, "mut", false, false); Canvas.SetLeft(t, x); Canvas.SetTop(t, y); g.Children.Add(t); };
-        if (l.Count < 2) { tx(gPer > 0 ? "Poucas verificações neste período." : "O gráfico aparece a partir da segunda verificação.", 8, H / 2 - 10); return; }
-        double pl = 30, pr = 10, pt = 8, pb = 24; Func<int, double> X = i => pl + (W - pl - pr) * i / (l.Count - 1); Func<double, double> Y = v => pt + (H - pt - pb) * (1 - v / 100);
+        if (l.Count < 2) { tx(gPer > 0 && E["Historico"].L.Count > 1 ? "Poucas verificações neste período." : "O gráfico aparece a partir da segunda verificação.", 8, H / 2 - 10); return; }
+        double pl = 30, pr = 6, pt = 8, pb = 24; Func<int, double> X = i => pl + (W - pl - pr) * i / (l.Count - 1); Func<double, double> Y = v => pt + (H - pt - pb) * (1 - Math.Max(0, Math.Min(100, v)) / 100);
         foreach (var v in new[] { 0, 25, 50, 75, 100 }) { g.Children.Add(new Line { X1 = pl, X2 = W - pr, Y1 = Y(v), Y2 = Y(v), Stroke = Tema.P("bd"), StrokeThickness = 1 }); tx(v.ToString(), 2, Y(v) - 8); }
-        var pts = new PointCollection(l.Select((p, i) => new Point(X(i), Y(p.Item2)))); var cor = Tema.P(Ui.CorNota(l[l.Count - 1].Item2));
-        var area = new PointCollection(pts); area.Add(new Point(X(l.Count - 1), Y(0))); area.Add(new Point(X(0), Y(0))); g.Children.Add(new Polygon { Points = area, Fill = cor, Opacity = 0.14 });
-        g.Children.Add(new Polyline { Points = pts, Stroke = cor, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round });
-        int n = Math.Min(l.Count, Math.Max(2, (int)(W / 110))); for (int k = 0; k < n; k++) { int i = (int)Math.Round(k * (l.Count - 1.0) / (n - 1)); tx(l[i].Item1.ToString(gPer == 24 ? "HH:mm" : "dd/MM HH:mm"), Math.Min(W - 68, Math.Max(pl - 6, X(i) - 32)), H - 18); }
-        var uv = l[l.Count - 1]; var bola = new Ellipse { Width = 8, Height = 8, Fill = cor }; Canvas.SetLeft(bola, X(l.Count - 1) - 4); Canvas.SetTop(bola, Y(uv.Item2) - 4); g.Children.Add(bola);
+        // Curva suave entre os pontos, sem passar dos valores reais; com muitos pontos, linha reta
+        Func<bool, Geometry> traco = area => {
+            var f = new PathFigure { StartPoint = new Point(X(0), Y(l[0].Item2)), IsClosed = area, IsFilled = area };
+            for (int i = 1; i < l.Count; i++) { var b = new Point(X(i), Y(l[i].Item2)); double mx = (X(i - 1) + X(i)) / 2; if (l.Count > 80) f.Segments.Add(new LineSegment(b, true)); else f.Segments.Add(new BezierSegment(new Point(mx, Y(l[i - 1].Item2)), new Point(mx, b.Y), b, true)); }
+            if (area) { f.Segments.Add(new LineSegment(new Point(X(l.Count - 1), Y(0)), false)); f.Segments.Add(new LineSegment(new Point(X(0), Y(0)), false)); } var p = new PathGeometry(new[] { f }); p.Freeze(); return p;
+        };
+        g.Children.Add(new Path { Data = traco(true), Fill = Tema.P("link"), Opacity = 0.14 }); g.Children.Add(new Line { X1 = pl, X2 = W - pr, Y1 = Y(80), Y2 = Y(80), Stroke = Tema.P("mut"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection(new double[] { 2.5, 2 }) });
+        g.Children.Add(new Path { Data = traco(false), Stroke = Tema.P("link"), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round });
+        // Datas: sem repetir o mesmo texto
+        bool dias = (l[l.Count - 1].Item1 - l[0].Item1).TotalDays > 3; int n = Math.Min(l.Count, Math.Max(2, (int)(W / (dias ? 80 : 110)))); string ult = ""; for (int k = 0; k < n; k++) { int i = (int)Math.Round(k * (l.Count - 1.0) / (n - 1)); string s = l[i].Item1.ToString(gPer == 24 ? "HH:mm" : dias ? "dd/MM" : "dd/MM HH:mm"); if (s == ult) continue; ult = s; double m = s.Length * 5.8; tx(s, Math.Min(W - m - 2, Math.Max(pl, X(i) - m / 2)), H - 18); }
+        // Ponto mais perto do mouse, com data e valor
+        var bola = new Ellipse { Width = 9, Height = 9, Fill = Tema.P("card"), Stroke = Tema.P("link"), StrokeThickness = 2, IsHitTestVisible = false, Visibility = Visibility.Collapsed }; TextBlock t1 = Ui.T("", 12, "tx", true, false), t2 = Ui.T("", 12, "mut", false, false);
+        var dica = new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 6), Child = Ui.Pilha(t1, t2), IsHitTestVisible = false, Visibility = Visibility.Collapsed }; g.Children.Add(bola); g.Children.Add(dica);
+        Action<double> mostra = x => {
+            int i = Math.Max(0, Math.Min(l.Count - 1, (int)Math.Round((x - pl) / (W - pl - pr) * (l.Count - 1)))); t1.Text = l[i].Item1.ToString("dd/MM 'às' HH:mm"); t2.Text = "Pontuação: " + l[i].Item2.ToString("0"); bola.Visibility = dica.Visibility = Visibility.Visible; dica.Measure(new Size(400, 200));
+            Canvas.SetLeft(bola, X(i) - 4.5); Canvas.SetTop(bola, Y(l[i].Item2) - 4.5); double lw = dica.DesiredSize.Width, lh = dica.DesiredSize.Height; Canvas.SetLeft(dica, X(i) + 12 + lw > W ? X(i) - 12 - lw : X(i) + 12); Canvas.SetTop(dica, Math.Max(0, Math.Min(H - lh - 2, Y(l[i].Item2) + 8)));
+        };
+        g.Tag = mostra; if (graficoLigado == g) return; graficoLigado = g;
+        g.MouseMove += delegate(object s, System.Windows.Input.MouseEventArgs e) { var f = g.Tag as Action<double>; if (f != null) f(e.GetPosition(g).X); };
+        g.MouseLeave += delegate { foreach (UIElement e in g.Children) if ((e is Border) || (e is Ellipse)) e.Visibility = Visibility.Collapsed; };
     }
+    Canvas graficoLigado;
 
     // ------------------------------------------------ Softwares, atualizacoes, inventario, sistema
     void TelaSoftwares(J R, J I) {
@@ -154,7 +236,7 @@ public partial class Painel {
             Func<string, string, object[]> ln = (n, k) => new object[] { Ui.Neg(n), q[k].S + "%", q[k + "Media"].S + "%", q[k + "Max"].S + "%", q[k + "MinLimite"].S + " min", q[k + "Alta"].B ? Ui.Linha(Ui.Tag("Alerta"), Ui.Det("desde " + Ui.Data(q[k + "Desde"]))) : Ui.Tag("OK") };
             Add(Ui.Tabela("Recurso|Agora|Média|Pico|Tempo no limite|Situação", "*|a|a|a|a|*", new List<object[]> { ln("CPU", "Cpu"), ln("Memória", "Ram") }));
         }
-        if (H.Nulo) { Add(Ui.Aviso("in", "Hardware ainda não lido", "Aparece depois da primeira verificação completa, que começa logo após a primeira verificação.")); return; }
+        Fora(); if (H.Nulo) { Add(Ui.Aviso("in", "Hardware ainda não lido", "Aparece depois da primeira verificação completa, que começa logo após a primeira verificação.")); return; }
         Add(Ui.Cartoes(Ui.Cartao("Tipo", H["Tipo"].Ou("-"), "tx", null, 18), Ui.Cartao("Memória", H["MemoriaGB"].S + " GB", "tx", null, 18), Ui.Cartao("Núcleos / threads", H["Nucleos"].S + " / " + H["Threads"].S, "tx", null, 18), Ui.Cartao("Programas instalados", I["Softwares"].L.Count.ToString(), "tx", null, 18)));
         Add(Ui.H3("Equipamento")); Add(Ui.Box(Ui.Kv("Fabricante", H["Fabricante"].Ou("-"), "Modelo", H["Modelo"].Ou("-"), "Número de série", Ui.Neg(H["NumeroSerie"].Ou("-")), "Processador", H["Processador"].Ou("-"), "Placa-mãe", H["PlacaMae"].Ou("-"), "BIOS", H["BIOS"].S + (H["BIOSData"].B ? " de " + DataIso(H["BIOSData"].S) : ""), "Vídeo", H["Video"].Ou("-"), "TPM", H["TPM"].Ou("-"), "Windows instalado em", DataIso(H["WindowsInstaladoEm"].S), "Sistema", S["SO"].S + " " + S["Versao"].S)));
         J G = H["Garantia"]; string lk = G["Link"].S; Add(Ui.Aviso("in", "Garantia", G["Observacao"].S + " Número de série: " + G["NumeroSerie"].Ou("-") + ".", lk.StartsWith("https://") ? Ui.Linha(Ui.Btn("Consultar garantia no site " + G["Fabricante"].Ou("do fabricante") + " (abre o navegador)", delegate { AbrirLink(lk); })) : null));
@@ -334,7 +416,7 @@ public partial class Painel {
         Add(Canal("wAtivo", "WhatsApp", "Envia pelo CallMeBot ou pelo seu próprio serviço.", Rotulo("Como enviar", Lista("wModo", new[] { "CallMeBot (gratuito, só para o seu próprio número)", "Meu serviço de WhatsApp (URL que recebe um POST)" }, wh ? 1 : 0, i => { fa["wHook"] = i == 1; Dispatcher.BeginInvoke(new Action(Render)); })),
             Ui.Det(wh ? "O Mais Detect faz um POST com JSON {\"phone\": telefone, \"message\": texto} nessa URL." : "No callmebot.com, siga o passo a passo para liberar o seu número e receber a apikey. O WhatsApp não tem API oficial gratuita; para mandar a vários números, use um serviço pago (Z-API, Twilio, etc.) na outra opção."),
             Ui.Duas(CpA("wFone", wh ? "Telefone de destino (opcional, vai no campo phone)" : "Telefone com DDI e DDD (ex.: +5511999998888)"), wh ? SnA("wUrl", "URL (https://)", "WhatsApp.Url") : SnA("wKey", "apikey do CallMeBot", "WhatsApp.ApiKey"))));
-        Add(Ui.Linha(Ui.Btn("Salvar", delegate { EnviarAlr("salvar"); }, true, !alrOcup), Ui.Btn("Enviar mensagem de teste", delegate { EnviarAlr("testar"); }, false, !alrOcup))); Add(Ui.Aviso(alrMsg));
+        Fora(); Add(Ui.Linha(Ui.Btn("Salvar", delegate { EnviarAlr("salvar"); }, true, !alrOcup), Ui.Btn("Enviar mensagem de teste", delegate { EnviarAlr("testar"); }, false, !alrOcup))); Add(Ui.Aviso(alrMsg));
         if (alrTeste != null) Add(Ui.Tabela("Canal|Resultado|Detalhe", "a|a|*", alrTeste.Select(r => new object[] { r["Canal"].S == "Email" ? "E-mail" : r["Canal"].S, r["Ok"].B ? Ui.Selo("Enviado", "ok") : Ui.Selo("Falhou", "critico"), Ui.Det(r["Mensagem"].S) }).ToList()));
         Add(Ui.Sub("Senhas, tokens e chaves ficam cifrados nesta máquina e só administradores leem o arquivo. Para o teste, os dados do formulário são usados mesmo antes de salvar."));
     }

@@ -105,14 +105,27 @@ public static class Tema {
     public static readonly Dictionary<string, string> Hex = new Dictionary<string, string>();
     public static void Carregar(bool escuro) {
         Escuro = escuro; C.Clear(); Hex.Clear();
-        string claro = "bg #f1f4fa;card #ffffff;tx #14203d;mut #5d6b87;bd #dfe5f0;acc #1e44d8;sel #eaf0ff;th #f6f8fc;hv #f4f7fe;critico #d92d20;alerta #b54f02;info #1e6fd9;ok #0b8542;erro #7a5af8;criticos #feeceb;alertas #fff3e2;infos #e8f1fd;oks #e5f7ed;erros #f0ecff;lado #0a1235;ladotx #c9d3ee;ladomut #8d9ac0;ladoon #1b2a63;botao #ffffff;rol #c3cbdc;campo #ffffff;bdcampo #aab5ca";
-        string esc = "bg #2b3753;card #394867;tx #f6f8fd;mut #ccd6ea;bd #52648c;acc #3a66fa;sel #435c9e;th #334160;hv #445477;critico #ffb3ab;alerta #ffd27a;info #a9d4ff;ok #7deeb8;erro #d6c9ff;criticos #6a3a46;alertas #5e4e32;infos #345683;oks #2b5c4b;erros #504a88;lado #222d4a;ladotx #e6ecfa;ladomut #b3c0de;ladoon #3d559c;botao #46577c;rol #7f91ba;campo #303d5c;bdcampo #7a8cb5";
+        string claro = "bg #f7f9fd;pan #eef3fa;link #1e44d8;trk #e3e9f4;seg #ffffff;ladon #1a37b8;gcr #e5484d;gal #eda100;gin #4a8cf0;gok #2fae74;ger #7a5af8;m1 #0a1659;m2 #1a37a8;m3 #1b6fc4;card #ffffff;tx #14203d;mut #5d6b87;bd #dde5f1;acc #1e44d8;sel #eaf0ff;th #f6f8fc;hv #f4f7fe;critico #d92d20;alerta #b54f02;info #1e6fd9;ok #0b8542;erro #7a5af8;criticos #feeceb;alertas #fff3e2;infos #e8f1fd;oks #e5f7ed;erros #f0ecff;lado #0a1235;ladotx #d6e0fb;ladomut #b3c2ee;ladoon #1b2a63;botao #ffffff;rol #c3cbdc;campo #ffffff;bdcampo #aab5ca";
+        string esc = "bg #2b3753;pan #32405f;link #a9c4ff;trk #52648c;seg #435c9e;ladon #ffffff;gcr #ff8a80;gal #ffd27a;gin #7fb6ff;gok #5fd6a0;ger #d6c9ff;m1 #0d1a4d;m2 #1c3590;m3 #1f5ea6;card #394867;tx #f6f8fd;mut #ccd6ea;bd #52648c;acc #3a66fa;sel #435c9e;th #334160;hv #445477;critico #ffb3ab;alerta #ffd27a;info #a9d4ff;ok #7deeb8;erro #d6c9ff;criticos #6a3a46;alertas #5e4e32;infos #345683;oks #2b5c4b;erros #504a88;lado #222d4a;ladotx #d6e0fb;ladomut #b3c2ee;ladoon #3d559c;botao #46577c;rol #7f91ba;campo #303d5c;bdcampo #7a8cb5";
         foreach (var p in (escuro ? esc : claro).Split(';')) {
             var a = p.Split(' '); Hex[a[0]] = a[1];
             var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(a[1])); b.Freeze(); C[a[0]] = b;
         }
     }
     public static Brush P(string n) { Brush b; return C.TryGetValue(n, out b) ? b : Brushes.Gray; }
+    static Color Cor(string n, byte alfa) { var c = (Color)ColorConverter.ConvertFromString(Hex[n]); c.A = alfa; return c; }
+    // A mesma cor, mais transparente (contorno dos selos e dos avisos)
+    public static Brush Suave(string n, byte alfa = 80) { var b = new SolidColorBrush(Cor(n, alfa)); b.Freeze(); return b; }
+    public static Brush Branco(byte alfa) { var b = new SolidColorBrush(Color.FromArgb(alfa, 255, 255, 255)); b.Freeze(); return b; }
+    // Fundo da moldura: degrade azul da marca, com dois claroes. Parado, para nao pesar na Area de Trabalho Remota.
+    public static Grid Moldura() {
+        var g = new Grid { IsHitTestVisible = false, ClipToBounds = true };
+        g.Children.Add(new Rectangle { Fill = new LinearGradientBrush(Cor("m1", 255), Cor("m2", 255), 60) });
+        g.Children.Add(Clarao(Cor("m3", 255), Cor("m3", 0), 840, new Thickness(-360, 0, 0, 0), VerticalAlignment.Center));
+        var roxo = Color.FromRgb(0x34, 0x29, 0xa3); g.Children.Add(Clarao(roxo, Color.FromArgb(0, roxo.R, roxo.G, roxo.B), 800, new Thickness(-200, 0, 0, -300), VerticalAlignment.Bottom)); return g;
+    }
+    static Ellipse Clarao(Color a, Color b, double tam, Thickness m, VerticalAlignment v) { return new Ellipse { Width = tam, Height = tam, Margin = m, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = v, Fill = new RadialGradientBrush(a, b) }; }
+    public static bool MenuEstreito { get { try { return "1".Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "MenuEstreito", "")); } catch { return false; } } set { try { Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "MenuEstreito", value ? "1" : "0"); } catch { } } }
     // Escolha da pessoa pelo botao da janela: "claro", "escuro" ou vazio (segue o Windows)
     public static string Preferido { get { try { return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "Tema", "") as string ?? ""; } catch { return ""; } } }
     public static void Preferir(bool escuro) { try { Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\MaisDetect", "Tema", escuro ? "escuro" : "claro"); } catch { } }
@@ -136,8 +149,10 @@ public static class Ui {
     public static string CorSt(string s) { string c; return cor.TryGetValue(s ?? "", out c) ? c : "info"; }
     public static string CorNota(double n) { return n >= 80 ? "ok" : n >= 50 ? "alerta" : "critico"; }
 
-    static Style estBotao, estPri, estNav, estChip, estRol, estTexto, estSenha, estCaixa, estRadio, estLista, estItem, estChave;
+    static Style estBotao, estPri, estNav, estNavOn, estTopo, estLink, estChip, estRol, estTexto, estSenha, estCaixa, estRadio, estLista, estItem, estChave;
     public static Style EstNav { get { return estNav; } }
+    public static Style EstNavOn { get { return estNavOn; } }
+    public static Style EstTopo { get { return estTopo; } }
     static string Hx(string n) { return Tema.Hex[n]; }
     static Style Ler(string x) { return (Style)XamlReader.Parse(x.Replace("<Style ", "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' ")); }
     static string EstiloBotao(string fundo, string texto, string borda, string sobre, string raio, string recuo) {
@@ -147,10 +162,13 @@ public static class Ui {
             "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='" + sobre + "'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
     }
     public static void Estilos() {
-        estBotao = Ler(EstiloBotao(Hx("botao"), Hx("tx"), Hx("bd"), Hx("sel"), "7", "13,7,13,7"));
-        estPri = Ler(EstiloBotao(Hx("acc"), "#ffffff", Hx("acc"), "#2f57ea", "7", "13,7,13,7"));
-        estChip = Ler(EstiloBotao(Hx("card"), Hx("tx"), Hx("bd"), Hx("sel"), "14", "12,4,12,5"));
-        estNav = Ler(EstiloBotao("#00000000", Hx("ladotx"), "#00000000", Hx("ladoon"), "7", "10,5,10,6"));
+        estBotao = Ler(EstiloBotao(Hx("botao"), Hx("tx"), Hx("bd"), Hx("sel"), "9", "13,6,13,7"));
+        estPri = Ler(EstiloBotao(Hx("acc"), "#ffffff", Hx("acc"), "#2f57ea", "9", "13,6,13,7"));
+        estChip = Ler(EstiloBotao("#00000000", Hx("mut"), "#00000000", Hx("sel"), "7", "10,3,10,4"));
+        estTopo = Ler(EstiloBotao(Hx("card"), Hx("tx"), Hx("bd"), Hx("sel"), "16", "9,6,9,6"));
+        estLink = Ler(EstiloBotao("#00000000", Hx("link"), "#00000000", Hx("sel"), "7", "6,2,6,3"));
+        estNav = Ler(EstiloBotao("#00000000", Hx("ladotx"), "#00000000", "#26ffffff", "16", "12,0,12,0"));
+        estNavOn = Ler(EstiloBotao(Hx("bg"), Hx("ladon"), Hx("bg"), Hx("bg"), "16,0,0,16", "12,0,12,0"));
         EstilosCampos();
         estRol = Ler("<Style TargetType='ScrollBar'><Setter Property='Width' Value='11'/><Setter Property='MinWidth' Value='11'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Grid Background='Transparent'><Track x:Name='PART_Track' IsDirectionReversed='True'><Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='" + Hx("rol") + "' CornerRadius='4' Margin='2,0,2,0'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter></Style>");
     }
@@ -196,7 +214,17 @@ public static class Ui {
     public static TextBlock Det(string t, string c = "mut") { return T(t, 12, c); }
     public static TextBlock Neg(string t) { return T(t, 13, "tx", true); }
     public static TextBlock Curto(string t) { return T(t, 13, "tx", false, false); }
-    public static TextBlock H3(string t) { var x = T(t, 15, "tx", true); x.Margin = new Thickness(0, 18, 0, 8); return x; }
+    // Dentro da tela, um H3 abre um painel novo (ver Painel.Add)
+    public static TextBlock H3(string t) { var x = T(t, 15, "tx", true); x.Margin = new Thickness(0, 18, 0, 8); x.Tag = "h3"; return x; }
+    public static Button Link(string t, Action a) { var b = Btn(t, a); b.Style = estLink; b.FontSize = 12.5; b.FontWeight = FontWeights.SemiBold; return b; }
+    // Painel em dois niveis: fundo suave com o titulo (e algo a direita) e o conteudo em cartoes brancos dentro
+    public static Border Painel(TextBlock tit, UIElement direita, UIElement corpo) {
+        var cab = new DockPanel { MinHeight = 42, Margin = new Thickness(11, 1, 9, 1) }; tit.FontSize = 13.5; tit.Margin = new Thickness(0, 0, 10, 1); tit.VerticalAlignment = VerticalAlignment.Center; cab.Children.Add(tit);
+        if (direita != null) { var f = (FrameworkElement)direita; f.HorizontalAlignment = HorizontalAlignment.Right; f.VerticalAlignment = VerticalAlignment.Center; cab.Children.Add(f); }
+        var d = new DockPanel(); DockPanel.SetDock(cab, Dock.Top); d.Children.Add(cab); d.Children.Add(corpo); var b = Casca(d); b.Padding = new Thickness(6, 0, 6, 6); b.Tag = "painel"; return b;
+    }
+    public static Border Casca(UIElement corpo) { var f = corpo as FrameworkElement; if (f != null) f.Margin = new Thickness(0); return new Border { Background = Tema.P("pan"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(6), Margin = new Thickness(0, 0, 0, 16), Child = corpo }; }
+    public static Border Cartela(UIElement corpo) { return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = corpo }; }
     public static TextBlock Sub(string t) { var x = T(t, 13, "mut"); x.Margin = new Thickness(0, 0, 0, 10); return x; }
     public static StackPanel Pilha(params UIElement[] f) { var p = new StackPanel(); foreach (var x in f) if (x != null) p.Children.Add(x); return p; }
     public static UIElement NegDet(string a, string b, string c = "mut") { if (string.IsNullOrEmpty(b)) return Neg(a); return Pilha(Neg(a), Det(b, c)); }
@@ -206,23 +234,21 @@ public static class Ui {
         return p;
     }
     public static UIElement Selo(string texto, string c) {
-        var p = new StackPanel { Orientation = Orientation.Horizontal };
-        p.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = Tema.P(c), Margin = new Thickness(0, 1, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-        p.Children.Add(T(texto, 12, c, true, false));
-        return new Border { Background = Tema.P(c + "s"), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 9, 3), Child = p, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        return new Border { Background = Tema.P(c + "s"), BorderBrush = Tema.Suave(c), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(8, 1, 8, 2), Child = T(texto, 12, c, true, false), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
     }
     public static UIElement Tag(string st) { string n; return Selo(NomeSt.TryGetValue(st ?? "", out n) ? n : st, CorSt(st)); }
     public static Button Btn(string t, Action a, bool pri = false, bool ligado = true) {
         var b = new Button { Content = t, Style = pri ? estPri : estBotao, IsEnabled = ligado, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         b.Click += delegate { a(); }; return b;
     }
+    public static StackPanel IcTx(string icone, string t, Brush b) { var p = new StackPanel { Orientation = Orientation.Horizontal }; var i = (FrameworkElement)Icone(icone, b, 14); i.Margin = new Thickness(0, 1, 7, 0); p.Children.Add(i); p.Children.Add(new TextBlock { Text = t }); return p; }
     public static Button Mini(string t, Action a, bool ligado = true) { var b = Btn(t, a, false, ligado); b.Padding = new Thickness(9, 3, 9, 4); b.FontSize = 12; return b; }
     public static Button Chip(string t, bool on, Action a) {
-        var b = new Button { Content = t, Style = estChip, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 6) };
-        if (on) { b.Background = Tema.P("acc"); b.Foreground = Brushes.White; b.BorderBrush = Tema.P("acc"); }
+        var b = new Button { Content = t, Style = estChip, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(1) };
+        if (on) { b.Background = Tema.P("seg"); b.Foreground = Tema.P("tx"); b.BorderBrush = Tema.P("bd"); b.FontWeight = FontWeights.SemiBold; }
         b.Click += delegate { a(); }; return b;
     }
-    public static WrapPanel Chips(params Button[] bs) { var p = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) }; foreach (var b in bs) if (b != null) p.Children.Add(b); return p; }
+    public static Border Chips(params Button[] bs) { var p = new WrapPanel(); foreach (var b in bs) if (b != null) p.Children.Add(b); return new Border { Tag = "chips", Background = Tema.P("pan"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 10), Child = p }; }
     public static CheckBox Check(string t, bool v, Action<bool> a, bool ligado = true, bool neg = false) {
         var c = new CheckBox { IsChecked = v, IsEnabled = ligado, Foreground = Tema.P("tx"), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
         if (!string.IsNullOrEmpty(t)) { var x = T(t, 13, "tx", neg); x.Margin = new Thickness(4, 0, 0, 0); c.Content = x; System.Windows.Automation.AutomationProperties.SetName(c, t); }
@@ -232,7 +258,8 @@ public static class Ui {
     public static Border Box(params UIElement[] f) {
         // Respiro igual em todos os cartoes: abaixo do titulo e acima de cada linha de botoes ou campos
         bool um = true; foreach (var x in f) { if (x == null) continue; var tb = x as TextBlock; var w = x as WrapPanel; if (um && tb != null && tb.FontSize >= 15) tb.Margin = new Thickness(0, 0, 0, 6); if (!um && w != null && w.Margin.Top == 0) w.Margin = new Thickness(0, 6, 0, 2); um = false; }
-        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 12), Child = Pilha(f) };
+        var t1 = f.Length > 1 ? f[0] as TextBlock : null; bool com = t1 != null && t1.FontSize >= 15 && t1.FontSize < 17;   // com titulo, vira painel
+        var c = Cartela(Pilha(com ? f.Skip(1).ToArray() : f)); c.Padding = new Thickness(16, 13, 16, 14); c.Margin = new Thickness(0, 0, 0, 12); c.Tag = "box"; if (!com) return c; c.Margin = new Thickness(0); return Painel(t1, null, c);
     }
     static readonly Dictionary<string, string> corAviso = new Dictionary<string, string> { { "er", "critico" }, { "al", "alerta" }, { "ok", "ok" }, { "in", "info" } };
     public static Border Aviso(string tipo, string titulo, string texto, params UIElement[] mais) {
@@ -240,22 +267,28 @@ public static class Ui {
         p.Children.Add(T(titulo, 13.5, c, true));
         if (!string.IsNullOrEmpty(texto)) { var d = T(texto, 12.5, "tx"); d.Margin = new Thickness(0, 3, 0, 0); p.Children.Add(d); }
         foreach (var x in mais) if (x != null) p.Children.Add(x);
-        return new Border { Background = Tema.P(c + "s"), BorderBrush = Tema.P(c), BorderThickness = new Thickness(4, 0, 0, 0), CornerRadius = new CornerRadius(5), Padding = new Thickness(13, 10, 14, 11), Margin = new Thickness(0, 0, 0, 12), Child = p };
+        var ic = (FrameworkElement)Icone(tipo == "ok" ? "protecao" : tipo == "in" ? "info" : "aviso", Tema.P(c), 18); ic.Margin = new Thickness(0, 1, 11, 0); ic.VerticalAlignment = VerticalAlignment.Top;
+        var d2 = new DockPanel(); d2.Children.Add(ic); d2.Children.Add(p);
+        return new Border { Background = Tema.P(c + "s"), BorderBrush = Tema.Suave(c, 60), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 10, 14, 11), Margin = new Thickness(0, 0, 0, 12), Child = d2 };
     }
     public static UIElement Aviso(Msg m) { return m == null ? null : Aviso(m.Tipo, m.Titulo, m.Texto); }
-    public static UIElement Vazio(string t) { var x = T(t, 13, "mut"); x.TextAlignment = TextAlignment.Center; return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 24, 20, 24), Margin = new Thickness(0, 0, 0, 12), Child = x }; }
-    public static Border Cartao(string rot, string val, string c = "tx", string sub = null, double tam = 24, string faixa = null) {
-        var p = new StackPanel(); p.Children.Add(T(rot, 12, "mut", false, true));
+    public static UIElement Vazio(string t) { var x = T(t, 13, "mut"); x.TextAlignment = TextAlignment.Center; return new Border { Tag = "box", Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 24, 20, 24), Margin = new Thickness(0, 0, 0, 12), Child = x }; }
+    public static Border Cartao(string rot, string val, string c = "tx", string sub = null, double tam = 24, string icone = null, string corIcone = "info") {
+        var p = new StackPanel(); UIElement r = T(rot, 12.5, "mut", false, true);
+        if (icone != null) { var q = Quadro(icone, corIcone, 26, 8); q.Margin = new Thickness(0, 0, 9, 0); var l = new DockPanel(); l.Children.Add(q); l.Children.Add(r); r = l; }
+        p.Children.Add(r);
         var v = T(val, tam, string.IsNullOrEmpty(c) ? "tx" : c, true); v.Margin = new Thickness(0, 4, 0, 0); p.Children.Add(v);
         if (!string.IsNullOrEmpty(sub)) p.Children.Add(Det(sub));
-        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P(faixa ?? "bd"), BorderThickness = new Thickness(1, faixa == null ? 1 : 3, 1, 1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 11, 12, 11), Child = p };
+        return new Border { BorderBrush = Tema.P("bd"), Padding = new Thickness(16, 0, 10, 0), Child = p };
     }
-    public static UIElement Cartoes(params UIElement[] f) {
-        var g = new UniformGrid { Rows = 0, Margin = new Thickness(-5, 0, -5, 8) };
-        int n = 0; foreach (var x in f) if (x != null) { ((FrameworkElement)x).Margin = new Thickness(5); g.Children.Add(x); n++; }
-        g.Columns = Math.Max(1, n);
-        g.SizeChanged += delegate { int c = Math.Max(1, Math.Min(n, (int)(g.ActualWidth / 165))); if (g.Columns != c) g.Columns = c; };
-        return g;
+    public static Border Quadro(string icone, string c, double tam, double raio) { var i = (FrameworkElement)Icone(icone, Tema.P(c), tam * 0.6); i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center; return new Border { Width = tam, Height = tam, CornerRadius = new CornerRadius(raio), Background = Tema.P(c + "s"), Child = i }; }
+    // Faixa de numeros com um risco entre eles; em janela estreita, quebra em mais linhas
+    public static Border Cartoes(params UIElement[] f) {
+        var l = f.Where(x => x != null).Cast<Border>().ToList(); int n = Math.Max(1, l.Count); var g = new UniformGrid { Rows = 0, Columns = n, Margin = new Thickness(0, 7, 0, 7) };
+        Action<int> risca = c => { for (int i = 0; i < l.Count; i++) l[i].BorderThickness = new Thickness(i % c == 0 ? 0 : 1, 0, 0, 0); };
+        foreach (var x in l) { x.Margin = new Thickness(0, 7, 0, 7); g.Children.Add(x); } risca(n);
+        g.SizeChanged += delegate { int c = Math.Max(1, Math.Min(n, (int)(g.ActualWidth / 165))); if (c > 1 && c < n && n % c == 1) c = Math.Max(1, (n + 1) / 2); if (g.Columns != c) { g.Columns = c; risca(c); } };
+        var b = Cartela(g); b.Tag = "cartoes"; b.Margin = new Thickness(0, 0, 0, 10); return b;
     }
     public static Grid Kv(params object[] v) {
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) }); g.ColumnDefinitions.Add(new ColumnDefinition());
@@ -272,7 +305,7 @@ public static class Ui {
         pct = Math.Max(0, Math.Min(100, pct));
         var g = new Grid { Height = alt, MinWidth = 90 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - pct, GridUnitType.Star) });
-        var f = new Border { Background = Tema.P("bd"), CornerRadius = new CornerRadius(alt / 2) }; Grid.SetColumnSpan(f, 2);
+        var f = new Border { Background = Tema.P("trk"), CornerRadius = new CornerRadius(alt / 2) }; Grid.SetColumnSpan(f, 2);
         g.Children.Add(f); if (pct > 0) g.Children.Add(new Border { Background = Tema.P(c), CornerRadius = new CornerRadius(alt / 2) }); return g;
     }
     public static UIElement Barra(string n, double v, string txt, string c) {
@@ -285,8 +318,7 @@ public static class Ui {
         var g = new Grid(); string[] cs = cols.Split('|'), hs = cab.Split('|');
         foreach (var c in cs) g.ColumnDefinitions.Add(new ColumnDefinition { Width = c == "a" ? GridLength.Auto : new GridLength(c == "*" ? 1 : double.Parse(c.TrimEnd('*'), CultureInfo.InvariantCulture), GridUnitType.Star) });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var fc = new Border { Background = Tema.P("th"), CornerRadius = new CornerRadius(9, 9, 0, 0) }; Grid.SetColumnSpan(fc, cs.Length); g.Children.Add(fc);
-        for (int i = 0; i < hs.Length; i++) { var h = T(hs[i], 12, "mut", true, false); h.Margin = new Thickness(i == 0 ? 14 : 8, 8, 8, 8); Grid.SetColumn(h, i); g.Children.Add(h); }
+                for (int i = 0; i < hs.Length; i++) { var h = T(hs[i], 12, "mut", false, false); h.Margin = new Thickness(i == 0 ? 14 : 8, 8, 8, 8); Grid.SetColumn(h, i); g.Children.Add(h); }
         int feitas = 0; const int lote = 200; Button mais = null; Action por = null;
         por = delegate {
             if (mais != null) { g.Children.Remove(mais); g.RowDefinitions.RemoveAt(g.RowDefinitions.Count - 1); mais = null; }
@@ -296,7 +328,7 @@ public static class Ui {
                 var f = new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, 1, 0, 0), Background = Brushes.Transparent }; Grid.SetRow(f, r); Grid.SetColumnSpan(f, cs.Length); g.Children.Add(f);
                 if (clique != null) { f.Cursor = Cursors.Hand; f.MouseEnter += delegate { f.Background = Tema.P("hv"); }; f.MouseLeave += delegate { f.Background = Brushes.Transparent; }; f.MouseLeftButtonUp += delegate { clique(n); }; }
                 var l = linhas[feitas];
-                if (l.Length == 1) { var u = (FrameworkElement)l[0]; u.Margin = new Thickness(14, 10, 14, 12); Grid.SetRow(u, r); Grid.SetColumnSpan(u, cs.Length); f.Background = Tema.P("bg"); g.Children.Add(u); continue; }
+                if (l.Length == 1) { var u = (FrameworkElement)l[0]; u.Margin = new Thickness(14, 10, 14, 12); Grid.SetRow(u, r); Grid.SetColumnSpan(u, cs.Length); f.Background = Tema.P("pan"); g.Children.Add(u); continue; }
                 for (int i = 0; i < l.Length && i < cs.Length; i++) {
                     if (l[i] == null) continue;
                     var e = l[i] as FrameworkElement; if (e == null) e = T(l[i].ToString());
@@ -321,7 +353,7 @@ public static class Ui {
             b.Click += delegate { Copiar(string.Join("\t", hs) + "\r\n" + string.Join("\r\n", linhas.Select(TextoLinha))); };
             m.Items.Add(a); m.Items.Add(b); m.PlacementTarget = g; m.Placement = PlacementMode.MousePoint; m.IsOpen = true; ev.Handled = true;
         };
-        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = g, Margin = new Thickness(0, 0, 0, 12) };
+        return new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Tag = "tabela", Child = g, Margin = new Thickness(0, 0, 0, 12) };
     }
     public static void Copiar(string t) { for (int i = 0; i < 4; i++) { try { Clipboard.SetDataObject(t, true); return; } catch { Thread.Sleep(60); } } }
     static string TextoLinha(object[] l) { return string.Join("\t", l.Select(x => TextoDe(x).Replace("\r", " ").Replace("\n", " "))); }
@@ -347,7 +379,10 @@ public static class Ui {
         { "bloqueio", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M5.6 5.6 l12.8 12.8" }, { "limpeza", "M20 4 l-8.5 8.5 M9 10 l5 5 M9 10 c-3 0 -4.5 2 -6 6 2 .5 3 0 3 0 s0 2 1 4 c3 0 5.5 -1.5 7 -5" },
         { "alertas", "M21 3 L10 14 M21 3 l-7 18 -4 -7 -7 -4 z" }, { "sistema", "M12 9 a3 3 0 1 0 0 6 3 3 0 0 0 0 -6 z M12 2 v3 M12 19 v3 M2 12 h3 M19 12 h3 M5 5 l2 2 M17 17 l2 2 M5 19 l2 -2 M17 7 l2 -2" },
         { "regras", "M4 6 h9 M17 6 h3 M4 12 h3 M11 12 h9 M4 18 h9 M17 18 h3 M15 4 v4 M9 10 v4 M15 16 v4" }, { "logs", "M6 3 h9 l4 4 v14 H6 z M9 7 h3 M9 11 h7 M9 15 h7" },
-        { "aviso", "M12 3 L2 20 h20 z M12 10 v4 M12 17 v.5" }
+        { "aviso", "M12 3 L2 20 h20 z M12 10 v4 M12 17 v.5" }, { "info", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M12 11 v5 M12 7.5 v.5" },
+        { "lua", "M20 14 A8.5 8.5 0 1 1 10 4 a7 7 0 0 0 10 10 z" }, { "sol", "M12 8 a4 4 0 1 0 0 8 4 4 0 0 0 0 -8 z M12 2 v2 M12 20 v2 M2 12 h2 M20 12 h2 M5 5 l1.5 1.5 M17.5 17.5 L19 19 M5 19 l1.5 -1.5 M17.5 6.5 L19 5" },
+        { "sino", "M6 16 V11 a6 6 0 0 1 12 0 v5 l2 2 H4 z M10 21 h4" }, { "esq", "M15 6 l-6 6 6 6" }, { "dir", "M9 6 l6 6 -6 6" }, { "atual", "M20 11 A8 8 0 1 0 18 17 M20 5 v6 h-6" },
+        { "maquina", "M4 4 h16 v7 H4 z M4 13 h16 v7 H4 z M8 7.5 h.1 M8 16.5 h.1" }, { "alvo", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M12 8 a4 4 0 1 0 0 8 4 4 0 0 0 0 -8 z" }
 
     };
     public static UIElement Icone(string n, Brush b, double tam = 18) {
@@ -370,7 +405,7 @@ public partial class Painel : Window {
     J E, st;                      // ultimo relatorio e situacao do monitor
     string ultVista = null, versaoIni = "", versaoAgora = "", marcaEstado = "";
     int falhas; bool lento, offline, estadoDoDisco, ocupadoEstado, ocupadoStatus;
-    StackPanel C, menu; ScrollViewer rol; TextBlock titulo, trilha, subt, pill; Ellipse ponto; Border faixa; Button bRapida, bCompleta;
+    StackPanel C, menu, secao; Panel destino; WrapPanel acoes; DockPanel cabSecao; ScrollViewer rol; TextBlock titulo, trilha, subt, pill, nomeMaq, nomeCli; Border cartMaq; FrameworkElement icMaq; ColumnDefinition colMenu; StackPanel marcaTx; Border marcaLogo; Button bMenu; double altItem = 32; Ellipse ponto; Border faixa; Button bRapida, bCompleta;
     readonly Dictionary<string, Control> campos = new Dictionary<string, Control>();
     Action aoVivo;
     DispatcherTimer relogio; DateTime ultStatus = DateTime.MinValue;
@@ -381,6 +416,18 @@ public partial class Painel : Window {
     static readonly Dictionary<string, string> NomeAba = new Dictionary<string, string> { { "achados", "Visão geral" }, { "rede", "Análise da rede" }, { "eventos", "Eventos" }, { "portas", "Portas" }, { "softwares", "Softwares" }, { "updates", "Atualizações" }, { "inventario", "Inventário" }, { "correcoes", "Correções" }, { "protecao", "Proteção" }, { "bloqueio", "Bloqueio" }, { "limpeza", "Limpeza" }, { "alertas", "Alertas" }, { "sistema", "Sistema" }, { "regras", "Regras" }, { "logs", "Logs" } };
 
     static void Log(string t) { try { File.AppendAllText(arqLog, DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss ") + t + "\r\n", Encoding.UTF8); } catch { } }
+
+    // Botao redondo da barra do topo
+    static Button Topo(string icone, string nome, Action a) {
+        var p = new StackPanel { Orientation = Orientation.Horizontal }; p.Children.Add(Ui.Icone(icone, Tema.P("tx"), 15)); var b = new Button { Style = Ui.EstTopo, Content = p, Height = 32, MinWidth = 32, Margin = new Thickness(8, 0, 0, 0), ToolTip = nome, FontSize = 13 };
+        System.Windows.Automation.AutomationProperties.SetName(b, nome); b.Click += delegate { a(); }; return b;
+    }
+    bool estreito;
+    void ArrumarMenu() {
+        colMenu.Width = new GridLength(estreito ? 64 : 228); marcaTx.Visibility = marcaLogo.Visibility = nomeCli.Visibility = nomeMaq.Visibility = estreito ? Visibility.Collapsed : Visibility.Visible;
+        icMaq.Margin = new Thickness(0, 0, estreito ? 0 : 10, 0); cartMaq.Padding = new Thickness(estreito ? 9 : 11, 6, estreito ? 8 : 10, 7);
+        bMenu.Content = Ui.Icone(estreito ? "dir" : "esq", Brushes.White, 14); bMenu.ToolTip = estreito ? "Abrir o menu" : "Recolher o menu"; System.Windows.Automation.AutomationProperties.SetName(bMenu, (string)bMenu.ToolTip); MontarMenu();
+    }
 
     // Entrada: chamada pelo MaisDetect.Janela.ps1. So uma janela por usuario.
     public static void Abrir(string url, string pasta, string script, string aba, string log, bool escuro) {
@@ -409,33 +456,46 @@ public partial class Painel : Window {
         ImageSource logo = null;
         try { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.UriSource = new Uri(System.IO.Path.Combine(pasta, "logo.jpg")); b.EndInit(); logo = b; Icon = b; } catch { }
         try { Icon = BitmapFrame.Create(new Uri(System.IO.Path.Combine(pasta, "maisdetect.ico")), BitmapCreateOptions.None, BitmapCacheOption.OnLoad); } catch { }
-        var raiz = new Grid(); raiz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) }); raiz.ColumnDefinitions.Add(new ColumnDefinition());
+        estreito = Tema.MenuEstreito;
+        var raiz = new Grid(); colMenu = new ColumnDefinition(); raiz.ColumnDefinitions.Add(colMenu); raiz.ColumnDefinitions.Add(new ColumnDefinition());
+        var fundo = Tema.Moldura(); Grid.SetColumnSpan(fundo, 2); raiz.Children.Add(fundo);
         // Menu lateral
-        var lado = new DockPanel { Background = Tema.P("lado") };
-        var marca = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 16, 12, 10) };
-        if (logo != null) marca.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = new ImageBrush(logo), Margin = new Thickness(0, 0, 11, 0) });
-        var mt = Ui.Pilha(new TextBlock { Text = "Mais Detect", FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White }, Ui.T("Mais Dados", 12, "ladomut")); mt.VerticalAlignment = VerticalAlignment.Center; marca.Children.Add(mt);
+        var lado = new DockPanel { Margin = new Thickness(12, 12, 0, 12) };
+        var marca = new DockPanel { Margin = new Thickness(4, 4, 14, 4), Height = 42 };
+        bMenu = new Button { Style = Ui.EstNav, Width = 26, Height = 26, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, Background = Tema.Branco(20), BorderBrush = Tema.Branco(46) }; bMenu.Click += delegate { estreito = !estreito; Tema.MenuEstreito = estreito; ArrumarMenu(); };
+        DockPanel.SetDock(bMenu, Dock.Right); marca.Children.Add(bMenu);
+        marcaLogo = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0) }; if (logo != null) marcaLogo.Background = new ImageBrush(logo); marca.Children.Add(marcaLogo);
+        marcaTx = Ui.Pilha(new TextBlock { Text = "Mais Detect", FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White }, Ui.T("Mais Dados", 12, "ladotx")); marcaTx.VerticalAlignment = VerticalAlignment.Center; marca.Children.Add(marcaTx);
         DockPanel.SetDock(marca, Dock.Top); lado.Children.Add(marca);
-        var pe = Nav("Abrir no navegador", null, null, 0, "", delegate { AbrirLink(url); }); pe.Margin = new Thickness(10, 1, 10, 12); DockPanel.SetDock(pe, Dock.Bottom); lado.Children.Add(pe);
-        var tm = Nav(Tema.Escuro ? "Usar tema claro" : "Usar tema escuro", null, null, 0, "", TrocarTema); tm.Margin = new Thickness(10, 6, 10, 0); DockPanel.SetDock(tm, Dock.Bottom); lado.Children.Add(tm);
-        menu = new StackPanel { Margin = new Thickness(10, 0, 10, 0) }; lado.Children.Add(Ui.Rolagem(menu));
+        nomeMaq = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis }; nomeCli = Ui.T("", 12, "ladotx", false, false); nomeCli.TextTrimming = TextTrimming.CharacterEllipsis;
+        icMaq = (FrameworkElement)Ui.Icone("maquina", Brushes.White, 19); var dm = new DockPanel(); dm.Children.Add(icMaq); dm.Children.Add(Ui.Pilha(nomeMaq, nomeCli));
+        cartMaq = new Border { Background = Tema.Branco(23), BorderBrush = Tema.Branco(43), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(11, 6, 10, 7), Margin = new Thickness(0, 6, 14, 0), Child = dm, Visibility = Visibility.Hidden }; DockPanel.SetDock(cartMaq, Dock.Bottom); lado.Children.Add(cartMaq);
+        menu = new StackPanel(); var rm = Ui.Rolagem(menu); rm.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden; lado.Children.Add(rm);
+        // Os itens do menu encolhem um pouco em tela baixa, para caber todos sem rolar
+        rm.SizeChanged += delegate { double a = Math.Max(25, Math.Min(32, Math.Floor((rm.ActualHeight - 2 - Grupos.Length * 26) / NomeAba.Count))); if (a != altItem) { altItem = a; MontarMenu(); } };
         raiz.Children.Add(lado);
-        // Barra do topo
-        var dir = new DockPanel(); Grid.SetColumn(dir, 1); raiz.Children.Add(dir);
-        var topo = new DockPanel { Margin = new Thickness(22, 12, 22, 12) };
-        var ac = new WrapPanel { VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(ac, Dock.Right);
-        bRapida = Ui.Btn("Verificar agora", delegate { Pedir(false); }, true); bCompleta = Ui.Btn("Verificação completa", delegate { Pedir(true); });
-        foreach (var b in new[] { bRapida, bCompleta, Ui.Btn("Exportar PDF", delegate { ExportarPdf(); }) }) { b.Margin = new Thickness(8, 0, 0, 0); ac.Children.Add(b); }
-        topo.Children.Add(ac);
-        trilha = Ui.T("", 12, "mut"); titulo = Ui.T("", 20, "tx", true); subt = Ui.T("Conectando ao Mais Detect...", 12, "mut");
-        ponto = new Ellipse { Width = 8, Height = 8, Fill = Tema.P("mut"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }; pill = Ui.T("Conectando...", 12, "tx");
-        var lp = new DockPanel { Margin = new Thickness(0, 3, 0, 0) }; lp.Children.Add(ponto); lp.Children.Add(pill);
-        topo.Children.Add(Ui.Pilha(trilha, titulo, subt, lp));
-        var bt = new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, 0, 0, 1), Child = topo }; DockPanel.SetDock(bt, Dock.Top); dir.Children.Add(bt);
+        // Folha arredondada com a barra do topo e o conteudo
+        var dir = new DockPanel { LastChildFill = true }; var folha = new Border { Background = Tema.P("bg"), CornerRadius = new CornerRadius(20), Margin = new Thickness(0, 10, 10, 10), Child = dir }; Grid.SetColumn(folha, 1); raiz.Children.Add(folha);
+        var topo = new DockPanel { Margin = new Thickness(0, 10, 0, 10) };
+        acoes = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        bRapida = Ui.Btn("", delegate { Pedir(false); }, true); bRapida.Content = Ui.IcTx("atual", "Verificar agora", Brushes.White); System.Windows.Automation.AutomationProperties.SetName(bRapida, "Verificar agora"); bCompleta = Ui.Btn("Verificação completa", delegate { Pedir(true); });
+        var bPdf = Ui.Btn("", delegate { ExportarPdf(); }); bPdf.Content = Ui.IcTx("updates", "Exportar PDF", Tema.P("tx")); System.Windows.Automation.AutomationProperties.SetName(bPdf, "Exportar PDF");
+        foreach (var b in new[] { bPdf, bCompleta, bRapida }) { b.Margin = new Thickness(8, 2, 0, 2); acoes.Children.Add(b); }
+        trilha = Ui.T("", 13, "mut", false, false); titulo = Ui.T("", 13, "tx", true, false); subt = Ui.T("", 12, "mut", false, false); subt.TextTrimming = TextTrimming.CharacterEllipsis;
+        var tr = new StackPanel { Orientation = Orientation.Horizontal }; tr.Children.Add(trilha); tr.Children.Add(titulo); topo.Children.Add(tr);
+        var bs = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(bs, Dock.Right);
+        var bNav = Topo("rede", "Abrir no navegador", delegate { AbrirLink(url); }); var txNav = new TextBlock { Text = "Abrir no navegador", Margin = new Thickness(7, 0, 3, 0) }; ((Panel)bNav.Content).Children.Add(txNav);
+        foreach (var b in new[] { bNav, Topo(Tema.Escuro ? "sol" : "lua", Tema.Escuro ? "Usar tema claro" : "Usar tema escuro", TrocarTema), Topo("sino", "Ver eventos", delegate { Ir("eventos"); }) }) bs.Children.Add(b);
+        topo.Children.Add(bs);
+        ponto = new Ellipse { Width = 8, Height = 8, Fill = Tema.P("mut"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }; pill = Ui.T("Conectando...", 13, "tx", false, false); pill.TextTrimming = TextTrimming.CharacterEllipsis;
+        var lp = new DockPanel(); lp.Children.Add(ponto); lp.Children.Add(pill);
+        topo.Children.Add(new Border { Background = Tema.P("card"), BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Height = 32, Padding = new Thickness(12, 0, 12, 1), Margin = new Thickness(14, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Right, Child = lp });
+        var bt = new Border { BorderBrush = Tema.P("bd"), BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(22, 0, 22, 0), Child = topo }; DockPanel.SetDock(bt, Dock.Top); dir.Children.Add(bt);
+        dir.SizeChanged += delegate { dir.Clip = new RectangleGeometry(new Rect(0, 0, dir.ActualWidth, dir.ActualHeight), 20, 20); txNav.Visibility = dir.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; trilha.Visibility = dir.ActualWidth < 700 ? Visibility.Collapsed : Visibility.Visible; };
         faixa = new Border { Margin = new Thickness(22, 12, 22, 0), Visibility = Visibility.Collapsed }; DockPanel.SetDock(faixa, Dock.Top); dir.Children.Add(faixa);
-        C = new StackPanel { Margin = new Thickness(22, 16, 16, 24) }; rol = Ui.Rolagem(C); dir.Children.Add(rol);
+        C = new StackPanel { Margin = new Thickness(22, 16, 11, 8) }; destino = C; rol = Ui.Rolagem(C); dir.Children.Add(rol); rol.ScrollChanged += delegate { double m = rol.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : 22; if (C.Margin.Right != m) C.Margin = new Thickness(22, 16, m, 8); };
         Content = raiz;
-        MontarMenu(); Render();
+        ArrumarMenu(); Render();
         Loaded += delegate {
             var h = new WindowInteropHelper(this).Handle; int n = 0; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             // O PowerShell que abre a janela roda escondido, e o Windows pode repassar o "escondido" para ela
@@ -561,35 +621,50 @@ public partial class Painel : Window {
         bool run = st != null && st["Status"].S == "Verificando"; string t;
         if (offline) t = lento ? "Mais Detect ocupado, sem resposta" : "Mais Detect parado ou inacessível"; else if (st == null) t = "Conectando...";
         else if (run) t = (st["Completa"].B ? "Verificação completa" : "Verificando") + (st["Etapa"].B ? ": " + st["Etapa"].S : "") + "...";
-        else { t = "Monitorando"; var p = st["Proxima"].D; if (p != null) { int s = Math.Max(0, (int)(p.Value - DateTime.Now).TotalSeconds); t += " · próxima verificação em " + s / 60 + ":" + (s % 60).ToString("00"); } }
+        else { t = "Monitorando"; var p = st["Proxima"].D; if (p != null) { int s = Math.Max(0, (int)(p.Value - DateTime.Now).TotalSeconds); t += " · próxima em " + s / 60 + ":" + (s % 60).ToString("00"); } }
         if (st != null && !offline && st["Ocupado"].S != "") t += " · ocupado: " + NomeTarefa(st["Ocupado"].S) + " (" + st["OcupadoSegundos"].I + " s)";
         if (st != null && st["Erro"].B && !offline) t += " · " + st["Erro"].S;
-        pill.Text = t; ponto.Fill = Tema.P(offline ? "critico" : run ? "alerta" : st == null ? "mut" : "ok"); bRapida.IsEnabled = bCompleta.IsEnabled = !run && !offline && st != null;
+        pill.Text = t; pill.ToolTip = t; ponto.Fill = Tema.P(offline ? "critico" : run ? "alerta" : st == null ? "mut" : "ok"); bRapida.IsEnabled = bCompleta.IsEnabled = !run && !offline && st != null;
     }
     async void Pedir(bool completa) { if (!bRapida.IsEnabled) return; bRapida.IsEnabled = bCompleta.IsEnabled = false; await Post("api/verificar" + (completa ? "?completo=1" : ""), null); Status(); }
 
     // ------------------------------------------------ Menu e desenho
-    Button Nav(string t, string ic, string chave, int n, string corN, Action a) {
-        var d = new DockPanel(); if (ic != null) { var i = (FrameworkElement)Ui.Icone(ic, Tema.P(chave == aba ? "ladotx" : "ladomut")); i.Margin = new Thickness(0, 0, 10, 0); d.Children.Add(i); }
-        if (n > 0) { var b = new Border { Background = Tema.P(corN), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 0, 6, 1), Child = new TextBlock { Text = n.ToString(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Tema.Escuro ? Brushes.Black : Brushes.White }, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(b, Dock.Right); d.Children.Add(b); }
-        d.Children.Add(new TextBlock { Text = t, Foreground = chave != null && chave == aba ? Brushes.White : Tema.P("ladotx"), VerticalAlignment = VerticalAlignment.Center });
-        var bt = new Button { Content = d, Style = Ui.EstNav, HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 1, 0, 1) };
-        if (chave != null && chave == aba) bt.Background = Tema.P("ladoon");
-        System.Windows.Automation.AutomationProperties.SetName(bt, t);
-        bt.Click += delegate { a(); }; return bt;
+    FrameworkElement Nav(string t, string chave, int n) {
+        bool on = chave == aba; var d = new DockPanel(); var i = (FrameworkElement)Ui.Icone(chave, Tema.P(on ? "ladon" : "ladotx"), 17); i.Margin = new Thickness(0, 0, estreito ? 0 : 11, 0); d.Children.Add(i);
+        if (!estreito) {
+            d.Children.Add(new TextBlock { Text = t, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center });
+            if (n > 0) d.Children.Add(new Border { Background = on ? Tema.P("sel") : Tema.Branco(43), CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 0, 7, 1), Margin = new Thickness(9, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = n.ToString(), FontSize = 11, FontWeight = FontWeights.SemiBold } });
+        }
+        var bt = new Button { Content = d, Style = on ? Ui.EstNavOn : Ui.EstNav, HorizontalContentAlignment = HorizontalAlignment.Stretch, Height = altItem, ToolTip = estreito ? t + (n > 0 ? " (" + n + ")" : "") : null };
+        if (estreito) { bt.Padding = new Thickness(0); bt.HorizontalContentAlignment = HorizontalAlignment.Center; }
+        System.Windows.Automation.AutomationProperties.SetName(bt, t); bt.Click += delegate { Ir(chave); };
+        if (!on) { bt.Margin = new Thickness(0, 0, 14, 0); return bt; }
+        // Curvas que ligam o item escolhido a folha
+        var g = new Grid(); g.Children.Add(bt); g.Children.Add(Curva("M16,0 V16 H0 A16,16 0 0 0 16,0 Z", new Thickness(0, -16, 0, 0), VerticalAlignment.Top)); g.Children.Add(Curva("M16,16 V0 H0 A16,16 0 0 1 16,16 Z", new Thickness(0, 0, 0, -16), VerticalAlignment.Bottom)); return g;
     }
+    static System.Windows.Shapes.Path Curva(string d, Thickness m, VerticalAlignment v) { return new System.Windows.Shapes.Path { Data = Geometry.Parse(d), Fill = Tema.P("bg"), Width = 16, Height = 16, Margin = m, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = v, IsHitTestVisible = false }; }
     List<J> Eventos { get { return E == null ? new List<J>() : E["Eventos"].L; } }
     List<J> Eventos24() { var lim = DateTime.Now.AddDays(-1); return Eventos.Where(e => (e["Status"].S == "Critico" || e["Status"].S == "Alerta") && e["Data"].D != null && e["Data"].D.Value > lim).ToList(); }
     void MontarMenu() {
-        menu.Children.Clear(); int cr = 0, al = 0, ev = 0; bool evc = false;
-        if (E != null) { var r = E["Relatorio"]["Resumo"]; cr = r["Critico"].I; al = r["Alerta"].I; var l = Eventos24(); ev = l.Count; evc = l.Any(x => x["Status"].S == "Critico"); }
+        menu.Children.Clear(); int cr = 0, al = 0, ev = 0;
+        if (E != null) { var r = E["Relatorio"]["Resumo"]; cr = r["Critico"].I; al = r["Alerta"].I; ev = Eventos24().Count; }
         foreach (var g in Grupos) {
-            var h = Ui.T(g[0].ToUpper(Ui.Br), 11, "ladomut", true); h.Margin = new Thickness(10, 9, 0, 3); menu.Children.Add(h);
-            foreach (var k in g.Skip(1)) { var c = k; menu.Children.Add(Nav(NomeAba[k], k, k, k == "achados" ? cr + al : k == "eventos" ? ev : 0, (k == "achados" ? cr > 0 : evc) ? "critico" : "alerta", delegate { Ir(c); })); }
+            var h = Ui.T(estreito ? "" : g[0].ToUpper(Ui.Br), 11, "ladomut", false, false); h.Height = 16; h.Margin = new Thickness(12, 7, 0, 3); menu.Children.Add(h);
+            foreach (var k in g.Skip(1)) menu.Children.Add(Nav(NomeAba[k], k, k == "achados" ? cr + al : k == "eventos" ? ev : 0));
         }
     }
     void Ir(string a) { aba = a; Render(); rol.ScrollToTop(); TarefasDaAba(); }
-    void Add(UIElement e) { if (e != null) C.Children.Add(e); }
+    // Cada H3 abre um painel, e o que vem depois entra nele. Botoes de filtro vao para o cabecalho do painel.
+    void Add(UIElement e) {
+        if (e == null) return; var f = (FrameworkElement)e; string tg = f.Tag as string;
+        if (tg == "h3") { secao = new StackPanel(); var p = Ui.Painel((TextBlock)e, null, secao); cabSecao = (DockPanel)((DockPanel)p.Child).Children[0]; destino.Children.Add(p); return; }
+        if (tg == "painel") Fora();
+        if (secao == null) { destino.Children.Add(tg == "box" || tg == "tabela" || tg == "cartoes" ? Ui.Casca(e) : e); if (e is WrapPanel) f.Margin = new Thickness(0, 0, 0, 13); return; }
+        if (tg == "chips" && cabSecao.Children.Count == 1) { f.Margin = new Thickness(0, 5, 0, 5); f.HorizontalAlignment = HorizontalAlignment.Right; f.VerticalAlignment = VerticalAlignment.Center; cabSecao.Children.Add(e); return; }
+        if (tg == "box" || tg == "tabela" || tg == "cartoes") f.Margin = new Thickness(0, secao.Children.Count == 0 ? 0 : 3, 0, 3); else if (e is Border) f.Margin = new Thickness(0, 0, 0, 6); else f.Margin = new Thickness(11, Math.Max(2, f.Margin.Top), 11, Math.Max(6, f.Margin.Bottom));
+        secao.Children.Add(e);
+    }
+    void Fora() { secao = null; cabSecao = null; }   // o proximo item fica fora do ultimo painel
     // Atualizacao sozinha: nao mexe na tela enquanto a pessoa digita uma senha ou escolhe numa lista
     void RenderAuto() {
         if (campos.Values.Any(c => (c is PasswordBox && c.IsKeyboardFocused) || (c is ComboBox && ((ComboBox)c).IsDropDownOpen))) return;
@@ -598,10 +673,13 @@ public partial class Painel : Window {
     void Render() {
         string foco = null; int cur = 0, tam = 0;
         foreach (var p in campos) if (p.Value.IsKeyboardFocused || p.Value.IsKeyboardFocusWithin) { foco = p.Key; var t = p.Value as TextBox; if (t != null) { cur = t.SelectionStart; tam = t.SelectionLength; } }
-        campos.Clear(); aoVivo = null; C.Children.Clear(); MontarMenu();
-        titulo.Text = NomeAba[aba]; trilha.Text = Grupos.First(g => g.Skip(1).Contains(aba))[0];
+        campos.Clear(); aoVivo = null; C.Children.Clear(); destino = C; Fora(); MontarMenu(); foreach (FrameworkElement x in new FrameworkElement[] { acoes, subt }) { var pai = x.Parent as Panel; if (pai != null) pai.Children.Remove(x); }
+        titulo.Text = NomeAba[aba]; trilha.Text = "Mais Detect   ›   " + Grupos.First(g => g.Skip(1).Contains(aba))[0] + "   ›   ";
         J R = E == null ? J.Vazio : E["Relatorio"], S = R["Inventario"]["Sistema"];
-        subt.Text = E == null ? "" : Ui.Junta(" · ", R["Maquina"].S, "Cliente " + R["Cliente"].Ou("-"), Ui.Junta(" ", S["SO"].S, S["Versao"].S), R["Admin"].Falso ? "sem administrador" : "");
+        subt.Text = E == null ? "" : Ui.Junta(" · ", Ui.Junta(" ", S["SO"].S, S["Versao"].S), R["Admin"].Falso ? "sem administrador" : "");
+        cartMaq.Visibility = E == null ? Visibility.Hidden : Visibility.Visible; nomeMaq.Text = R["Maquina"].S; nomeCli.Text = R["Cliente"].Ou("-"); cartMaq.ToolTip = "Máquina " + R["Maquina"].S + "\nCliente " + R["Cliente"].Ou("-") + "\n" + subt.Text;
+        // As outras telas comecam com o titulo e os botoes; na Visao geral eles ficam no primeiro painel
+        if (aba != "achados" || E == null) { var cab = new DockPanel { Margin = new Thickness(0, 0, 0, 14) }; acoes.HorizontalAlignment = HorizontalAlignment.Right; DockPanel.SetDock(acoes, Dock.Right); cab.Children.Add(acoes); cab.Children.Add(Ui.Pilha(Ui.T(NomeAba[aba], 20, "tx", true), subt)); Add(cab); }
         try { Desenhar(R); }
         catch (Exception e) { Log("Tela " + aba + ": " + e); Add(Ui.Aviso("er", "Não consegui mostrar esta tela", e.Message + " Os detalhes estão em " + arqLog + ".")); }
         Control n; if (foco != null && campos.TryGetValue(foco, out n)) { n.Focus(); var t = n as TextBox; if (t != null) t.Select(Math.Min(cur, t.Text.Length), Math.Min(tam, Math.Max(0, t.Text.Length - cur))); }

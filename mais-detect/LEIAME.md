@@ -1,10 +1,12 @@
-# Mais Detect v0.23.0: monitor contínuo
+# Mais Detect v0.24.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.23.0: **11 regras para ambientes de cloud com várias máquinas.** Roubo das credenciais da máquina na cloud, leitura de chaves, agente de cloud ou de backup parado, porta de administração aberta para a internet, invasão pelo site, PowerShell escondido, login certo depois de várias senhas erradas e envio grande de dados. Com a Central, as máquinas do mesmo cliente se ajudam: o IP que ataca uma é bloqueado em todas, e há aviso quando a mesma conta entra em várias máquinas ou quando uma máquina para de responder. São as regras 32 a 42, em "Regras".
+Novo na 0.24.0: **layout novo na janela.** Moldura azul da Mais Dados, folha arredondada, painéis com título e um menu que pode ser recolhido (a escolha fica guardada). A Visão geral ganhou o gráfico de achados por situação, os últimos eventos, os IPs bloqueados e o valor de cada ponto do gráfico ao passar o mouse. As 15 telas têm os mesmos dados e botões de antes, no tema claro e no escuro. O painel no navegador e o PDF não mudaram.
+
+Na 0.23.0: **11 regras para ambientes de cloud com várias máquinas.** Roubo das credenciais da máquina na cloud, leitura de chaves, agente de cloud ou de backup parado, porta de administração aberta para a internet, invasão pelo site, PowerShell escondido, login certo depois de várias senhas erradas e envio grande de dados. Com a Central, as máquinas do mesmo cliente se ajudam: o IP que ataca uma é bloqueado em todas, e há aviso quando a mesma conta entra em várias máquinas ou quando uma máquina para de responder. São as regras 32 a 42, em "Regras".
 
 Na 0.22.0: **menu Regras, tela Logs e falso positivo.** As 31 regras de detecção ficam numa tela só, cada uma em Ativado, Observar ou Desligado. As novas cobrem os ataques mais comuns do MITRE ATT&CK: máquina da rede interna testando senhas, execução remota, pivô, roubo de senhas e defesas desligadas. A tela Logs guarda 90 dias de tudo o que foi visto e feito. Veja "Regras", "Logs" e "Falso positivo". As telas agora são 15.
 

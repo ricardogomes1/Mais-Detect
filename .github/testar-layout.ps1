@@ -1,0 +1,40 @@
+﻿param([string]$Caso = 'layout')
+$ErrorActionPreference = 'Continue'
+$raiz = (Get-Location).Path
+try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch {}
+$s = Join-Path $raiz 'saida'; $sv = Join-Path $s 'telas'; New-Item -ItemType Directory $sv -Force | Out-Null
+function Nota($n, $b) { $t = ''; try { $t = & $b 2>&1 | Out-String -Width 300 } catch { $t = "ERRO: $_" }; [IO.File]::WriteAllText((Join-Path $s "$n.txt"), $t); Write-Host "== $n"; Write-Host $t }
+$U = 'http://localhost:8787'
+function Le($r) { $c = Invoke-WebRequest "$U/$r" -UseBasicParsing -TimeoutSec 90; [Text.Encoding]::UTF8.GetString($c.RawContentStream.ToArray()) | ConvertFrom-Json }
+function Manda($r, $o) { $c = Invoke-WebRequest "$U/$r" -Method Post -Headers @{ 'X-MaisDetect' = '1' } -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6 -Compress))) -UseBasicParsing -TimeoutSec 300; [Text.Encoding]::UTF8.GetString($c.RawContentStream.ToArray()) | ConvertFrom-Json }
+$d = 'C:\ProgramData\MaisDetect'; New-Item -ItemType Directory $d -Force | Out-Null; '{"Cliente":"Teste"}' | Set-Content "$d\config.json" -Encoding UTF8
+Nota '00-ambiente' { "$((Get-CimInstance Win32_OperatingSystem).Caption) PS $($PSVersionTable.PSVersion)"; foreach ($f in Get-ChildItem $raiz -Recurse -Include *.ps1,*.psm1) { $t = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$er); if ($er) { "$($f.FullName): $($er[0].Message)" } } }
+Nota '01-instalar' { $t0 = Get-Date; $p = Start-Process cmd.exe -ArgumentList "/c call `"$raiz\mais-detect\Instalar-MaisDetect.cmd`" < NUL > `"$s\instalar-saida.txt`" 2>&1" -PassThru -WindowStyle Hidden; $null = $p.Handle
+  if ($p.WaitForExit(300000)) { "codigo $($p.ExitCode)" } else { 'NAO TERMINOU' }; "$([int]((Get-Date)-$t0).TotalSeconds) s"; (Invoke-WebRequest "$U/api/status" -UseBasicParsing).Headers['X-MaisDetect-Versao']; Get-ChildItem 'C:\Program Files\MaisDetect\janela' | Select-Object Name, Length }
+Nota '02-protecao' { $t0 = Get-Date; $r = Manda 'api/protecao/instalar' @{ ClientName = 'Teste'; ClientId = 'teste'; Allowlist = @(); IntervaloMinutos = 5; SemListas = $true; SemRansomware = $false; SemMineracao = $false }
+  while ($r.Andamento -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep 3; $r = Le 'api/protecao/instalacao' }; $r | ConvertTo-Json -Compress }
+Nota '03-verificacao' { $null = Manda 'api/verificar?completo=1' @{}; Start-Sleep 8; foreach ($i in 1..30) { $x = Le 'api/status'; if ($x.Status -ne 'Verificando') { break }; Start-Sleep 4 }; $r = (Le 'api/estado').Relatorio; "nota $($r.Pontuacao) achados $(@($r.Achados).Count)" }
+# ---- Janela
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Mo { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int a,bool r); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }'
+$AE = [Windows.Automation.AutomationElement]; $TS = [Windows.Automation.TreeScope]
+$cBotao = New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+$lnk = 'C:\Users\Public\Desktop\Mais Detect.lnk'
+function Foto($n) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $i.Size); $i.Save((Join-Path $sv "$n.png")); $g.Dispose(); $i.Dispose() }
+function Alca([int]$seg = 5) { $fim = (Get-Date).AddSeconds($seg); do { $p = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Mais Detect' } | Select-Object -First 1; if ($p) { return $p.MainWindowHandle }; Start-Sleep -Milliseconds 200 } while ((Get-Date) -lt $fim); [IntPtr]::Zero }
+function Achar($nome) { $h = Alca; if ($h -eq [IntPtr]::Zero) { return }; foreach ($b in $AE::FromHandle($h).FindAll($TS::Descendants, $cBotao)) { if ($b.Current.Name -like "$nome*" -and -not $b.Current.IsOffscreen -and $b.Current.BoundingRectangle.Width -gt 0) { return $b } } }
+function Clicar($nome) { $e = Achar $nome; if (-not $e) { return "NAO ACHEI: $nome" }; $r = $e.Current.BoundingRectangle; [void][Mo]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 150; [Mo]::mouse_event(2, 0, 0, 0, 0); [Mo]::mouse_event(4, 0, 0, 0, 0); "clicou: $($e.Current.Name)" }
+function Fechar { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*MaisDetect.Janela.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
+$abas = 'Visão geral','Eventos','Análise da rede','Portas','Softwares','Atualizações','Inventário','Correções','Proteção','Regras','Bloqueio','Limpeza','Alertas','Logs','Sistema'
+function Volta($pre) { $n = 0; foreach ($a in $abas) { $n++; "$a -> $(Clicar $a)"; Start-Sleep 2; if ((Get-Process msedge, chrome -ErrorAction SilentlyContinue)) { 'NAVEGADOR ABERTO' }; [void][Mo]::SetCursorPos(900, 895); Start-Sleep -Milliseconds 400; Foto ('{0}-{1:00}' -f $pre, $n); $txt = $AE::FromHandle((Alca)).FindFirst($TS::Descendants, (New-Object Windows.Automation.PropertyCondition($AE::NameProperty, 'Não consegui mostrar esta tela'))); if ($txt) { "ERRO NA TELA $a" } } }
+Nota '10-abrir' { Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force; foreach ($i in 1..5) { Fechar; Start-Sleep 1; $t0 = Get-Date; Start-Process explorer.exe "`"$lnk`""; $h = Alca 40; "$i visivel: $($h -ne [IntPtr]::Zero) em $(((Get-Date)-$t0).TotalSeconds) s"; Start-Sleep 1 }; Start-Sleep 5; [void][Mo]::ShowWindow((Alca), 3); Start-Sleep 2; Foto '00-aberta' }
+Nota '11-telas-tema1' { Volta 'a' }
+Nota '12-tema' { (Get-ItemProperty 'HKCU:\Software\MaisDetect' -ErrorAction SilentlyContinue).Tema; $AE::FromHandle((Alca)).FindAll($TS::Descendants, $cBotao) | ForEach-Object { $_.Current.Name } | Select-Object -Unique; Clicar 'Usar tema'; Start-Sleep 3; "tema agora: $((Get-ItemProperty 'HKCU:\Software\MaisDetect' -ErrorAction SilentlyContinue).Tema)" }
+Nota '13-telas-tema2' { Volta 'b' }
+Nota '14-menu' { Clicar 'Visão geral'; Start-Sleep 1; Clicar 'Recolher o menu'; Start-Sleep 2; Foto 'c-01-recolhido'; "guardado: $((Get-ItemProperty 'HKCU:\Software\MaisDetect').MenuEstreito)"; Fechar; Start-Sleep 1; Start-Process explorer.exe "`"$lnk`""; "reabriu: $((Alca 40) -ne [IntPtr]::Zero)"; Start-Sleep 5; Foto 'c-02-reaberta-recolhida'; Clicar 'Abrir o menu'; Start-Sleep 1; "guardado: $((Get-ItemProperty 'HKCU:\Software\MaisDetect').MenuEstreito)" }
+Nota '15-tamanhos' { $h = Alca; [void][Mo]::ShowWindow($h, 9); foreach ($t in @(1280,768), @(1024,740), @(820,480)) { [void][Mo]::MoveWindow($h, 0, 0, $t[0], $t[1], $true); Start-Sleep 2; Foto "d-$($t[0])x$($t[1])" }; [void][Mo]::ShowWindow($h, 3); Start-Sleep 2 }
+Nota '16-pdf' { $pdf = Join-Path $s 'relatorio.pdf'; Clicar 'Exportar PDF'; Start-Sleep 5; Foto 'e-01-salvar'; [Windows.Forms.SendKeys]::SendWait('^a'); [Windows.Forms.SendKeys]::SendWait(($pdf -replace '([+^%~(){}\[\]])', '{$1}')); [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 6; Foto 'e-02-salvo'; if (Test-Path $pdf) { "PDF $((Get-Item $pdf).Length) bytes" } else { 'PDF NAO GRAVADO' } }
+Nota '17-log-da-janela' { Get-Content "$env:LOCALAPPDATA\MaisDetect\janela.log" -Encoding UTF8; Get-ChildItem "$env:LOCALAPPDATA\MaisDetect" | Select-Object Name, Length }
+Nota '18-defender' { Get-MpThreat | Format-List ThreatName, Resources }
+Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'MaisDetect-erro.txt' | Copy-Item -Destination $s
+exit 0
