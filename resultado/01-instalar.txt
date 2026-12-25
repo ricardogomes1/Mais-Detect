@@ -1,0 +1,16 @@
+codigo 0
+15 s
+0.24.0
+
+Name                                   Length
+----                                   ------
+Janela.cs                               80416
+Janela.Pdf.cs                           18018
+Janela.Protecao.cs                      67748
+Janela.Regras.cs                        22598
+Janela.Telas.cs                         66701
+logo.jpg                                 2734
+maisdetect.ico                          42654
+MaisDetect.Janela.9ce751e97313e991.dll 367616
+
+
