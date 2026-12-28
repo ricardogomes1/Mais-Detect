@@ -1,0 +1,26 @@
+Perfil simulado de 20 dias em pasta separada
+
+
+Dias   : 14
+Pronto : True
+Sujo   : False
+
+
+
+
+Id           Tipo   Regra Afrouxa Titulo                                                 
+--           ----   ----- ------- ------                                                 
+99b6b7ee4fe4 ativar     9   False Ativar a regra 9 (Tarefa agendada criada de fora)      
+2e0a4d86681a ativar    10   False Ativar a regra 10 (Serviço novo suspeito)              
+4af313d0c145 ativar    12   False Ativar a regra 12 (Túneis (chisel, plink, ngrok))      
+6528822299af ativar    17   False Ativar a regra 17 (Antivírus desligado)                
+0b2ec6cf3a2a ativar    18   False Ativar a regra 18 (Firewall desligado por comando)     
+d3317f9eb48f ativar    19   False Ativar a regra 19 (Auditoria desligada por comando)    
+c2713238f379 ativar    34   False Ativar a regra 34 (Agente de cloud ou de backup parado)
+accac5804015 ativar    39   False Ativar a regra 39 (Envio grande de dados para fora)    
+
+
+Aplicada
+Ativado
+Desfeita
+Observar

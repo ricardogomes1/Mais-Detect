@@ -1,0 +1,17 @@
+
+
+Rotulo                                                Resultado Segundos
+------                                                --------- --------
+1. Senha errada em várias contas                      Pego             0
+2. Tentativa em contas que não existem                Pego             0
+3. Insistência em conta nunca usada neste servidor    Pego             0
+11. Redirecionamento de porta do Windows              Pego             1
+12. Túneis (chisel, plink, ngrok)                     Pego             1
+18. Firewall desligado por comando                    Pego             1
+19. Auditoria desligada por comando                   Pego             1
+32. Programa estranho lendo as credenciais da máquina Pego             1
+33. Leitura de chaves de cloud e SSH                  Pego             1
+39. Envio grande de dados para fora                   Pego             1
+51. Registro de eventos do Windows parado             Pego             1
+
+

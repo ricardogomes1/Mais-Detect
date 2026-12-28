@@ -1,0 +1,1 @@
+ERRO: Exception calling "Stop" with "0" argument(s): "Cannot stop EventLog service on computer '.'."

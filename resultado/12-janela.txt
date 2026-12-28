@@ -1,0 +1,4 @@
+janela: True
+NAO ACHEI: Regras
+NAO ACHEI: Correções
+NAO ACHEI: Logs
