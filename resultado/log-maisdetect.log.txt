@@ -1,0 +1,73 @@
+﻿[28/12 12:48:47] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:48:47] Iniciando verificação rápida...
+[28/12 12:48:55] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[28/12 12:48:55] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[28/12 12:48:55] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[28/12 12:48:56] Painel atualizado (20 KB).
+[28/12 12:48:56] Verificação concluída em 8s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:48:56] Iniciando verificação completa...
+[28/12 12:48:56] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:49:22] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:49:22] Painel atualizado (23 KB).
+[28/12 12:49:22] Verificação concluída em 27s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:49:47] Painel atualizado (23 KB).
+[28/12 12:49:47] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:49:47] Iniciando verificação rápida...
+[28/12 12:49:50] Painel atualizado (22 KB).
+[28/12 12:49:50] Verificação concluída em 3s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:49:50] Iniciando verificação completa...
+[28/12 12:49:51] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:49:59] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:49:59] Painel atualizado (23 KB).
+[28/12 12:49:59] Verificação concluída em 9s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:51:33] Painel atualizado (23 KB).
+[28/12 12:51:33] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:51:33] Iniciando verificação rápida...
+[28/12 12:51:37] Painel atualizado (22 KB).
+[28/12 12:51:37] Verificação concluída em 4s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:51:37] Iniciando verificação completa...
+[28/12 12:51:38] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:51:45] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:51:45] Painel atualizado (24 KB).
+[28/12 12:51:45] Verificação concluída em 9s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:52:33] Painel atualizado (24 KB).
+[28/12 12:52:33] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:52:33] Iniciando verificação rápida...
+[28/12 12:52:37] Painel atualizado (23 KB).
+[28/12 12:52:37] Verificação concluída em 5s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:52:37] Iniciando verificação completa...
+[28/12 12:52:38] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:52:45] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:52:45] Painel atualizado (25 KB).
+[28/12 12:52:45] Verificação concluída em 8s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:55:17] Painel atualizado (25 KB).
+[28/12 12:55:17] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:55:17] Iniciando verificação rápida...
+[28/12 12:55:20] Painel atualizado (24 KB).
+[28/12 12:55:20] Verificação concluída em 4s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:55:20] Iniciando verificação completa...
+[28/12 12:55:21] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:55:29] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:55:29] Painel atualizado (26 KB).
+[28/12 12:55:29] Verificação concluída em 8s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:59:27] Painel atualizado (26 KB).
+[28/12 12:59:27] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:59:27] Iniciando verificação rápida...
+[28/12 12:59:30] Painel atualizado (25 KB).
+[28/12 12:59:30] Verificação concluída em 3s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:59:30] Iniciando verificação completa...
+[28/12 12:59:31] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:59:38] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:59:38] Painel atualizado (27 KB).
+[28/12 12:59:38] Verificação concluída em 8s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 13:00:05] Painel atualizado (27 KB).
+[28/12 13:00:05] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 13:00:05] Iniciando verificação rápida...
+[28/12 13:00:09] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[28/12 13:00:09] Painel atualizado (26 KB).
+[28/12 13:00:09] Verificação concluída em 4s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 13:00:09] Iniciando verificação completa...
+[28/12 13:00:09] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 13:00:19] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 13:00:19] Painel atualizado (28 KB).
+[28/12 13:00:19] Verificação concluída em 10s. Pontuação 54 | críticos 1 | alertas 18

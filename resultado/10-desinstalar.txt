@@ -1,0 +1,2 @@
+terminou: True
+motores 1 min e meio depois: 0; pasta: True; pulso ''

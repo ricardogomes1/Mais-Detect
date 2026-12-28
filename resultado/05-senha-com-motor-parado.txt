@@ -1,0 +1,4 @@
+janela: True
+digitou
+voltou em 40 s
+entrou: True
