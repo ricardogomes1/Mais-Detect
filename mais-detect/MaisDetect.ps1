@@ -37,6 +37,8 @@ param(
     [switch]$Desinstalar,
     [switch]$Servico,             # uso interno: modo sem janela, iniciado pela tarefa agendada
     [switch]$SemNavegador,
+    [string]$Resultado,           # com -Instalar: grava aqui, em JSON, como a instalação terminou (implantação em rede)
+    [securestring]$SenhaPronta,   # com -Desinstalar: senha já digitada no controlador (implantação em rede)
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
@@ -324,6 +326,12 @@ if ($Intervalo -gt 0) { $cfg.Intervalo = $Intervalo }
 if ($IntervaloCompleto -gt 0) { $cfg.IntervaloCompleto = $IntervaloCompleto }
 if ($Porta -gt 0) { $cfg.Porta = $Porta }
 if ($PSBoundParameters.ContainsKey('Central')) { $cfg.Central = $Central }
+if (-not $cfg.Cliente -and $Instalar -and $SemNavegador) {
+    # Instalação à distância: ninguém para responder
+    Write-Host 'Informe o nome do cliente com -Cliente.' -ForegroundColor Red
+    if ($Resultado) { [IO.File]::WriteAllText($Resultado, '{"Codigo":25,"Mensagem":"O pacote está sem o nome do cliente."}', (New-Object Text.UTF8Encoding($false))) }
+    exit 25
+}
 if (-not $cfg.Cliente -and -not $Servico -and -not $Desinstalar) {
     while (-not $cfg.Cliente) { $cfg.Cliente = (Read-Host 'Nome do cliente').Trim() }
 }
@@ -346,6 +354,7 @@ function Test-SenhaDesinstalar([string]$Senha) {
 }
 # Pergunta no console, até 3 vezes
 function Confirm-SenhaDesinstalar {
+    if ($SenhaPronta) { return (Test-SenhaDesinstalar (New-Object System.Net.NetworkCredential('', $SenhaPronta)).Password) }
     for ($t = 1; $t -le 3; $t++) {
         $seg = $null
         try { $seg = Read-Host 'Senha para desinstalar' -AsSecureString -ErrorAction Stop } catch { return $false }
@@ -430,6 +439,11 @@ function Stop-Instalacao([bool]$Falhou) {
     } catch { Write-Host "Não consegui gravar o arquivo de erro: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
+function Save-Resultado([int]$Codigo, [string]$Mensagem) {
+    if (-not $Resultado) { return }
+    try { [IO.File]::WriteAllText($Resultado, (ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ Codigo = $Codigo; Mensagem = $Mensagem; Versao = $VersaoAgente })), (New-Object Text.UTF8Encoding($false))) } catch { }
+}
+
 function Get-ModuloDesligado($Politica, $Config) {
     # Módulos que alguém desligou nesta máquina. Atualizar mantém a escolha, por isso o instalador pergunta.
     $l = @()
@@ -477,7 +491,7 @@ if ($Instalar) {
         try {
             Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $vigiar = @(, @($Script, $dest))
-            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'implantacao\Instalar-Remoto.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -500,6 +514,13 @@ if ($Instalar) {
     if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
     $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
     if ((Test-Path -LiteralPath $redeOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $redeOrig -Destination (Join-Path $destDir 'MaisDetect.Rede.ps1') -Force }
+    $implOrig = Join-Path $Pasta 'MaisDetect.Implantacao.ps1'
+    if ((Test-Path -LiteralPath $implOrig) -and ($Pasta -ne $destDir)) {
+        $implDir = Join-Path $destDir 'implantacao'
+        if (-not (Test-Path -LiteralPath $implDir)) { New-Item -ItemType Directory -Path $implDir -Force | Out-Null }
+        Copy-Item -LiteralPath $implOrig -Destination (Join-Path $destDir 'MaisDetect.Implantacao.ps1') -Force
+        Copy-Item -Path (Join-Path (Join-Path $Pasta 'implantacao') '*') -Destination $implDir -Recurse -Force
+    }
     $limpOrig = Join-Path $Pasta 'MaisDetect.Limpeza.ps1'
     if ((Test-Path -LiteralPath $limpOrig) -and ($Pasta -ne $destDir)) {
         Copy-Item -LiteralPath $limpOrig -Destination (Join-Path $destDir 'MaisDetect.Limpeza.ps1') -Force
@@ -541,6 +562,7 @@ if ($Instalar) {
         if (-not [IO.File]::Exists($par[1]) -or [IO.File]::ReadAllText($par[0]) -cne [IO.File]::ReadAllText($par[1])) {
             Write-Host "Não consegui gravar a versão nova em $($par[1]). Um antivírus pode estar bloqueando. Nada foi instalado." -ForegroundColor Red
             Stop-Instalacao $true
+            Save-Resultado 20 'O antivírus bloqueou um arquivo. Crie a exclusão e tente de novo.'
             if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
             return
         }
@@ -595,9 +617,11 @@ if ($Instalar) {
         else { Write-Host "O Mais Detect foi copiado, mas o painel não respondeu em $Url." -ForegroundColor Red }
         Write-Host "Veja o motivo em $(Join-Path $DirDados 'maisdetect.log') e $(Join-Path $DirDados 'auto.log')."
         Stop-Instalacao $true
+        Save-Resultado 21 'Os arquivos foram copiados, mas o Mais Detect não respondeu. Reiniciar a máquina costuma resolver.'
         if (-not $SemNavegador) { Read-Host 'Tecle Enter para sair' | Out-Null }
         return
     }
+    Save-Resultado 0 'Instalado.'
     Write-Host "Mais Detect $VersaoAgente instalado para o cliente '$($cfg.Cliente)'. Painel: $Url (atalho na Área de Trabalho)." -ForegroundColor Green
     if ($soAgora) { Write-Host 'ATENÇÃO: ele está rodando agora, mas não vai iniciar sozinho quando o Windows reiniciar. O motivo está nos avisos acima.' -ForegroundColor Yellow }
     elseif ($registro -eq 'Servico') { Write-Host 'O Agendador de Tarefas desta máquina não funcionou: ele vai iniciar com o Windows pelo serviço "Mais Detect Reserva".' }

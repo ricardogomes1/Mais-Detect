@@ -10755,10 +10755,25 @@ function Invoke-MDPersistMinute {
     } catch { Write-MDLog "Regra 45: $($_.Exception.Message)" }
 }
 
+function Test-MDDeployTask([string]$Nome, [string]$Comando) {
+    # Tarefa da Implantação em rede (política do domínio): só vale a linha inteira, com o script e as pastas gravados na instalação.
+    if ($Nome.TrimStart('\') -ne 'Mais Detect - Implantação') { return $false }
+    try {
+        $f = Join-Path (Get-MDDataPath) 'implantacao-tarefa.json'
+        if (-not [IO.File]::Exists($f)) { return $false }
+        $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+        if (-not $j.Script -or -not $j.Origem -or -not $j.Status) { return $false }
+        $m = '(?i)\A"?(%SystemRoot%|' + [regex]::Escape("$env:SystemRoot") + ')\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"? -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + [regex]::Escape([string]$j.Script) + '" -Origem "' + [regex]::Escape([string]$j.Origem) +
+        '\\maisdetect-[0-9.]+-[0-9A-F]{12}\.zip" -Hash [0-9A-F]{64} -Versao [0-9.]+ -Status "' + [regex]::Escape([string]$j.Status) + '"\z'
+        return ($Comando -match $m)
+    } catch { return $false }
+}
+
 function Invoke-MDLocalTask {
     # Regra 44: tarefa criada nesta máquina (sessão local ou área de trabalho remota) que roda algo suspeito.
     param([hashtable]$Dados, [string]$Comando, [object]$Policy, [hashtable]$Estado)
     $nome = [string]$Dados['TaskName']
+    if (Test-MDDeployTask $nome $Comando) { return '' }
     $por = Test-MDSuspectLaunch $Comando
     if (-not $por) { return '' }
     $p = $nome.LastIndexOf('\')
