@@ -1,0 +1,52 @@
+janela: True
+digitou
+
+
+IsEmpty     : False
+Location    : 50,0
+Size        : 1500,860
+X           : 50
+Y           : 0
+Width       : 1500
+Height      : 860
+Left        : 50
+Top         : 0
+Right       : 1550
+Bottom      : 860
+TopLeft     : 50,0
+TopRight    : 1550,0
+BottomLeft  : 50,860
+BottomRight : 1550,860
+
+1280 Saúde da máquina: True
+1280 Últimos eventos: True
+1280 IPs bloqueados: True
+1024 Saúde da máquina: True
+1024 Últimos eventos: True
+1024 IPs bloqueados: True
+820 Saúde da máquina: True
+820 Últimos eventos: True
+820 IPs bloqueados: True
+1500 Saúde da máquina: True
+1500 Últimos eventos: True
+1500 IPs bloqueados: True
+aba Sistema: On ativa=True
+antes: On ativa=True | ocupado '' 0 s SenhaAbrir=True
+durante: Off ativa=False
+5 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+10 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+15 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+20 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+25 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+30 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+35 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+40 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+45 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+50 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+55 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+60 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+config: {"Cliente":"Teste","Intervalo":5,"IntervaloCompleto":15,"Porta":8787,"Central":"","ProtecaoAutomatica":true,"SenhaAbrir":false,"ConfigVersao":2}
+
+janela: True
+
+
