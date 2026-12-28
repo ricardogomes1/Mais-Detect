@@ -1,0 +1,13 @@
+{"Maquina":"runnervm4wwbs","Versao":"","Ok":false,"Codigo":22,"Mensagem":"O pacote na rede é diferente do que foi aprovado no controlador. Nada foi instalado.","Windows":"Windows Server 2022 Datacenter","Em":"2026-12-28T12:10:08.3684426+00:00"}
+codigo da tarefa: 22
+pasta: False
+
+TaskName                  State
+--------                  -----
+Mais Detect - Implantação Ready
+
+
+sobras: 
+painel fechado
+
+(10 s)

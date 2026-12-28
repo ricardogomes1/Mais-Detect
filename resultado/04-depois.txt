@@ -1,0 +1,5 @@
+sentinela  instalada 
+cliente empresa-teste/Empresa Teste livre 10.99.0.0/24 regra7 Observar essenciais 10.99.0.5
+{"Maquina":"runnervm4wwbs","Versao":"0.25.0","Ok":true,"Codigo":0,"Mensagem":"Instalado.","Windows":"Windows Server 2022 Datacenter","Em":"2026-12-28T12:05:43.6217250+00:00"}
+
+(237 s)

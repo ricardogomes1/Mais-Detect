@@ -1,0 +1,31 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261228121622
+Username: runnervm4wwbs\mdadm
+RunAs User: runnervm4wwbs\mdadm
+Configuration Name: 
+Machine: runnervm4wwbs (Microsoft Windows NT 10.0.20348.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\MaisDetect-pacote-35d15496cb8047609e4004d37bded263\p\mais-detect\MaisDetect.ps1 -Instalar -SemNavegador -Cliente Empresa Teste -Resultado C:\ProgramData\MaisDetect-pacote-35d15496cb8047609e4004d37bded263\resultado.json
+Process ID: 2912
+PSVersion: 5.1.20348.6016
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.20348.6016
+BuildVersion: 10.0.20348.6016
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Instalando o Mais Detect 0.25.0. Não feche esta janela.
+Windows 10.0.20348.0, PowerShell 5.1.20348.6016, pasta C:\ProgramData\MaisDetect-pacote-35d15496cb8047609e4004d37bded263\p\mais-detect
+Módulos desligados nesta máquina: Proteção automática.
+Continuam desligados. Para ligar depois, use as abas Proteção e Bloqueio.
+Preparando a janela do painel...
+Versão 0.25.0 copiada.
+Iniciando o painel (pode levar até um minuto)...
+Mais Detect 0.25.0 instalado para o cliente 'Empresa Teste'. Painel: http://localhost:8787/ (atalho na Área de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+**********************
+Windows PowerShell transcript end
+End time: 20261228121627
+**********************

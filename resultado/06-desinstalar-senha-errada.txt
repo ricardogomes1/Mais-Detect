@@ -1,0 +1,12 @@
+RUNNERVM4WWBS => Com erro |  | Não foi removido. Confira a senha de desinstalação.
+pasta: True
+
+TaskName      State
+--------      -----
+Mais Detect Running
+
+
+sobras: 
+versao no painel: 0.25.0
+
+(4 s)

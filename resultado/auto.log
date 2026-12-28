@@ -1,0 +1,35 @@
+﻿2026-12-28 12:05:51 Instalando a proteção: módulo 0.15.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2026-12-28 12:05:53 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.ABB5725C21E96E64.dll
+2026-12-28 12:05:53 Componente nativo pronto para a Sentinela.
+2026-12-28 12:05:55 Autoproteção: serviço de vigia ligado.
+2026-12-28 12:05:55 Proteção instalada para o cliente 'empresa-teste' (lista liberada: 10.99.0.0/24).
+2026-12-28 12:05:55 Vigia: Sentinela estava 'Running'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2026-12-28 12:05:58 Sentinela v0.15.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-28 12:06:00 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-28 12:06:00 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-28 12:06:00 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-28 12:06:00 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-28 12:06:00 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-28 12:06:00 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-28 12:06:00 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-28 12:06:00 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-28 12:06:00 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-28 12:06:02 Lista spamhaus-drop-v4 atualizada: 1766 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 12:06:03 Lista spamhaus-drop-v6 atualizada: 91 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 12:06:03 Lista atacantes-mais-dados atualizada: 270 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 12:06:04 Lista abuseipdb atualizada: 132892 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 12:06:04 Lista ipsum atualizada: 21570 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 12:06:25 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe116940357 (PID 8052) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe116940357 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28 12:07:14 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28 12:09:43 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:43 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:43 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:43 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:46 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:46 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:48 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:48 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:49 Sentinela: erro ao tratar evento de Processos (4688): The property 'Certeza' cannot be found on this object. Verify that the property exists.
+2026-12-28 12:09:49 ALERTA [Critico] Autoprotecao - Tentativa de desativar o Mais Detect: comando para desligar ou apagar o Mais Detect. Comando: '"C:\Windows\system32\sc.exe" delete MaisDetectReserva' (usuário runnervm4wwbs\mdadm, processo pai C:\Windows\System32\wsmprovhost.exe).
+2026-12-28 12:09:50 Autoproteção: C:\Windows\system32\wsmprovhost.exe não foi excluído (programa da pasta do Windows).
+2026-12-28 12:09:56 Proteção desinstalada (tarefas automáticas, listas, iscas, bloqueios de IP e respostas a ransomware): 6 ações desfeitas, 0 erros.

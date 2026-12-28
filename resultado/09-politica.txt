@@ -1,0 +1,17 @@
+{"Maquina":"runnervm4wwbs","Versao":"0.25.0","Ok":true,"Codigo":0,"Mensagem":"Instalado.","Windows":"Windows Server 2022 Datacenter","Em":"2026-12-28T12:10:24.7117166+00:00"}
+codigo da tarefa: 0
+sentinela  instalada 
+pasta: True
+
+TaskName                    State
+--------                    -----
+Mais Detect               Running
+Mais Detect - Implantação   Ready
+
+
+sobras: 
+versao no painel: 0.25.0
+cliente empresa-teste/Empresa Teste livre 10.99.0.0/24 regra7 Observar essenciais 10.99.0.5
+{"Script":"\\\\runnervm4wwbs\\MaisDetectPacote$\\Instalar-Remoto.ps1","Origem":"\\\\runnervm4wwbs\\MaisDetectPacote$","Status":"\\\\runnervm4wwbs\\MaisDetectStatus$"}
+
+(284 s)

@@ -1,0 +1,31 @@
+codigo: 10
+2026-12-28T12:09:54.2601839+00:00 | R0 | Desfez | Lista de atacantes desfeito: atacantes-mais-dados.
+2026-12-28T12:09:54.1352015+00:00 | R0 | Desfez | Lista de atacantes desfeito: spamhaus-drop-v6.
+2026-12-28T12:09:53.8851367+00:00 | R0 | Desfez | Lista de atacantes desfeito: spamhaus-drop-v4.
+2026-12-28T12:09:52.7900502+00:00 | R0 | Desfez | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2026-12-28T12:09:52.2898850+00:00 | R0 | Desfez | Arquivos-isca desfeito: 6 arquivos-isca.
+2026-12-28T12:09:52.1805277+00:00 | R0 | Desfez | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2026-12-28T12:09:49.9917199+00:00 | R0 | Avisou | Tentativa de desativar o Mais Detect: comando para desligar ou apagar o Mais Detect. Comando: '"C:\Windows\system32\sc.exe" delete MaisDetectReserva' (usuário runnervm4wwbs\mdadm, processo pai C:\Windows\System32\wsmprovhost.exe).
+2026-12-28T12:07:14.2657823+00:00 | R48 | Avisou | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T12:06:25.5747206+00:00 | R27 | Avisou | Possível mineração de criptomoeda: provjobd.exe116940357 (PID 8052) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe116940357 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T12:06:16.3180150+00:00 | R48 | Só registrou | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T12:06:03.2248022+00:00 | R0 | Fez | Lista de atacantes: atacantes-mais-dados. Bloqueio preventivo: 270 redes de Mais Dados
+2026-12-28T12:06:02.9903672+00:00 | R0 | Fez | Lista de atacantes: spamhaus-drop-v6. Bloqueio preventivo: 91 redes de The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)
+2026-12-28T12:06:02.4582877+00:00 | R0 | Fez | Lista de atacantes: spamhaus-drop-v4. Bloqueio preventivo: 1766 redes de The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)
+2026-12-28T12:05:58.0000000 | R0 | Fez | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'empresa-teste', rede liberada: 10.99.0.0/24).
+2026-12-28T12:05:58.9672419+00:00 | R32 | Só registrou | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 6044).
+2026-12-28T12:05:54.1952585+00:00 | R0 | Fez | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T12:05:53.6945239+00:00 | R0 | Fez | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-28T12:05:53.6476550+00:00 | R0 | Fez | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-28T12:05:53.5851467+00:00 | R0 | Fez | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2026-12-28T11:34:00.0000000 | R0 | Avisou | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+2026-12-28T11:34:01.0000000 | R0 | Avisou | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+2026-12-28T11:34:44.0000000 | R0 | Avisou | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-28T11:35:00.0000000 | R0 | Avisou | Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+2026-12-28T12:05:03.0000000 | R0 | Só registrou | Adicionado a grupo: 'runnervm4wwbs\mdadm' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R29 | Avisou | Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm4wwbs\mdadm' adicionado ao grupo 'Administrators' por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R0 | Só registrou | Adicionado a grupo: 'runnervm4wwbs\mdcomum' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R28 | Avisou | Conta criada: Conta 'mdadm' criada por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R28 | Avisou | Conta criada: Conta 'mdcomum' criada por 'runneradmin'.
+
+(80 s)
