@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.25.0'
+$VersaoAgente = '0.25.1'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -310,7 +310,14 @@ if (-not $Analise) {
 $cfg = [ordered]@{ Cliente = ''; Intervalo = 5; IntervaloCompleto = 15; Porta = 8787; Central = ''; ProtecaoAutomatica = $true; SenhaAbrir = $true; ConfigVersao = 2 }
 if (Test-Path $ArqConfig) {
     try {
-        $lido = Get-Content $ArqConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+        # Outro processo pode estar gravando agora: tenta de novo antes de cair nos padrões, que apagariam as escolhas
+        $lido = $null
+        foreach ($vez in 1..5) {
+            try { $lido = Get-Content $ArqConfig -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { if ($vez -eq 5) { throw } }
+            if ($lido) { break }
+            Start-Sleep -Milliseconds 400
+        }
+        if (-not $lido) { throw 'arquivo vazio' }
         foreach ($p in $lido.PSObject.Properties) { $cfg[$p.Name] = $p.Value }
         # Configuração da v0.2 (15 min / 6 h): passa para o novo padrão (5 min / 15 min)
         if ([int]$cfg.ConfigVersao -lt 2) {
@@ -2742,14 +2749,14 @@ function render(){
   viewAlertas(C);
  }else{
   const kv=o=>`<div class="kv">${Object.entries(o||{}).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(Array.isArray(v)?v.join(', '):v)}</div>`).join('')}</div>`;
-  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${st&&st.SenhaAbrir===false?'':'checked'}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
+  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${(saQuer!==null?saQuer:!(st&&st.SenhaAbrir===false))?'checked':''} ${saQuer!==null?'disabled':''}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
    `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
    `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
    `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
-  ligarContas(C);if($('#saLig'))$('#saLig').onchange=async e=>{const v=e.target.checked;e.target.disabled=true;const r=await postJson('/api/senhaabrir',{Ligada:v});if(r.Ok&&st)st.SenhaAbrir=v;saMsg=caixaMsg(r,v?'Senha para abrir ligada':'Senha para abrir desligada','Nada foi alterado');render()};
+  ligarContas(C);if($('#saLig'))$('#saLig').onchange=async e=>{const v=e.target.checked;saQuer=v;e.target.disabled=true;const r=await postJson('/api/senhaabrir',{Ligada:v});saQuer=null;if(r.Ok&&st)st.SenhaAbrir=v;saMsg=caixaMsg(r,v?'Senha para abrir ligada':'Senha para abrir desligada','Nada foi alterado');render()};
  }
 }
-let saMsg='';
+let saMsg='',saQuer=null;
 
 // ---------- Detalhes do achado e falso positivo. A opção fica dentro dos detalhes, de propósito: não é para clicar sem pensar.
 const chAch=a=>a.Categoria+'|'+a.Item;
@@ -4371,7 +4378,8 @@ function Invoke-SalvarRegrasPainel($req) {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
-# Senha para abrir ligada ou desligada nesta máquina. Mudar pede a senha; as outras ações continuam pedindo sempre.
+# Senha para abrir ligada ou desligada nesta máquina. Roda na recepção: no laço principal, o pedido esperava a verificação
+# terminar e a chave voltava sozinha enquanto isso. Mudar pede a senha; as outras ações continuam pedindo sempre.
 function Invoke-SenhaAbrirPainel($req) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     try {
@@ -4382,7 +4390,7 @@ function Invoke-SenhaAbrirPainel($req) {
         $cfg.SenhaAbrir = $corpo.Ligada
         try { $cfg | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8 -ErrorAction Stop }
         catch { $cfg.SenhaAbrir = $antes; throw "Não consegui gravar a opção: $($_.Exception.Message)" }
-        $sync.Sessoes.Clear()
+        if ($corpo.Ligada) { $sync.Sessoes.Clear() }
         $sync.SemSenha = (-not $corpo.Ligada)
         $txt = 'Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.'; $grav = 'Alerta'
         if ($corpo.Ligada) { $txt = 'O Mais Detect pede a senha para abrir nesta máquina.'; $grav = 'Info' }
@@ -5394,6 +5402,10 @@ $Recepcao = {
     if ($d.Trancar) {
         $SenhaDesinstalarSalt = $d.Salt; $SenhaDesinstalarHash = $d.Hash
         Set-Item -Path function:Test-SenhaDesinstalar -Value ([scriptblock]::Create($d.TestSenha))
+        # Ligar ou desligar a senha para abrir: a configuração é a mesma do laço principal, não uma cópia
+        $cfg = $d.Cfg; $ArqConfig = $d.ArqConfig
+        $script:FalhasSenha = 0; $script:SenhaBloqueadaAte = [datetime]::MinValue; $script:SemRegistro = @()
+        foreach ($n in @($d.Funcoes.Keys)) { Set-Item -Path "function:$n" -Value ([scriptblock]::Create($d.Funcoes[$n])) }
     }
     $trava = @{ Falhas = 0; Ate = [datetime]::MinValue }
     function Test-Sessao($req) {
@@ -5481,6 +5493,10 @@ $Recepcao = {
                     $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador); $obj.Add('SenhaAbrir', (-not $sync.SemSenha))
                     Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $obj)
                 }
+                '/api/senhaabrir' {
+                    if (-not $d.Trancar -or $req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
+                    Enviar $ctx 200 'application/json; charset=utf-8' (Invoke-SenhaAbrirPainel $req)
+                }
                 '/api/verificar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
                     if ($req.QueryString['completo'] -eq '1') { $sync.ForcarCompleto = $true } else { $sync.VerificarAgora = $true }
@@ -5550,7 +5566,9 @@ $BuscaIps = {
 function Start-Recepcao {
     if (-not $sync.Sessoes) { $sync.Sessoes = [hashtable]::Synchronized(@{}) }
     $sync.SemSenha = ($cfg.SenhaAbrir -eq $false)   # só o não escrito desliga: valor estranho no arquivo mantém a senha
-    $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
+    $funcoes = @{}
+    foreach ($n in 'Invoke-SenhaAbrirPainel', 'Assert-SenhaPainel', 'Read-Corpo', 'Add-EventoExterno') { $funcoes[$n] = (Get-Item -LiteralPath "function:$n").ScriptBlock.ToString() }
+    $dados = @{ Cfg = $cfg; ArqConfig = $ArqConfig; Funcoes = $funcoes; Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
         Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
         ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); Log = (Join-Path $DirDados 'maisdetect.log') }
     $ps = [powershell]::Create()
@@ -6059,10 +6077,6 @@ try {
                 '/api/alertas/testar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-TestarAlertasPainel $req)
-                }
-                '/api/senhaabrir' {
-                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
-                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SenhaAbrirPainel $req)
                 }
                 '/api/contas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ContasJson) }
                 '/api/contas/alterar' {
