@@ -66,15 +66,16 @@ public partial class Painel {
         J S = I["Sistema"], Q = R["Resumo"]; int cr = Q["Critico"].I, al = Q["Alerta"].I; double nota = R["Pontuacao"].N; var ev = Eventos; var e24 = Eventos24();
         var ach = R["Achados"].L.OrderBy(a => Ui.Peso(a["Status"].S)).ThenBy(a => a["Categoria"].S, StringComparer.Create(Ui.Br, true)).ToList();
         Func<string, int> qt = s => ach.Count(a => a["Status"].S == s);
-        // Coluna principal e coluna da direita (que desce para o fim em janela estreita)
+        // Coluna principal e coluna da direita. Em janela estreita, os três painéis ficam lado a lado logo abaixo dos números: nunca no fim, onde ninguém via
         var esq = new StackPanel(); var lat = Lado(new[] { PainelSaude(R, I, S, qt("OK"), ach.Count), PainelEventos(ev), PainelIps() });
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); var cl = new ColumnDefinition { Width = new GridLength(0) }; g.ColumnDefinitions.Add(cl); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var bl = new Border { BorderBrush = Tema.P("bd"), Child = lat.Item1 }; g.Children.Add(esq); g.Children.Add(bl); int modo = -1;
         Action<double> arruma = w => {
-            int m = w >= 1080 ? 2 : w >= 720 ? 1 : 0; if (m == modo) return; modo = m; bool larga = m == 2;
-            cl.Width = new GridLength(larga ? 306 : 0); Grid.SetColumn(bl, larga ? 1 : 0); Grid.SetRow(bl, larga ? 0 : 1); bl.Margin = new Thickness(larga ? 18 : 0, 0, 0, 0); bl.Padding = new Thickness(larga ? 18 : 0, 0, 0, 0); bl.BorderThickness = new Thickness(larga ? 1 : 0, 0, 0, 0); lat.Item2(m == 1);
+            int m = w >= 1080 ? 3 : w >= 880 ? 2 : w >= 600 ? 1 : 0; if (m == modo) return; modo = m; bool larga = m >= 2; double folga = m == 3 ? 18 : 12;
+            if (larga && bl.Parent != g) { esq.Children.Remove(bl); g.Children.Add(bl); } else if (!larga && bl.Parent == g) { g.Children.Remove(bl); esq.Children.Insert(1, bl); }
+            cl.Width = new GridLength(m == 3 ? 306 : m == 2 ? 264 : 0); Grid.SetColumn(bl, larga ? 1 : 0); bl.Margin = new Thickness(larga ? folga : 0, 0, 0, 0); bl.Padding = new Thickness(larga ? folga : 0, 0, 0, 0); bl.BorderThickness = new Thickness(larga ? 1 : 0, 0, 0, 0); lat.Item2(m == 1);
         };
-        arruma(rol.ActualWidth > 0 ? rol.ActualWidth - 44 : 900); g.SizeChanged += delegate { arruma(g.ActualWidth); }; Add(g); destino = esq;
+        Add(g); destino = esq;
         // Postura e numeros
         string nv = cr > 0 ? "critico" : (al > 0 || nota < 80) ? "alerta" : "ok"; int evc = e24.Count(e => e["Status"].S == "Critico");
         var tit = Ui.T("Postura de segurança", 15, "tx", true, false); var cab = new DockPanel(); var selo = (FrameworkElement)Ui.Selo(nv == "critico" ? "Crítica" : nv == "alerta" ? "Atenção" : "Protegida", nv); selo.Margin = new Thickness(0, 0, 9, 0);
@@ -85,6 +86,7 @@ public partial class Painel {
             Ui.Cartao("Críticos", cr.ToString(), "tx", cr > 0 ? "pedem ação imediata" : "nenhum item crítico", 25, "aviso", "critico"),
             Ui.Cartao("Alertas", al.ToString(), "tx", Ui.Pl(qt("Info"), "informativo", "informativos") + " · " + qt("Erro") + " sem leitura", 25, "sino", "alerta"),
             Ui.Cartao("Eventos 24 h", e24.Count.ToString(), "tx", Ui.Pl(evc, "crítico", "críticos") + " · " + ev.Count + " no histórico", 25, "eventos"))); cab.HorizontalAlignment = HorizontalAlignment.Stretch; ((FrameworkElement)((DockPanel)pp.Child).Children[1]).Margin = new Thickness(0); Add(pp);
+        arruma(rol.ActualWidth > 0 ? rol.ActualWidth - 44 : 900); g.SizeChanged += delegate { arruma(g.ActualWidth); };
         // Historico e situacao lado a lado
         var par = new Grid(); var c2 = new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star), MinWidth = 0 }; par.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.9, GridUnitType.Star) }); par.ColumnDefinitions.Add(c2); par.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); par.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var ph = PainelHistorico(); var ps = PainelSituacao(ach.Count, qt, cr, al); par.Children.Add(ph); par.Children.Add(ps);

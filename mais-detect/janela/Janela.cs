@@ -451,7 +451,7 @@ public partial class Painel : Window {
 
     Painel(string u, string pst, string scr) {
         url = u.EndsWith("/") ? u : u + "/"; pasta = pst; script = scr;
-        Ui.VestirCampos(this); Title = "Mais Detect"; Width = Math.Min(1280, SystemParameters.WorkArea.Width); Height = Math.Min(820, SystemParameters.WorkArea.Height); MinWidth = 820; MinHeight = 480;
+        Ui.VestirCampos(this); Title = "Mais Detect"; Width = Math.Min(1500, SystemParameters.WorkArea.Width); Height = Math.Min(900, SystemParameters.WorkArea.Height); MinWidth = 820; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Tema.P("bg"); FontFamily = new FontFamily("Segoe UI"); FontSize = 13; UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Language = XmlLanguage.GetLanguage("pt-BR");

@@ -4,7 +4,7 @@ Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Na 0.25.1: **a opção da senha para abrir vale na hora.** Com o Mais Detect ocupado numa verificação, o pedido ficava na fila e a chave voltava a aparecer ligada.
+Na 0.25.1: **a opção da senha para abrir vale na hora.** Com o Mais Detect ocupado numa verificação, o pedido ficava na fila e a chave voltava a aparecer ligada. A janela abre maior, e a **Visão geral** já mostra Saúde da máquina, Últimos eventos e IPs bloqueados na abertura, em qualquer tamanho de tela.
 
 Novo na 0.25.0:
 
