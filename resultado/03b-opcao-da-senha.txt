@@ -1,0 +1,10 @@
+sem senha: SENHA:Digite a senha de desinstalação para continuar.
+desligar: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+estado sem entrar: 200
+voltou em 14 s
+janela: False
+NAO ACHEI: Sistema
+config: {"Cliente":"Teste","Intervalo":5,"IntervaloCompleto":15,"Porta":8787,"Central":"","ProtecaoAutomatica":true,"SenhaAbrir":false,"ConfigVersao":2}
+
+pausar sem senha: SENHA:Digite a senha de desinstalação para continuar.
+ligar: O Mais Detect pede a senha para abrir nesta máquina.

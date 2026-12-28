@@ -1,0 +1,5 @@
+antes 6872
+0
+pulso travado: ''
+voltou em 48 s
+depois 6680

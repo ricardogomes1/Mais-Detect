@@ -1,0 +1,5 @@
+janela: True
+digitou
+digitou
+clicou: Recomendações
+menu implantacao fora do controlador: False

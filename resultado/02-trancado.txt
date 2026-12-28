@@ -1,0 +1,7 @@
+status: {"Trancado":true,"Status":"Trancado"}
+api/estado fechado: {"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}
+api/logs fechado: {"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}
+api/recomendacoes fechado: {"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}
+api/implantacao fechado: {"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}
+pulso: {"Laco":0}
+implantacao com senha: {"Disponivel":false,"Motivo":"A implantação em rede só funciona no controlador de domínio."}
