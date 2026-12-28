@@ -1,0 +1,15 @@
+total 14
+2026-12-28T13:51:37.0000000 | R0 | Ação | Info | Fez |  | Senha para abrir: Alterado pelo painel: O Mais Detect pede a senha para abrir nesta máquina.
+2026-12-28T13:50:19.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Registro Remoto em execução
+2026-12-28T13:46:31.9800963+00:00 | R0 | Autoproteção | Alerta | Religou |  | O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28T13:45:52.8570764+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T13:45:06.0000000 | R0 | Ação | Alerta | Avisou |  | Senha para abrir: Alterado pelo painel: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+2026-12-28T13:44:55.1813245+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T13:44:39.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças, sem vigia de mineração). Rede liberada: 10.99.0.0/24.
+2026-12-28T13:44:37.4822970+00:00 | R32 | Regra | Info | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 3496).
+2026-12-28T13:38:47.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2026-12-28T13:39:34.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-28T13:44:34.0342114+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T13:44:33.2252248+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-28T13:44:33.1602190+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-28T13:44:32.9942219+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
