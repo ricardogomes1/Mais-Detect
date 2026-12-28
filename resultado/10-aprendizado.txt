@@ -1,0 +1,31 @@
+inicio 2026-12-28 dias 2026-12-28 programas 39 internet 9 contas 0 envio 9 tamanho 6739
+
+Caminho                                                                                   Primeiro   Dias Ultimo     Internet
+-------                                                                                   --------   ---- ------     --------
+C:\ProgramData\chocolatey\lib\notepadplusplus.install\tools\npp.8.9.9.1.Installer.x64.exe 2026-12-28    1 2026-12-28    False
+C:\Windows\System32\smartscreen.exe                                                       2026-12-28    1 2026-12-28     True
+C:\Windows\System32\SecEdit.exe                                                           2026-12-28    1 2026-12-28    False
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\cvtres.exe                                2026-12-28    1 2026-12-28    False
+C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent                             2026-12-28    1 2026-12-28     True
+
+
+
+
+Dias      : 0
+De        : 14
+Ligada    : 1
+Falta     : 14
+Pronto    : False
+Sujo      : True
+Motivo    : A regra 51 (Registro de eventos do Windows parado) disparou em 28/12/2026. Até 11/01/2027 nenhuma sugestão diminui a proteção.
+LimpoEm   : 2027-01-11
+Inicio    : 2026-12-28
+Programas : 39
+NaRede    : 9
+
+
+
+3912 cpu 2 s mem 138 MB vida 511 s "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE" -command ". 'D:\a\_temp\96cf13d4-073d-4b28-a024-a2d40380db4a.ps1'"
+3068 cpu 16 s mem 94 MB vida 473 s "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+7764 cpu 1 s mem 135 MB vida 472 s "powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+5100 cpu 23 s mem 295 MB vida 461 s "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"

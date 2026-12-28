@@ -1,0 +1,42 @@
+
+Name                  Length
+----                  ------
+2026-12-28.jsonl        6726
+agentes.txt               67
+avisos-dados.txt          90
+base-exclusoes.json       57
+base-inicio.json        1013
+base-remoto.json          12
+base-wmi.json             12
+comportamento.json       760
+contas-vistas.json       200
+redirecionamentos.txt      0
+
+
+== inicio
+Atalho|C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Service Fabric Local Cluster Manager.lnk|Service Fabric Local Cluster Manager.lnk|"C:\Program Files\Microsoft SDKs\Service Fabric\Tools\ServiceFabricLocalClusterManager\ServiceFabricLocalClusterManager.exe" 
+Inicializacao|HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run|AntigoTeste|mshta.exe javascript:close()
+Inicializacao|HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run|AzureArcSetup|C:\Windows\AzureArcSetup\Systray\AzureArcSysTray.exe
+Inicializacao|HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run|SecurityHealth|C:\Windows\system32\SecurityHealthSystray.exe
+raiz|C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp
+raiz|HKLM:\SOFTWARE
+Winlogon|HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon|Shell|explorer.exe
+Winlogon|HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon|Userinit|C:\Windows\system32\userinit.exe,
+== wmi
+== remoto
+== exclusoes
+pasta ou arquivo|D:\ pasta ou arquivo|C:\
+
+Id Estagio  Nota Titulo                                       
+-- -------  ---- ------                                       
+43 Observar      Programa suspeito iniciando com o Windows    
+44 Observar      Tarefa agendada suspeita criada nesta máquina
+45 Ativado       Gatilho escondido no WMI                     
+46 Ativado       Tela de login adulterada                     
+47 Observar      Programa de acesso remoto novo               
+48 Ativado       Exclusão nova no antivírus                   
+49 Observar      Programa do Windows usado para rodar vírus   
+50 Ativado       Word, Excel ou PDF abrindo o prompt          
+51 Ativado       Registro de eventos do Windows parado        
+
+

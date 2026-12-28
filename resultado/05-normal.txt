@@ -1,0 +1,12 @@
+Programas comuns: nenhum aviso de 43 em diante
+Chocolatey installed 3/4 packages. 
+ See the log for details (C:\ProgramData\chocolatey\logs\chocolatey.log).
+
+Warnings:
+ - 7zip.install - 7zip.install v26.6.0 already installed.
+ Use --force to reinstall, specify a version to install, or try upgrade.
+SUCCESS: The scheduled task "TarefaNormal" has successfully been created.
+2026-12-28T12:22:08.8343390+00:00 | R51 | Teste | Info | Só registrou |  | Teste da regra 51 pelo painel: detectado. Nenhuma ação foi feita. | alvo 
+2026-12-28T12:22:08.7873335+00:00 | R19 | Teste | Info | Só registrou |  | Teste da regra 19 pelo painel: detectado. Nenhuma ação foi feita. | alvo 
+2026-12-28T12:22:05.5037648+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso. | alvo exclusao|309f83c0120bad8913e63105f3fbcc7f7f90d1f6a8b59c74ecf685fadbb58426
+2026-12-28T12:21:07.1930648+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\. | alvo 
