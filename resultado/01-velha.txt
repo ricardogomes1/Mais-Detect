@@ -1,0 +1,34 @@
+codigo 0
+15 s
+0.25.1
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2026-12-28T14:23:21.2973332+00:00
+SegundosDesdePulso : 6
+Versao             : 0.15.0
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\Users}
+Contadores         : @{Mineradores=0; FalhasLogin=0; ArquivosCifrados=0; IpsBloqueados=0; EventosArquivo=0; RespostasRansomware=0; ArquivosVerificados=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : Rede: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (Avisou)
+UltimaDeteccaoEm   : 2026-12-28T14:23:21.1553363+00:00
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min True
+2568 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+5560 powershell.exe [Windows PowerShell] "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+5680 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+3484 MaisDetectReserva.exe [ ] "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+Mais Detect [Running] powershell.exe
+Protecao forca bruta [Ready] powershell.exe
+Protecao sentinela [Running] powershell.exe
+C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe

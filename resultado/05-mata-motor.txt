@@ -1,0 +1,6 @@
+voltou em 24 s
+3484 MaisDetectReserva.exe [ ] "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+780 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
+7492 MaisDetect-Protecao.exe [Mais Detect - proteção em tempo real] "C:\Program Files\MaisDetect\programa\MaisDetect-Protecao.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+7196 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Invoke-MDPeriodicTask"
+5964 MaisDetect.exe [Mais Detect - motor] "C:\Program Files\MaisDetect\programa\MaisDetect.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico

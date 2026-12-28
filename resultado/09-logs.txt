@@ -1,0 +1,22 @@
+total 21
+2026-12-28T14:33:35.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Registro Remoto em execução
+2026-12-28T14:28:27.1548615+00:00 | R0 | Autoproteção | Alerta | Religou |  | O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28T14:26:16.2979290+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe1804109370 (PID 4080) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1804109370 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T14:26:07.2247393+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T14:25:25.2942082+00:00 | R0 | Autoproteção | Alerta | Religou |  | O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28T14:24:23.0464157+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe1804109370 (PID 4080) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1804109370 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T14:24:13.5860559+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T14:23:58.0000000 | R0 | Ação | Info | Fez |  | Proteção atualizada: Proteção atualizada para a versão 0.15.1: monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração.
+2026-12-28T14:23:54.5918418+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T14:23:53.7358339+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2026-12-28T14:23:50.7225101+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2026-12-28T14:23:49.8311401+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2026-12-28T14:23:38.7255300+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T14:23:22.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2026-12-28T14:20:11.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2026-12-28T14:21:16.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-28T14:23:20.9872057+00:00 | R32 | Regra | Info | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 1404).
+2026-12-28T14:23:17.1988351+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T14:23:16.4917119+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-28T14:23:16.4217095+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-28T14:23:16.1420205+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min

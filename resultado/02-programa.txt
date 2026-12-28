@@ -1,0 +1,27 @@
+MaisDetect teste: 37
+MaisDetect.exe : Este programa so roda o Mais Detect instalado nesta maquina.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-nome.ps1:53 char:184
++ ... STEXITCODE"; & $q -NoProfile -Command 'Write-Host RODOU' 2>&1; "$n ou ...
++                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Este programa s... nesta maquina.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+MaisDetect outro comando: 87
+MaisDetect-Protecao teste: 37
+MaisDetect-Protecao.exe : Este programa so roda o Mais Detect instalado nesta maquina.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-nome.ps1:53 char:184
++ ... STEXITCODE"; & $q -NoProfile -Command 'Write-Host RODOU' 2>&1; "$n ou ...
++                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Este programa s... nesta maquina.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+MaisDetect-Protecao outro comando: 87
+MaisDetect-Janela teste: 37
+MaisDetect-Janela.exe : Este programa so roda o Mais Detect instalado nesta maquina.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-nome.ps1:53 char:184
++ ... STEXITCODE"; & $q -NoProfile -Command 'Write-Host RODOU' 2>&1; "$n ou ...
++                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Este programa s... nesta maquina.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+MaisDetect-Janela outro comando: 87

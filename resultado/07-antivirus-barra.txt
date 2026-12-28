@@ -1,0 +1,14 @@
+voltou em 12 s
+3484 MaisDetectReserva.exe [ ] "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+3520 MaisDetect-Protecao.exe [Mais Detect - proteção em tempo real] "C:\Program Files\MaisDetect\programa\MaisDetect-Protecao.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+7552 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+Mais Detect [Running] powershell.exe
+Protecao forca bruta [Ready] powershell.exe
+Protecao sentinela [Running] powershell.exe
+marca: 2026-12-28T14:28:26 o MaisDetect.exe foi barrado: Exception calling "Start" with "1" argument(s): "The specified executable is not a valid application for this OS platform."
+atalho: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+janela: False
+3484 MaisDetectReserva.exe [ ] "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+3520 MaisDetect-Protecao.exe [Mais Detect - proteção em tempo real] "C:\Program Files\MaisDetect\programa\MaisDetect-Protecao.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'; Start-MDSentinel"
+7552 powershell.exe [Windows PowerShell] "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+2656 powershell.exe [Windows PowerShell] "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
