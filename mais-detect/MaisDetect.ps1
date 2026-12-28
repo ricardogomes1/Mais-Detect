@@ -33,13 +33,14 @@ param(
     [string]$Central,             # pasta central (ex.: \\servidor\maisdetect) para consolidar vários clientes
     [switch]$UmaVez,              # faz uma verificação completa, grava o JSON e sai
     [switch]$Instalar,            # instala como tarefa agendada (SYSTEM, ao iniciar o Windows)
+    [switch]$LigarModulos,        # com -Instalar: liga os módulos que estiverem desligados, sem perguntar
     [switch]$Desinstalar,
     [switch]$Servico,             # uso interno: modo sem janela, iniciado pela tarefa agendada
     [switch]$SemNavegador,
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.24.0'
+$VersaoAgente = '0.25.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -428,6 +429,37 @@ function Stop-Instalacao([bool]$Falhou) {
         if (-not $SemNavegador) { Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$erroTxt`"" }
     } catch { Write-Host "Não consegui gravar o arquivo de erro: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
+
+function Get-ModuloDesligado($Politica, $Config) {
+    # Módulos que alguém desligou nesta máquina. Atualizar mantém a escolha, por isso o instalador pergunta.
+    $l = @()
+    if ($Politica) {
+        if ($Politica.ListasAmeacas -and $Politica.ListasAmeacas.Ativo -eq $false) { $l += 'Listas de IPs atacantes' }
+        if ($Politica.Ransomware -and $Politica.Ransomware.Ativo -eq $false) { $l += 'Vigia de ransomware' }
+        if ($Politica.Mineracao -and $Politica.Mineracao.Ativo -eq $false) { $l += 'Vigia de mineração' }
+        if ($Politica.BloqueioPausado -eq $true) { $l += 'Bloqueio de IPs (parado)' }
+    }
+    if ($Config.ProtecaoAutomatica -ne $true) { $l += 'Proteção automática' }
+    return , $l
+}
+
+function Enable-TodosModulos($Config) {
+    # Liga tudo e mantém o resto: redes liberadas, limites, estágio das regras e listas escolhidas.
+    $arqPol = Join-Path $DirDados 'policy.json'
+    if (Test-Path -LiteralPath $arqPol) {
+        if ((Import-MDPolicy).BloqueioPausado -eq $true) { Start-MDBlocking -Confirm:$false -ErrorAction Stop | Out-Null }
+        $p = Import-MDPolicy
+        foreach ($g in 'ListasAmeacas', 'Ransomware', 'Mineracao') { $p.$g.Ativo = $true }
+        $tmpPol = Join-Path $DirDados 'politica-ligar.json'
+        try { $p | ConvertTo-Json -Compress -Depth 8 | Set-Content -LiteralPath $tmpPol -Encoding UTF8 -ErrorAction Stop; Install-MDPolicy -Path $tmpPol -Confirm:$false -ErrorAction Stop }
+        finally { Remove-Item -LiteralPath $tmpPol -Force -ErrorAction SilentlyContinue }
+    }
+    $Config.ProtecaoAutomatica = $true
+    $Config | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8
+    # O serviço refaz a proteção ao iniciar, mesmo que a versão seja a mesma.
+    [IO.File]::WriteAllText((Join-Path $DirDados 'refazer-protecao.txt'), (Get-Date).ToString('o'))
+}
+
 if ($Instalar) {
     try { Start-Transcript -Path $ArqInstalacao -Force -ErrorAction Stop | Out-Null } catch { }
     Write-Host "Instalando o Mais Detect $VersaoAgente. Não feche esta janela." -ForegroundColor Cyan
@@ -449,6 +481,21 @@ if ($Instalar) {
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
+        # Instalação por cima com módulo desligado
+        try {
+            $polAtual = $null
+            if (Test-Path -LiteralPath (Join-Path $DirDados 'policy.json')) { $polAtual = Import-MDPolicy }
+            $desl = Get-ModuloDesligado $polAtual $cfg
+            if ($desl.Count -gt 0) {
+                Write-Host "Módulos desligados nesta máquina: $($desl -join ', ')." -ForegroundColor Yellow
+                $ligar = [bool]$LigarModulos
+                if (-not $ligar -and -not $SemNavegador) {
+                    try { $ligar = (Read-Host 'Ligar todos os módulos? As redes liberadas e a configuração continuam iguais. (S/N)').Trim() -match '^(?i)(s|sim|y|yes)$' } catch { $ligar = $false }
+                }
+                if ($ligar) { Enable-TodosModulos $cfg; Write-Host 'Módulos ligados.' -ForegroundColor Green }
+                else { Write-Host 'Continuam desligados. Para ligar depois, use as abas Proteção e Bloqueio.' }
+            }
+        } catch { Write-Host "Aviso: não consegui ligar os módulos: $($_.Exception.Message). Ligue pelas abas Proteção e Bloqueio." -ForegroundColor Yellow }
     }
     if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
     $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
@@ -2795,7 +2842,7 @@ function viewLogs(C){
  if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
 }
 const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
-function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:42},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:51},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
 async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
 const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
 async function logsCsv(){
@@ -4783,11 +4830,12 @@ function Invoke-GarantirProtecao {
     } catch {}
     if ($cfg.ProtecaoAutomatica -ne $true) { return }
     if (Test-Instalando) { return }
+    $refazer = Join-Path $DirDados 'refazer-protecao.txt'   # o instalador ligou módulos que estavam desligados
     if (-not $ProtectOk) { $script:ProtAutoUltimo = "Módulo de proteção indisponível: $ProtectErro"; return }
     if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { $script:ProtAutoUltimo = 'O módulo Protect desta pasta não tem a instalação automática. Atualize a pasta mais-detect-protect.'; return }
     try {
         $st = Get-MDProtectionStatus -ErrorAction Stop
-        $atualizar = ($st.Instalada -eq $true) -and ($st.PrecisaAtualizar -eq $true)
+        $atualizar = ($st.Instalada -eq $true) -and (($st.PrecisaAtualizar -eq $true) -or [IO.File]::Exists($refazer))
         if ($st.Instalada -eq $true -and -not $atualizar) { $script:ProtAutoUltimo = ('{0}: proteção conferida, ativa.' -f (Get-Date -Format 'dd/MM HH:mm')); return }
         $pol = $null
         try { $pol = Import-MDPolicy } catch {}
@@ -4824,6 +4872,7 @@ function Invoke-GarantirProtecao {
         } else {
             Start-InstalacaoProtecao $paramsInst 'auto' 'Proteção ativada' "Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente '$id', rede liberada: $($redes -join ', '))."
         }
+        if ([IO.File]::Exists($refazer)) { Remove-Item -LiteralPath $refazer -Force -ErrorAction SilentlyContinue }
         $script:ProtAutoUltimo = ('{0}: instalando a proteção em segundo plano...' -f (Get-Date -Format 'dd/MM HH:mm'))
     } catch {
         $script:ProtAutoUltimo = ('{0}: falha ao ativar a proteção: {1}' -f (Get-Date -Format 'dd/MM HH:mm'), $_.Exception.Message)
