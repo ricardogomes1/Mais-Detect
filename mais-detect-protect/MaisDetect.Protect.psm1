@@ -5878,6 +5878,7 @@ function Invoke-MDSelfGuard {
 $script:MDPainelSemResposta = 0
 $script:MDPainelReligado = @()
 $script:MDPainelAvisado = [datetime]::MinValue
+$script:MDPainelVivoEm = [datetime]::MinValue
 
 function Get-MDPanelPort {
     try {
@@ -5970,7 +5971,7 @@ function Invoke-MDPanelWatchdog {
         if ([IO.File]::Exists($pausa) -and ((Get-Date) - [IO.File]::GetLastWriteTime($pausa)).TotalMinutes -lt 15) { return '' }
         $porta = Get-MDPanelPort
         $sit = Get-MDPanelState $porta
-        if ($sit -eq 'Vivo') { $script:MDPainelSemResposta = 0; return '' }
+        if ($sit -eq 'Vivo') { $script:MDPainelSemResposta = 0; $script:MDPainelVivoEm = Get-Date; return '' }
         $script:MDPainelSemResposta++
         if ($Insistir) {
             for ($i = 0; $i -lt 2; $i++) { Start-Sleep -Seconds 10; $sit = Get-MDPanelState $porta 8000; if ($sit -eq 'Vivo') { return '' }; $script:MDPainelSemResposta++ }
@@ -5985,8 +5986,8 @@ function Invoke-MDPanelWatchdog {
         }
         $proc = @(Get-MDPanelProcess)
         if ($proc.Count -gt 0) {
-            # Partindo agora: numa máquina lenta leva alguns minutos até atender
-            $novo = @($proc | Where-Object { $_.CreationDate -and ($agora - [datetime]$_.CreationDate).TotalMinutes -lt 5 }).Count -gt 0
+            # Partindo agora: numa máquina lenta leva alguns minutos até atender. Quem já atendeu e parou não está partindo.
+            $novo = @($proc | Where-Object { $_.CreationDate -and [datetime]$_.CreationDate -gt $script:MDPainelVivoEm -and ($agora - [datetime]$_.CreationDate).TotalMinutes -lt 5 }).Count -gt 0
             if ($novo -or $script:MDPainelSemResposta -lt 3) { return '' }
         }
         # Vários seguidos: algo está derrubando o motor. Continua religando, mas sem gastar a máquina.

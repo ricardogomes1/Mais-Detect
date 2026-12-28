@@ -254,6 +254,7 @@ public partial class Painel {
     static readonly Dictionary<string, string> NomeInv = new Dictionary<string, string> { { "Maquina", "Máquina" }, { "Dominio", "Domínio" }, { "ParteDeDominio", "Faz parte de domínio" }, { "SO", "Windows" }, { "Versao", "Versão" }, { "UltimoBoot", "Ligada desde" }, { "MemoriaGB", "Memória (GB)" }, { "Antivirus", "Antivírus" }, { "TempoReal", "Tempo real" }, { "ProtecaoAdulteracao", "Proteção contra adulteração" }, { "IdadeAssinaturas", "Idade das assinaturas (dias)" }, { "UltimaVarreduraDias", "Última varredura (dias)" } };
     void TelaSistema(J I) {
         Func<J, UIElement> kv = o => Ui.Kv(o.Pares.SelectMany(p => { string n; return new object[] { NomeInv.TryGetValue(p.Key, out n) ? n : p.Key, Regex.IsMatch(p.Value.S ?? "", @"^\d{4}-\d\d-\d\dT") ? Ui.Data(p.Value) : p.Value.Ou("-") }; }).ToArray());
+        Add(Ui.Aviso(saMsg)); if (st != null) Add(Ui.Box(Ui.T("Senha para abrir", 15, "tx", true), Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", "Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.", !st["SenhaAbrir"].Falso, SenhaAbrir)));
         Add(Ui.Box(Ui.T("Sistema", 15, "tx", true), kv(I["Sistema"]))); Add(Ui.Box(Ui.T("Defender", 15, "tx", true), kv(I["Defender"])));
         Add(Ui.H3("Firewall")); Add(Ui.Tabela("Perfil|Ativo|Entrada padrão", "*|*|*", I["Firewall"].L.Select(f => new object[] { f["Perfil"].S, f["Ativo"].B ? Ui.T("Sim") : Ui.T("Não", 13, "critico", true), f["EntradaPadrao"].S }).ToList()));
         Add(Ui.Box(Ui.T("Administradores", 15, "tx", true), Ui.T(I["Administradores"].Ou("-")))); Add(Ui.H3("Contas locais"));
@@ -269,6 +270,11 @@ public partial class Painel {
             var av = des.Where(c => c["Sessao"].B).Select(c => c["Nome"].S + " está com sessão aberta: ela continua até sair, depois não entra mais.").Concat(des.Where(c => c["Servicos"].B).Select(c => "Os serviços que usam " + c["Nome"].S + " param de iniciar: " + c["Servicos"].S + ".")).ToList(); if (des.Count > 0) av.Add("Quem estiver desabilitado não entra mais nesta máquina, nem pela Área de Trabalho Remota.");
             Add(Ui.Aviso("al", Ui.Junta(" · ", des.Count > 0 ? "Desabilitar: " + nm(des) : "", hab.Count > 0 ? "Habilitar: " + nm(hab) : ""), string.Join("\n", av), Ui.Linha(Ui.Btn(contasOcup ? "Aplicando..." : "Aplicar", AplicarContas, true, !contasOcup), Ui.Btn("Cancelar", delegate { contasMud.Clear(); Render(); }, false, !contasOcup))));
         }
+    }
+    Msg saMsg;
+    async void SenhaAbrir(bool v) {
+        var r = await Post("api/senhaabrir", new Obj().P("Ligada", v)); saMsg = new Msg(r["Ok"].B ? "ok" : "er", r["Ok"].B ? (v ? "Senha para abrir ligada" : "Senha para abrir desligada") : "Nada foi alterado", r["Mensagem"].S);
+        try { st = await Get("api/status", 30000); } catch (Exception e) { Log("Senha para abrir: " + e.Message); } if (st["Trancado"].B) { saMsg = null; Trancar(true); } Render();
     }
     async void AplicarContas() {
         contasOcup = true; Render(); var r = await Post("api/contas/alterar", new Obj().P("Contas", contasMud.Select(p => new Obj().P("Sid", p.Key).P("Ativa", p.Value)).ToArray()));

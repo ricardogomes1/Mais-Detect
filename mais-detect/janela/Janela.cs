@@ -496,7 +496,7 @@ public partial class Painel : Window {
         dir.SizeChanged += delegate { dir.Clip = new RectangleGeometry(new Rect(0, 0, dir.ActualWidth, dir.ActualHeight), 20, 20); txNav.Visibility = dir.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; trilha.Visibility = dir.ActualWidth < 700 ? Visibility.Collapsed : Visibility.Visible; };
         faixa = new Border { Margin = new Thickness(22, 12, 22, 0), Visibility = Visibility.Collapsed }; DockPanel.SetDock(faixa, Dock.Top); dir.Children.Add(faixa);
         C = new StackPanel { Margin = new Thickness(22, 16, 11, 8) }; destino = C; rol = Ui.Rolagem(C); dir.Children.Add(rol); rol.ScrollChanged += delegate { double m = rol.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : 22; if (C.Margin.Right != m) C.Margin = new Thickness(22, 16, m, 8); };
-        var tv = MontarTrava(logo); Grid.SetColumnSpan(tv, 2); raiz.Children.Add(tv); atrasDaTrava = new UIElement[] { lado, folha }; Trancar(sessao == "");
+        var tv = MontarTrava(logo); Grid.SetColumnSpan(tv, 2); raiz.Children.Add(tv); atrasDaTrava = new UIElement[] { lado, folha }; Trancar(sessao == ""); PedirSenha(false);
         Content = raiz;
         ArrumarMenu(); Render();
         Loaded += delegate {
@@ -561,9 +561,13 @@ public partial class Painel : Window {
         trava.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; foreach (var x in atrasDaTrava) x.Visibility = sim ? Visibility.Hidden : Visibility.Visible;
         if (sim) { sessao = ""; travaSenha.Clear(); travaSenha.Focus(); }
     }
+    // O campo so aparece quando o Mais Detect responde que pede senha: ha maquinas em que essa opcao esta desligada
+    void PedirSenha(bool sim) {
+        if (sim == (travaSenha.Visibility == Visibility.Visible)) return; travaSenha.Visibility = travaOk.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; if (sim) { travaTexto.Text = "Digite a senha para abrir."; travaSenha.Focus(); } else travaTexto.Text = "Conectando...";
+    }
     async void Entrar() {
         string s = travaSenha.Password; if (s == "" || !travaOk.IsEnabled) return;
-        travaOk.IsEnabled = travaSenha.IsEnabled = false; travaErro.Text = "Conferindo..."; J r = null; var t0 = DateTime.Now; bool avisou = false;
+        travaOk.IsEnabled = travaSenha.IsEnabled = false; travaErro.Foreground = Tema.P("mut"); travaErro.Text = "Conferindo..."; J r = null; var t0 = DateTime.Now; bool avisou = false;
         // Motor encerrado ou travado: o vigia religa. A janela espera com a senha digitada e entra sozinha.
         while (r == null && (DateTime.Now - t0).TotalMinutes < 6 && !fechada) {
             try { r = await Task.Run(() => J.Ler(Http("api/entrar", "{}", s, 30000))); }
@@ -571,7 +575,7 @@ public partial class Painel : Window {
             if (r == null) { travaErro.Text = "O Mais Detect parou e está sendo religado. Não precisa digitar de novo: ele abre sozinho assim que voltar."; travaLigar.Visibility = Visibility.Visible; await Task.Delay(3000); }
         }
         if (fechada) return;
-        travaOk.IsEnabled = travaSenha.IsEnabled = true; if (r != null) travaLigar.Visibility = Visibility.Collapsed;
+        travaOk.IsEnabled = travaSenha.IsEnabled = true; travaErro.Foreground = Tema.P("critico"); if (r != null) travaLigar.Visibility = Visibility.Collapsed;
         travaErro.Text = r == null ? "O Mais Detect não voltou. Reinicie o Windows ou rode o Instalar-MaisDetect de novo." : r["Mensagem"].S;
         if (r != null && r["Ok"].B) { Trancar(false); Status(); } else { travaSenha.Clear(); travaSenha.Focus(); }
     }
@@ -630,7 +634,7 @@ public partial class Painel : Window {
             st = await Get("api/status", 30000); falhas = 0;
             if (st["Trancado"].B) {
                 if (versaoIni == "") versaoIni = versaoAgora;
-                if (!Trancada) Trancar(true);
+                if (!Trancada) Trancar(true); PedirSenha(true);
                 offline = false; if (travaOk.IsEnabled) { travaTexto.Text = "Digite a senha para abrir."; travaLigar.Visibility = Visibility.Collapsed; travaLigar.IsEnabled = true; } ocupadoStatus = false; ultStatus = DateTime.Now; return;
             }
             if (Trancada) Trancar(false);

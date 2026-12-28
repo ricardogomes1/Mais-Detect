@@ -838,7 +838,7 @@ Describe 'Vigia do motor' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
         InModuleScope MaisDetect.Protect {
-            $script:MDPainelSemResposta = 0; $script:MDPainelReligado = @(); $script:MDPainelAvisado = [datetime]::MinValue
+            $script:MDPainelSemResposta = 0; $script:MDPainelReligado = @(); $script:MDPainelAvisado = [datetime]::MinValue; $script:MDPainelVivoEm = [datetime]::MinValue
             Mock Read-MDGuardState { @{ Ativa = $true; Servico = $true; Tarefas = @([pscustomobject]@{ Nome = 'Mais Detect' }); Arquivos = @() } }
             Mock Restart-MDPanel { }
             Mock Write-MDAlert { }
@@ -887,6 +887,10 @@ Describe 'Vigia do motor' {
             Mock Get-MDPanelState { 'Parado' }
             Mock Get-MDPanelProcess { [pscustomobject]@{ ProcessId = 9; CreationDate = (Get-Date).AddSeconds(-40) } }
             foreach ($i in 1..4) { Invoke-MDPanelWatchdog | Should -BeNullOrEmpty }
+            # Já tinha atendido depois de abrir: não está partindo, travou
+            $script:MDPainelVivoEm = (Get-Date).AddSeconds(-10)
+            Invoke-MDPanelWatchdog | Should -Be 'estava travado, sem responder'
+            $script:MDPainelReligado = @()
             Mock Get-MDPanelProcess { }
             Set-MDPanelPause
             Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
@@ -896,8 +900,8 @@ Describe 'Vigia do motor' {
             Mock Read-MDGuardState { @{ Ativa = $true; Tarefas = @([pscustomobject]@{ Nome = 'Mais Detect' }); Arquivos = @() } }
             Mock Get-MDPanelState { 'Outro' }
             Invoke-MDPanelWatchdog; Invoke-MDPanelWatchdog
-            Should -Invoke Restart-MDPanel -Times 0 -Exactly
-            Should -Invoke Write-MDAlert -Times 1 -Exactly
+            Should -Invoke Restart-MDPanel -Times 1 -Exactly
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -like 'Outro programa*' }
         }
     }
     It 'derrubado várias vezes vira alerta crítico e depois espaça' {

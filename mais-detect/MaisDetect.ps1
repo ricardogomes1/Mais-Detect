@@ -307,7 +307,7 @@ if (-not $Analise) {
         }
     }
 }
-$cfg = [ordered]@{ Cliente = ''; Intervalo = 5; IntervaloCompleto = 15; Porta = 8787; Central = ''; ProtecaoAutomatica = $true; ConfigVersao = 2 }
+$cfg = [ordered]@{ Cliente = ''; Intervalo = 5; IntervaloCompleto = 15; Porta = 8787; Central = ''; ProtecaoAutomatica = $true; SenhaAbrir = $true; ConfigVersao = 2 }
 if (Test-Path $ArqConfig) {
     try {
         $lido = Get-Content $ArqConfig -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -2742,13 +2742,14 @@ function render(){
   viewAlertas(C);
  }else{
   const kv=o=>`<div class="kv">${Object.entries(o||{}).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(Array.isArray(v)?v.join(', '):v)}</div>`).join('')}</div>`;
-  C.innerHTML=`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
+  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${st&&st.SenhaAbrir===false?'':'checked'}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
    `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
    `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
    `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
-  ligarContas(C);
+  ligarContas(C);if($('#saLig'))$('#saLig').onchange=async e=>{const v=e.target.checked;e.target.disabled=true;const r=await postJson('/api/senhaabrir',{Ligada:v});if(r.Ok&&st)st.SenhaAbrir=v;saMsg=caixaMsg(r,v?'Senha para abrir ligada':'Senha para abrir desligada','Nada foi alterado');render()};
  }
 }
+let saMsg='';
 
 // ---------- Detalhes do achado e falso positivo. A opção fica dentro dos detalhes, de propósito: não é para clicar sem pensar.
 const chAch=a=>a.Categoria+'|'+a.Item;
@@ -4370,6 +4371,27 @@ function Invoke-SalvarRegrasPainel($req) {
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 
+# Senha para abrir ligada ou desligada nesta máquina. Mudar pede a senha; as outras ações continuam pedindo sempre.
+function Invoke-SenhaAbrirPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        $corpo = Read-Corpo $req
+        if ($null -eq $corpo -or $corpo.Ligada -isnot [bool]) { throw 'Pedido inválido.' }
+        Assert-SenhaPainel $req
+        $antes = $cfg.SenhaAbrir
+        $cfg.SenhaAbrir = $corpo.Ligada
+        try { $cfg | ConvertTo-Json -Compress | Set-Content -Path $ArqConfig -Encoding UTF8 -ErrorAction Stop }
+        catch { $cfg.SenhaAbrir = $antes; throw "Não consegui gravar a opção: $($_.Exception.Message)" }
+        $sync.Sessoes.Clear()
+        $sync.SemSenha = (-not $corpo.Ligada)
+        $txt = 'Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.'; $grav = 'Alerta'
+        if ($corpo.Ligada) { $txt = 'O Mais Detect pede a senha para abrir nesta máquina.'; $grav = 'Info' }
+        Add-EventoExterno $grav 'Senha para abrir' "Alterado pelo painel: $txt"
+        $o.Add('Ok', $true); $o.Add('Mensagem', $txt)
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
 $script:TesteRegras = $null
 function Get-TesteRegrasJson([bool]$Iniciar) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
@@ -5424,7 +5446,7 @@ $Recepcao = {
                 Enviar $ctx 200 'application/json; charset=utf-8' ('{"Laco":' + $laco + '}')
                 continue
             }
-            if ($d.Trancar -and $rota -ne '/') {
+            if ($d.Trancar -and -not $sync.SemSenha -and $rota -ne '/') {
                 if ($rota -eq '/api/entrar') { Entrar $ctx; continue }
                 if (-not (Test-Sessao $req)) {
                     if ($rota -eq '/api/status') { Enviar $ctx 200 'application/json; charset=utf-8' '{"Trancado":true,"Status":"Trancado"}' } else { Enviar $ctx 401 'application/json; charset=utf-8' '{"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}' }
@@ -5456,7 +5478,7 @@ $Recepcao = {
                     $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
                     $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
                     $obj.Add('Ocupado', $ocupado); $obj.Add('OcupadoSegundos', $seg)
-                    $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador)
+                    $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador); $obj.Add('SenhaAbrir', (-not $sync.SemSenha))
                     Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $obj)
                 }
                 '/api/verificar' {
@@ -5527,6 +5549,7 @@ $BuscaIps = {
 }
 function Start-Recepcao {
     if (-not $sync.Sessoes) { $sync.Sessoes = [hashtable]::Synchronized(@{}) }
+    $sync.SemSenha = ($cfg.SenhaAbrir -eq $false)   # só o não escrito desliga: valor estranho no arquivo mantém a senha
     $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
         Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
         ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); Log = (Join-Path $DirDados 'maisdetect.log') }
@@ -6036,6 +6059,10 @@ try {
                 '/api/alertas/testar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
                     Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-TestarAlertasPainel $req)
+                }
+                '/api/senhaabrir' {
+                    if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                    Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SenhaAbrirPainel $req)
                 }
                 '/api/contas' { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ContasJson) }
                 '/api/contas/alterar' {
