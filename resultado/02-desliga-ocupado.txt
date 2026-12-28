@@ -1,0 +1,19 @@
+janela: True
+digitou
+aba Sistema: On ativa=True
+antes: On ativa=True | ocupado '' 0 s SenhaAbrir=True
+durante: Off ativa=False
+5 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+10 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+15 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+20 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+25 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+30 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+35 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+40 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+45 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+50 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+55 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+60 s: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+config: {"Cliente":"Teste","Intervalo":5,"IntervaloCompleto":15,"Porta":8787,"Central":"","ProtecaoAutomatica":true,"SenhaAbrir":false,"ConfigVersao":2}
+

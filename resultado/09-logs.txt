@@ -1,0 +1,20 @@
+total 19
+2026-12-28T13:51:27.0000000 | R0 | Ação | Info | Fez |  | Senha para abrir: Alterado pelo painel: O Mais Detect pede a senha para abrir nesta máquina.
+2026-12-28T13:50:18.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T13:50:09.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Atualizações pendentes
+2026-12-28T13:46:47.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T13:46:28.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Atualizações pendentes
+2026-12-28T13:46:24.2392239+00:00 | R0 | Autoproteção | Alerta | Religou |  | O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28T13:45:45.1356184+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T13:44:56.0000000 | R0 | Ação | Alerta | Avisou |  | Senha para abrir: Alterado pelo painel: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+2026-12-28T13:44:46.2305963+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T13:44:41.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T13:44:30.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças, sem vigia de mineração). Rede liberada: 10.99.0.0/24.
+2026-12-28T13:44:29.6803065+00:00 | R32 | Regra | Info | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 8592).
+2026-12-28T13:35:31.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+2026-12-28T13:35:32.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+2026-12-28T13:36:54.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+2026-12-28T13:44:26.9606413+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T13:44:26.4932751+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 4 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-28T13:44:26.4562670+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-28T13:44:26.3312814+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min

@@ -1,0 +1,6 @@
+codigo 0
+7 s
+0.25.1
+janela: True
+aba Sistema: Off ativa=True
+por cima: Off ativa=True | ocupado '' 0 s SenhaAbrir=False

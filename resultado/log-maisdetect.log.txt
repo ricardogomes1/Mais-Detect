@@ -1,0 +1,37 @@
+﻿[28/12 13:44:19] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 13:44:19] Iniciando verificação rápida...
+[28/12 13:44:28] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[28/12 13:44:28] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[28/12 13:44:28] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[28/12 13:44:29] Painel atualizado (20 KB).
+[28/12 13:44:29] Verificação concluída em 10s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 13:44:29] Iniciando verificação completa...
+[28/12 13:44:29] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 13:44:41] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 13:44:41] Painel atualizado (23 KB).
+[28/12 13:44:41] Verificação concluída em 12s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 13:44:53] Iniciando verificação completa...
+[28/12 13:44:54] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 13:45:00] [Alerta] Senha para abrir: Alterado pelo painel: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+[28/12 13:45:00] Painel atualizado (23 KB).
+[28/12 13:45:00] Verificação concluída em 7s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 13:46:25] Painel atualizado (23 KB).
+[28/12 13:46:25] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 13:46:25] Iniciando verificação rápida...
+[28/12 13:46:28] Painel atualizado (22 KB).
+[28/12 13:46:28] Verificação concluída em 4s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 13:46:28] Iniciando verificação completa...
+[28/12 13:46:29] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 13:46:47] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 13:46:47] Painel atualizado (24 KB).
+[28/12 13:46:47] Verificação concluída em 19s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 13:50:05] Painel atualizado (24 KB).
+[28/12 13:50:05] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 13:50:05] Iniciando verificação rápida...
+[28/12 13:50:10] Painel atualizado (23 KB).
+[28/12 13:50:10] Verificação concluída em 4s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 13:50:10] Iniciando verificação completa...
+[28/12 13:50:10] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 13:50:18] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 13:50:18] Painel atualizado (25 KB).
+[28/12 13:50:18] Verificação concluída em 8s. Pontuação 54 | críticos 1 | alertas 18

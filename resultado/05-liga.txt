@@ -1,0 +1,18 @@
+antes: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+durante: On ativa=False
+5 s: On ativa=True | ocupado ''  s SenhaAbrir=
+10 s: On ativa=True | ocupado ''  s SenhaAbrir=
+15 s: On ativa=True | ocupado ''  s SenhaAbrir=
+20 s: On ativa=True | ocupado ''  s SenhaAbrir=
+25 s: On ativa=True | ocupado ''  s SenhaAbrir=
+30 s: On ativa=True | ocupado ''  s SenhaAbrir=
+35 s: On ativa=True | ocupado ''  s SenhaAbrir=
+40 s: On ativa=True | ocupado ''  s SenhaAbrir=
+45 s: On ativa=True | ocupado ''  s SenhaAbrir=
+50 s: On ativa=True | ocupado ''  s SenhaAbrir=
+55 s: On ativa=True | ocupado ''  s SenhaAbrir=
+60 s: On ativa=True | ocupado ''  s SenhaAbrir=
+config: {"Cliente":"Teste","Intervalo":5,"IntervaloCompleto":15,"Porta":8787,"Central":"","ProtecaoAutomatica":true,"SenhaAbrir":true,"ConfigVersao":2}
+
+janela: True
+status: {"Trancado":true,"Status":"Trancado"}

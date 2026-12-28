@@ -1,0 +1,5 @@
+janela: True
+aba Sistema: Off ativa=True
+voltou em 6 s
+depois de religar: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
+3 min depois: Off ativa=True | ocupado '' 0 s SenhaAbrir=False
