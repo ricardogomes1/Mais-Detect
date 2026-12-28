@@ -834,6 +834,37 @@ Describe 'Autoproteção' {
     }
 }
 
+Describe 'Nome no Gerenciador de Tarefas' {
+        BeforeEach { InModuleScope MaisDetect.Protect {
+            $script:pfAntes = $env:ProgramFiles; $env:ProgramFiles = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory((Get-MDProgramFolder)); [void][IO.Directory]::CreateDirectory((Get-MDGuardFolder))
+            foreach ($n in $script:MDProgramas) { [IO.File]::WriteAllText((Join-Path (Get-MDProgramFolder) "$n.exe"), 'x') }
+            foreach ($a in 'sem-programa.txt', 'falhas-programa.txt') { [IO.File]::Delete((Join-Path (Get-MDGuardFolder) $a)) }
+        } }
+        AfterEach { InModuleScope MaisDetect.Protect { foreach ($a in 'sem-programa.txt', 'falhas-programa.txt') { [IO.File]::Delete((Join-Path (Get-MDGuardFolder) $a)) }; $env:ProgramFiles = $script:pfAntes } }
+        It 'motor e Sentinela usam o programa próprio; o resto segue no powershell.exe' { InModuleScope MaisDetect.Protect {
+            Get-MDTaskProgram 'Mais Detect' | Should -BeLike '*MaisDetect.exe'
+            Get-MDTaskProgram $script:MDSentinelTask | Should -BeLike '*MaisDetect-Protecao.exe'
+            Get-MDTaskProgram 'Protecao forca bruta' | Should -Be 'powershell.exe'
+        } }
+        It 'programa apagado ou barrado volta para o powershell.exe' { InModuleScope MaisDetect.Protect {
+            [IO.File]::Delete((Join-Path (Get-MDProgramFolder) 'MaisDetect.exe'))
+            Get-MDTaskProgram 'Mais Detect' | Should -Be 'powershell.exe'
+            Test-MDProgram | Should -Be $false
+            Get-MDTaskProgram $script:MDSentinelTask | Should -Be 'powershell.exe'
+        } }
+        It 'três quedas em 1 hora desistem do programa' { InModuleScope MaisDetect.Protect {
+            Mock Test-MDProgram { $true }
+            Add-MDProgramFail 'Mais Detect'; Add-MDProgramFail 'Mais Detect'; Get-MDTaskProgram 'Mais Detect' | Should -BeLike '*MaisDetect.exe'
+            Add-MDProgramFail 'Mais Detect'; Get-MDTaskProgram 'Mais Detect' | Should -Be 'powershell.exe'
+        } }
+        It 'só o caminho instalado vale como programa próprio' { InModuleScope MaisDetect.Protect {
+            Test-MDOwnProgram (Join-Path (Get-MDProgramFolder) 'MaisDetect.exe') | Should -Be $true
+            Test-MDOwnProgram 'C:\Temp\MaisDetect.exe' | Should -Be $false
+            Test-MDOwnProgram '' | Should -Be $false
+        } }
+}
+
 Describe 'Vigia do motor' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)

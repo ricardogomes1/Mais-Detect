@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.25.1'
+$VersaoAgente = '0.25.2'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -96,6 +96,14 @@ function Get-JanelaPainel {
 function Get-ArgumentosJanela([string]$Arquivo, [string]$Endereco) {
     return "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Arquivo`" -Url `"$Endereco`""
 }
+# Programa que dá nome à janela no Gerenciador de Tarefas; sem ele (ou se o antivírus barrar), o powershell.exe
+function Get-ProgramaJanela([string]$Janela) {
+    $inst = Join-Path $env:ProgramFiles 'MaisDetect'
+    $exe = Join-Path $inst 'programa\MaisDetect-Janela.exe'
+    if ($Janela -eq (Join-Path $inst 'MaisDetect.Janela.ps1') -and [IO.File]::Exists($exe) -and -not [IO.File]::Exists((Join-Path $env:ProgramData 'MaisDetect\guarda\sem-programa.txt'))) { return $exe }
+    return (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+}
+$FiltroMd = "Name='powershell.exe' OR Name='MaisDetect.exe' OR Name='MaisDetect-Janela.exe'"
 # Atalho da Área de Trabalho: abre a janela própria. Sem ela, ou se o Windows não criar o atalho, vale o endereço do painel.
 function New-AtalhoPainel([string]$Janela, [string]$Endereco) {
     $area = Join-Path $env:PUBLIC 'Desktop'
@@ -105,7 +113,7 @@ function New-AtalhoPainel([string]$Janela, [string]$Endereco) {
         try {
             $sh = New-Object -ComObject WScript.Shell
             $a = $sh.CreateShortcut($lnk)
-            $a.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $a.TargetPath = Get-ProgramaJanela $Janela
             $a.Arguments = Get-ArgumentosJanela $Janela $Endereco
             $a.WorkingDirectory = Split-Path -Parent $Janela
             $a.IconLocation = (Join-Path (Split-Path -Parent $Janela) 'janela\maisdetect.ico') + ',0'
@@ -123,8 +131,8 @@ function New-AtalhoPainel([string]$Janela, [string]$Endereco) {
 function Stop-JanelaPainel {
     $filtro = { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.Janela.ps1*' }
     $ids = @()
-    try { $ids = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
-    catch { try { $ids = @(Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch { } }
+    try { $ids = @(Get-CimInstance Win32_Process -Filter $FiltroMd -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
+    catch { try { $ids = @(Get-WmiObject Win32_Process -Filter $FiltroMd -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch { } }
     foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
     if ($ids.Count) { Start-Sleep -Seconds 1 }
 }
@@ -149,7 +157,8 @@ function Open-Painel([string]$Endereco, [switch]$Conferir, [string]$Atalho) {
         # Pelo atalho a janela abre como o usuário comum, e não como administrador
         $daJanela = @()
         if ($Atalho -like '*.lnk') { $daJanela += , @((Join-Path $env:SystemRoot 'explorer.exe'), "`"$Atalho`"", 'janela') }
-        $daJanela += , @('powershell.exe', (Get-ArgumentosJanela $janela $Endereco), 'janela')
+        $daJanela += , @((Get-ProgramaJanela $janela), (Get-ArgumentosJanela $janela $Endereco), 'janela')
+        if ($daJanela[-1][0] -like '*MaisDetect-Janela.exe') { $daJanela += , @((Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'), (Get-ArgumentosJanela $janela $Endereco), 'janela') }
         $formas = @($daJanela + $formas)
     }
     foreach ($f in $formas) {
@@ -157,7 +166,7 @@ function Open-Painel([string]$Endereco, [switch]$Conferir, [string]$Atalho) {
         $espera = 12
         if ($ehJanela) { $espera = 25 }
         try {
-            if ($f[0] -eq 'powershell.exe') { Start-Process -FilePath $f[0] -ArgumentList $f[1] -WindowStyle Hidden -ErrorAction Stop }
+            if ($ehJanela -and $f[0] -notlike '*\explorer.exe') { Start-Process -FilePath $f[0] -ArgumentList $f[1] -WindowStyle Hidden -ErrorAction Stop }
             elseif ($f[1]) { Start-Process -FilePath $f[0] -ArgumentList $f[1] -ErrorAction Stop } else { Start-Process -FilePath $f[0] -ErrorAction Stop }
         } catch { Write-Host "Não abriu por $($f[0]): $($_.Exception.Message)" -ForegroundColor DarkGray; continue }
         if (-not $Conferir) { return $true }
@@ -201,8 +210,8 @@ function Wait-Painel([string]$Endereco, [int]$Segundos, [string]$Versao) {
 function Stop-PainelAntigo([int]$PortaPainel) {
     $ids = @()
     $filtro = { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.ps1*' -and "$($_.CommandLine)" -notlike '*-Analise*' -and "$($_.CommandLine)" -notlike '*-Instalar*' }
-    try { $ids += @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
-    catch { try { $ids += @(Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch {} }
+    try { $ids += @(Get-CimInstance Win32_Process -Filter $FiltroMd -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) }
+    catch { try { $ids += @(Get-WmiObject Win32_Process -Filter $FiltroMd -ErrorAction Stop | Where-Object $filtro | ForEach-Object { [int]$_.ProcessId }) } catch {} }
     # Quem segura a porta do painel no HTTP do Windows, mesmo que o WMI não responda
     try {
         $pids = @()
@@ -215,7 +224,7 @@ function Stop-PainelAntigo([int]$PortaPainel) {
     foreach ($id in @($ids | Sort-Object -Unique)) {
         if ($id -eq $PID) { continue }
         $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($p -and $p.ProcessName -eq 'powershell') { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        if ($p -and $p.ProcessName -in 'powershell', 'MaisDetect', 'MaisDetect-Janela') { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -559,6 +568,25 @@ if ($Instalar) {
             if ($LASTEXITCODE -ne 0) { Write-Host "Aviso: a janela não ficou pronta agora e será montada ao abrir. $($saida -join ' ')" -ForegroundColor Yellow }
         } catch { Write-Host "Aviso: a janela própria pode não abrir (o painel no navegador continua valendo): $($_.Exception.Message)" -ForegroundColor Yellow }
     }
+    # Programas que dão nome aos processos no Gerenciador de Tarefas. Opcionais: sem eles, vale o powershell.exe.
+    $progOrig = Join-Path $Pasta 'programa'
+    if ((Test-Path -LiteralPath $progOrig) -and ($Pasta -ne $destDir)) {
+        $progDest = Join-Path $destDir 'programa'
+        if (-not (Test-Path -LiteralPath $progDest)) { New-Item -ItemType Directory -Path $progDest -Force | Out-Null }
+        foreach ($v in @(Get-ChildItem -Path $progDest -Filter '*.velho' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $v.FullName -Force -ErrorAction SilentlyContinue }
+        foreach ($f in @(Get-ChildItem -Path $progOrig -Filter '*.exe' -ErrorAction SilentlyContinue)) {
+            $dst = Join-Path $progDest $f.Name
+            try {
+                if ([IO.File]::Exists($dst)) {
+                    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($dst)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))) { continue }
+                    # Em uso (a janela pode estar aberta): o Windows deixa trocar o nome, não apagar
+                    [IO.File]::Move($dst, "$dst.$([Guid]::NewGuid().ToString('N')).velho")
+                }
+                Copy-Item -LiteralPath $f.FullName -Destination $dst -Force -ErrorAction Stop
+                Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue
+            } catch { Write-Host "Aviso: $($f.Name) não foi copiado: $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+    }
     $protOrig = Find-ProtectDir
     $protDest = Join-Path $destDir 'protect'
     if ($protOrig -and ($protOrig -ne $protDest)) {
@@ -590,6 +618,8 @@ if ($Instalar) {
         if (Test-Path -LiteralPath $psdInst) {
             Import-Module $psdInst -Force -ErrorAction Stop
             $temReserva = $true
+            if (Test-MDProgram -Novo) { Write-Host 'No Gerenciador de Tarefas, os processos aparecem com o nome Mais Detect.' }
+            else { Write-Host 'Esta máquina não deixou rodar os programas com o nome Mais Detect (pode ser o antivírus). Ele roda pelo Windows PowerShell, com a mesma proteção.' -ForegroundColor Yellow }
             Stop-MDTask $NomeTarefa
             $registro = Register-MDTask -Nome $NomeTarefa -Argumentos $argsTarefa -AoLigar -Minutos 5 -Descricao 'Monitor de vulnerabilidades Mais Detect'
             Start-MDTask $NomeTarefa
@@ -5866,6 +5896,7 @@ if ($Analise) {
     Write-Host ''
 }
 
+$script:AtalhoRefeito = $false
 $recepcoes = @((Start-Recepcao), (Start-Recepcao))
 $proxGarantia = (Get-Date).AddSeconds(5)
 $proxSentinela = (Get-Date).AddSeconds(20)
@@ -5918,6 +5949,11 @@ try {
                     Enter-Tarefa 'autoproteção'
                     try { Invoke-MDSelfGuard | Out-Null } catch {}
                     Exit-Tarefa
+                    # O antivírus barrou os programas com o nome Mais Detect: o atalho também volta para o powershell.exe
+                    if ($Servico -and -not $script:AtalhoRefeito -and [IO.File]::Exists((Join-Path $DirDados 'guarda\sem-programa.txt'))) {
+                        $script:AtalhoRefeito = $true
+                        try { [void](New-AtalhoPainel (Join-Path $env:ProgramFiles 'MaisDetect\MaisDetect.Janela.ps1') $Url) } catch {}
+                    }
                 }
             }
             if ($vigiaAtual -and $vigiaAtual.Handle.IsCompleted -and -not $sync.Parar) {

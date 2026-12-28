@@ -10,15 +10,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [geral]
+        caso: [nome]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.caso == 'ips' || matrix.caso == 'regras2'
+        if: matrix.caso == 'nome'
         with:
-          ref: ${{ matrix.caso == 'ips' && '8d2a38719374b4765ad45ad7c9a1b2e8fc6719a4' || '895c0aeea222004c6a0a1b1751c8e8b537556246' }}
+          ref: 2e32ea97ad0d2463fd02bc848fb01c8f156fc0b6
           path: velha
       - name: Instalar e observar
         shell: powershell

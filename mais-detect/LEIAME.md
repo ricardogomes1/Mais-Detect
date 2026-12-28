@@ -1,8 +1,10 @@
-# Mais Detect v0.25.1: monitor contínuo
+# Mais Detect v0.25.2: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Na 0.25.2: **o Mais Detect aparece com o próprio nome no Gerenciador de Tarefas.** Veja "No Gerenciador de Tarefas".
 
 Na 0.25.1: **a opção da senha para abrir vale na hora.** Com o Mais Detect ocupado numa verificação, o pedido ficava na fila e a chave voltava a aparecer ligada. A janela abre maior, e a **Visão geral** já mostra Saúde da máquina, Últimos eventos e IPs bloqueados na abertura, em qualquer tamanho de tela.
 
@@ -198,6 +200,19 @@ O Mais Detect observa por 14 dias o normal desta máquina: programas, horários,
 - retirar uma liberação que não é mais usada.
 
 **Nada muda sozinho.** Você escolhe **Aplicar**, **Lembrar depois** ou **Ignorar**, e o que foi aplicado tem **Desfazer**. O que diminui a proteção pede a senha. Regra que protege de ataque grave nunca recebe sugestão para afrouxar. Se houve sinal de ataque nos últimos 14 dias, o Mais Detect para de sugerir liberações, para não aprender o ataque como se fosse normal.
+
+## No Gerenciador de Tarefas
+
+| Na aba Processos | Na aba Detalhes | O que é |
+|---|---|---|
+| Mais Detect - motor | `MaisDetect.exe` | Faz as verificações e atende a janela |
+| Mais Detect - proteção em tempo real | `MaisDetect-Protecao.exe` | Vigia força bruta, ransomware e as regras |
+| Mais Detect - janela | `MaisDetect-Janela.exe` | A janela aberta, uma por usuário |
+| MaisDetectReserva | `MaisDetectReserva.exe` | O serviço que religa os outros |
+
+Tarefas curtas, que abrem e fecham sozinhas, e a varredura da Limpeza continuam aparecendo como Windows PowerShell.
+
+Os programas ficam em `C:\Program Files\MaisDetect\programa` e não têm assinatura digital. Se o antivírus barrar um deles, o Mais Detect volta sozinho para o Windows PowerShell, com a mesma proteção; o motivo fica em `C:\ProgramData\MaisDetect\auto.log`. Para manter o nome, libere essa pasta no console do antivírus (Trellix ePO, por exemplo) e rode o instalador de novo. Eles só aceitam rodar o próprio Mais Detect instalado, nenhum outro script.
 
 ## Implantação em rede
 

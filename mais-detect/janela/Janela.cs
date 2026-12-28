@@ -529,7 +529,8 @@ public partial class Painel : Window {
     void Reabrir() {
         try {
             if (aviso != null) { aviso.Close(); aviso = null; }
-            Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" + script + "\" -Url \"" + url + "\"") { UseShellExecute = false, CreateNoWindow = true });
+            string eu = Process.GetCurrentProcess().MainModule.FileName; if (!System.IO.Path.GetFileName(eu).Equals("MaisDetect-Janela.exe", StringComparison.OrdinalIgnoreCase)) eu = "powershell.exe";
+            Process.Start(new ProcessStartInfo(eu, "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" + script + "\" -Url \"" + url + "\"") { UseShellExecute = false, CreateNoWindow = true });
             Close();
         } catch (Exception e) { Log("Reabrir: " + e.Message); }
     }

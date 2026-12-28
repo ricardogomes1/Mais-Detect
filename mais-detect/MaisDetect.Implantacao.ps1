@@ -167,7 +167,7 @@ function New-MDPacoteConteudo {
     param([Parameter(Mandatory)][string]$Destino, [Parameter(Mandatory)][object]$Config, [Parameter(Mandatory)][string]$ProtectDir, [object]$Politica, [string]$DirDados, [string]$ClientId)
     if (-not ([string]$Config.Cliente).Trim()) { throw 'Informe o nome do cliente.' }
     $det = Join-Path $Destino 'mais-detect'
-    foreach ($n in 'MaisDetect.ps1', 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'MaisDetect.Janela.ps1', 'Abrir-MaisDetect.cmd', 'Desinstalar-MaisDetect.cmd', 'Instalar-MaisDetect.cmd', 'janela', 'limpeza', 'implantacao') { Copy-MDPacoteItem (Join-Path $script:MDImplPasta $n) (Join-Path $det $n) }
+    foreach ($n in 'MaisDetect.ps1', 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'MaisDetect.Janela.ps1', 'Abrir-MaisDetect.cmd', 'Desinstalar-MaisDetect.cmd', 'Instalar-MaisDetect.cmd', 'janela', 'limpeza', 'implantacao', 'programa') { Copy-MDPacoteItem (Join-Path $script:MDImplPasta $n) (Join-Path $det $n) }
     foreach ($n in 'MaisDetect.ps1', 'MaisDetect.Janela.ps1', 'implantacao\Instalar-Remoto.ps1') { if (-not [IO.File]::Exists((Join-Path $det $n))) { throw "Falta um arquivo do Mais Detect neste servidor: $n. Instale de novo a partir do zip." } }
     $prot = Join-Path $det 'protect'
     foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1', 'politicas') { Copy-MDPacoteItem (Join-Path $ProtectDir $n) (Join-Path $prot $n) }

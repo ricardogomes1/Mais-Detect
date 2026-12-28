@@ -160,6 +160,113 @@ if ($PSVersionTable.PSVersion.Major -lt 5) { Set-Alias -Name ConvertTo-Json -Val
 $script:MDServicoNome = 'MaisDetectReserva'
 $script:MDAvisos = @()
 
+# --- Nome dos processos no Gerenciador de Tarefas ----------------------------
+# Três programas pequenos (pasta programa) rodam o console do PowerShell com o nome do Mais Detect. São opcionais: se o
+# antivírus apagar ou barrar, tudo volta para o powershell.exe, com a mesma linha de comando e a mesma proteção.
+$script:MDProgramas = @('MaisDetect', 'MaisDetect-Protecao', 'MaisDetect-Janela')
+$script:MDProcFiltro = "Name='powershell.exe' OR Name='pwsh.exe' OR Name='MaisDetect.exe' OR Name='MaisDetect-Protecao.exe'"
+
+function Get-MDProgramFolder { Join-Path ([string]$env:ProgramFiles) 'MaisDetect\programa' }
+
+function Test-MDOwnProgram([string]$Caminho) {
+    # Um dos três programas, na pasta instalada (só administrador grava lá). O nome sozinho não vale: vírus pode copiar.
+    if (-not $Caminho -or -not $env:ProgramFiles) { return $false }
+    foreach ($n in $script:MDProgramas) { if ($Caminho -eq (Join-Path (Get-MDProgramFolder) "$n.exe")) { return $true } }
+    return $false
+}
+
+function Get-MDProgram([string]$Nome) {
+    # Caminho do programa, ou 'powershell.exe' quando ele não existe ou não roda nesta máquina.
+    try {
+        $f = Join-Path (Get-MDProgramFolder) "$Nome.exe"
+        if ([IO.File]::Exists($f) -and -not [IO.File]::Exists((Join-Path (Get-MDGuardFolder) 'sem-programa.txt'))) { return $f }
+    } catch { }
+    return 'powershell.exe'
+}
+
+function Get-MDTaskProgram([string]$Nome) {
+    if ($Nome -eq 'Mais Detect') { return (Get-MDProgram 'MaisDetect') }
+    if ($Nome -eq $script:MDSentinelTask) { return (Get-MDProgram 'MaisDetect-Protecao') }
+    return 'powershell.exe'
+}
+
+function Set-MDProgramOff([string]$Motivo) {
+    try {
+        $dir = Get-MDGuardFolder
+        if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir); Protect-MDFolder $dir -SoAdmin }
+        [IO.File]::WriteAllText((Join-Path $dir 'sem-programa.txt'), "$((Get-Date).ToString('s')) $Motivo")
+        Write-MDLog "Nome no Gerenciador de Tarefas: $Motivo O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma."
+    } catch { Write-MDLog "Nome no Gerenciador de Tarefas: $($_.Exception.Message)" }
+}
+
+function Test-MDProgram([switch]$Novo) {
+    <#
+    .SYNOPSIS
+        Confere se os três programas rodam nesta máquina. Se um falhar, marca para usar o powershell.exe. Com -Novo (instalador), esquece a marca antiga.
+    #>
+    $marca = Join-Path (Get-MDGuardFolder) 'sem-programa.txt'
+    if ($Novo) { foreach ($a in $marca, (Join-Path (Get-MDGuardFolder) 'falhas-programa.txt')) { try { [IO.File]::Delete($a) } catch { } } }
+    if ([IO.File]::Exists($marca)) { return $false }
+    foreach ($n in $script:MDProgramas) {
+        $f = Join-Path (Get-MDProgramFolder) "$n.exe"
+        $erro = ''
+        if (-not [IO.File]::Exists($f)) { $erro = 'não está na pasta.' }
+        else {
+            $p = $null
+            try {
+                $i = New-Object Diagnostics.ProcessStartInfo($f, '-Teste')
+                $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+                $p = [Diagnostics.Process]::Start($i)
+                if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; $erro = 'não respondeu em 1 minuto.' }
+                elseif ($p.ExitCode -ne 37) { $erro = "não rodou (código $($p.ExitCode))." }
+            } catch { $erro = "foi barrado: $($_.Exception.Message)" }
+            finally { if ($p) { $p.Dispose() } }
+        }
+        if ($erro) { Set-MDProgramOff "o $n.exe $erro"; return $false }
+    }
+    return $true
+}
+
+function Add-MDProgramFail([string]$Nome) {
+    # O vigia vai religar algo que caiu. Se quem caiu usa o nosso programa, confere se ele ainda roda aqui; na terceira
+    # queda em 1 hora, desiste dele: pode ser o antivírus encerrando.
+    if ((Get-MDTaskProgram $Nome) -eq 'powershell.exe') { return }
+    try {
+        if (-not (Test-MDProgram)) { return }
+        $arq = Join-Path (Get-MDGuardFolder) 'falhas-programa.txt'
+        $agora = Get-Date
+        $v = @()
+        if ([IO.File]::Exists($arq)) { $v = @([IO.File]::ReadAllLines($arq) | Where-Object { $_ -match '^\d+$' -and ($agora - (New-Object DateTime ([long]$_))).TotalMinutes -lt 60 }) }
+        $v += [string]$agora.Ticks
+        [IO.File]::WriteAllLines($arq, [string[]]$v)
+        if ($v.Count -ge 3) { Set-MDProgramOff 'o processo caiu 3 vezes em 1 hora.' }
+    } catch { }
+}
+
+function Get-MDTaskExecute($Tarefa) {
+    # Programa registrado de fato na tarefa, ou '' se não deu para ler (ou se é do serviço de reserva).
+    try {
+        if ($Tarefa.Meio -eq 'Agendador') { return ([string]@((Get-ScheduledTask -TaskName $Tarefa.NomeReal -TaskPath $Tarefa.TaskPath -ErrorAction Stop | Select-Object -First 1).Actions)[0].Execute).Trim('"') }
+        if ($Tarefa.Meio -eq 'AgendadorCom') { return ([string](Get-MDTaskCom $Tarefa.TaskPath $Tarefa.NomeReal).Definition.Actions.Item(1).Path).Trim('"') }
+    } catch { }
+    return ''
+}
+
+function Sync-MDTaskProgram([string]$Nome) {
+    # A tarefa usa o programa que vale agora (o nosso ou o powershell.exe)? Se não, registra de novo. Devolve $true se trocou.
+    try {
+        $t = @(Get-MDTask -Nome $Nome)[0]
+        $atual = Get-MDTaskExecute $t
+        if (-not $atual -or $atual -eq (Get-MDTaskProgram $Nome)) { return $false }
+        $g = Read-MDGuardState
+        if (-not $g) { return $false }
+        $i = @($g.Tarefas | Where-Object { $_.Nome -eq $Nome })[0]
+        if (-not $i -or $i.SoServico) { return $false }
+        Register-MDTask -Nome $Nome -Argumentos $i.Argumentos -AoLigar:([bool]$i.AoLigar) -Minutos ([int]$i.Minutos) -LimiteMinutos ([int]$i.LimiteMinutos) -Prioridade ([int]$i.Prioridade) -Descricao ([string]$i.Descricao) | Out-Null
+        return $true
+    } catch { Write-MDLog "Tarefa '$Nome': programa não trocado: $($_.Exception.Message)"; return $false }
+}
+
 function Repair-MDTempFolder {
     # Em servidor de Terminal Server a pasta temporária da sessão (Temp\2) some no logoff. Sem ela falham o compilador e as cópias.
     foreach ($n in 'TEMP', 'TMP') {
@@ -205,7 +312,7 @@ function Get-MDTaskPlace([string]$Nome) {
 }
 
 function New-MDTaskXml {
-    param([string]$Argumentos, [switch]$AoLigar, [int]$Minutos, [int]$LimiteMinutos, [int]$Prioridade = 7, [string]$Descricao)
+    param([string]$Argumentos, [switch]$AoLigar, [int]$Minutos, [int]$LimiteMinutos, [int]$Prioridade = 7, [string]$Descricao, [string]$Programa = 'powershell.exe')
     $gat = ''
     if ($AoLigar) { $gat += '<BootTrigger><Enabled>true</Enabled></BootTrigger>' }
     if ($Minutos -gt 0) {
@@ -218,13 +325,14 @@ function New-MDTaskXml {
     if ($LimiteMinutos -le 0) { $reinicio = '<RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>' }
     $desc = [Security.SecurityElement]::Escape($Descricao)
     $arg = [Security.SecurityElement]::Escape($Argumentos)
+    $prog = [Security.SecurityElement]::Escape($Programa)
     return ('<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">' +
         "<RegistrationInfo><Description>$desc</Description></RegistrationInfo><Triggers>$gat</Triggers>" +
         '<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>' +
         '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>' +
         "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>$reinicio" +
         "<Enabled>true</Enabled><ExecutionTimeLimit>$limite</ExecutionTimeLimit><Priority>$Prioridade</Priority></Settings>" +
-        "<Actions Context=`"Author`"><Exec><Command>powershell.exe</Command><Arguments>$arg</Arguments></Exec></Actions></Task>")
+        "<Actions Context=`"Author`"><Exec><Command>$prog</Command><Arguments>$arg</Arguments></Exec></Actions></Task>")
 }
 
 function Connect-MDTaskService {
@@ -271,6 +379,7 @@ function Register-MDTask {
         [switch]$SoServico
     )
     $erros = @()
+    $programa = Get-MDTaskProgram $Nome   # o serviço de reserva usa sempre o powershell.exe
     # O que a autoproteção usa para refazer a tarefa se ela sumir.
     $ficha = [pscustomobject]@{ Nome = $Nome; Argumentos = $Argumentos; AoLigar = [bool]$AoLigar; Minutos = $Minutos; LimiteMinutos = $LimiteMinutos
         Prioridade = $Prioridade; Descricao = $Descricao; SoServico = $false }
@@ -285,7 +394,7 @@ function Register-MDTask {
             $h = @{ ExecutionTimeLimit = (New-TimeSpan -Minutes $LimiteMinutos); MultipleInstances = 'IgnoreNew'; StartWhenAvailable = $true
                 AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true; Priority = $Prioridade; ErrorAction = 'Stop' }
             if ($LimiteMinutos -le 0) { $h['RestartCount'] = 999; $h['RestartInterval'] = New-TimeSpan -Minutes 1 }
-            $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Argumentos -ErrorAction Stop
+            $acao = New-ScheduledTaskAction -Execute $programa -Argument $Argumentos -ErrorAction Stop
             $conta = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest -ErrorAction Stop
             $conf = New-ScheduledTaskSettingsSet @h
             Register-ScheduledTask -TaskName $l.Nome -TaskPath $l.Pasta -Action $acao -Trigger $gatilhos -Principal $conta -Settings $conf -Description $Descricao -Force -ErrorAction Stop | Out-Null
@@ -294,7 +403,7 @@ function Register-MDTask {
             Add-MDGuardTask $ficha
             return 'Agendador'
         } catch { $erros += "Agendador (PowerShell): $($_.Exception.Message)" }
-        $xml = New-MDTaskXml -Argumentos $Argumentos -AoLigar:$AoLigar -Minutos $Minutos -LimiteMinutos $LimiteMinutos -Prioridade $Prioridade -Descricao $Descricao
+        $xml = New-MDTaskXml -Argumentos $Argumentos -AoLigar:$AoLigar -Minutos $Minutos -LimiteMinutos $LimiteMinutos -Prioridade $Prioridade -Descricao $Descricao -Programa $programa
         foreach ($l in $lugares) {
             try {
                 Register-MDTaskCom $l.Pasta $l.Nome $xml
@@ -2973,7 +3082,7 @@ function Get-MDTopWriterProcess {
         $base = [IO.Path]::GetFileNameWithoutExtension([string]$p.Name)
         $exe = [string]$p.ExecutablePath
         if ($script:MDProtectedProcesses -contains $base -and (-not $exe -or (Test-MDSystemPath $exe))) { continue }
-        if ($base -in 'powershell', 'pwsh' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|\\limpeza\\LimpaMaquina\.ps1') { continue }
+        if ((Test-MDOwnProgram $exe) -or ($base -in 'powershell', 'pwsh' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|\\limpeza\\LimpaMaquina\.ps1')) { continue }
         $lista.Add([pscustomobject]@{ ProcessId = $id; Nome = $p.Name; BytesGravados = $delta; Caminho = $exe; Inicio = $p.CreationDate })
     }
     return @($lista.ToArray() | Sort-Object BytesGravados -Descending | Select-Object -First $Maximo)
@@ -5561,7 +5670,7 @@ function Stop-MDSentinelProcess {
     $n = 0
     $achados = @()
     try {
-        $achados = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -OperationTimeoutSec 20 -ErrorAction Stop |
+        $achados = @(Get-CimInstance Win32_Process -Filter $script:MDProcFiltro -OperationTimeoutSec 20 -ErrorAction Stop |
             Where-Object { $_.ProcessId -ne $PID -and ([string]$_.CommandLine) -like '*Start-MDSentinel*' } | ForEach-Object { [int]$_.ProcessId })
     } catch {
         # WMI sem resposta: usa o PID gravado no sinal de vida.
@@ -5570,7 +5679,7 @@ function Stop-MDSentinelProcess {
     }
     foreach ($id in $achados) {
         $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if (-not $p -or $p.ProcessName -notin 'powershell', 'pwsh') { continue }
+        if (-not $p -or $p.ProcessName -notin 'powershell', 'pwsh', 'MaisDetect-Protecao') { continue }
         try { Stop-Process -Id $id -Force -ErrorAction Stop; $n++ } catch { }
     }
     if ($n -gt 0) { Start-Sleep -Milliseconds 800 }
@@ -5803,6 +5912,12 @@ function Repair-MDGuardTask($Item) {
     elseif (-not $script:MDGuardArgsOk.ContainsKey($nome)) {
         $a = Get-MDTaskArguments $t
         if ($a -and $a.Trim() -ne ([string]$Item.Argumentos).Trim()) { $que = 'alterada' }
+        $exe = Get-MDTaskExecute $t
+        if (-not $que -and $exe -and $exe -ne (Get-MDTaskProgram $nome)) {
+            # Trocar entre o nosso programa e o powershell.exe é normal. Qualquer outro foi alguém de fora.
+            if ($exe -eq 'powershell.exe' -or (Test-MDOwnProgram $exe)) { [void](Sync-MDTaskProgram $nome); return '' }
+            $que = 'alterada'
+        }
     }
     if (-not $que -or -not (Test-MDGuardLimit "tarefa $nome")) { return '' }
     Register-MDTask -Nome $nome -Argumentos $Item.Argumentos -AoLigar:([bool]$Item.AoLigar) -Minutos ([int]$Item.Minutos) -LimiteMinutos ([int]$Item.LimiteMinutos) `
@@ -5921,7 +6036,7 @@ function Get-MDPanelState([int]$Porta, [int]$EsperaMs = 4000) {
 function Get-MDPanelProcess {
     # Processos do motor instalado (não os abertos à mão, a instalação nem o cliente de análise).
     $f = { [string]$_.CommandLine -match 'MaisDetect\.ps1' -and [string]$_.CommandLine -match '\s-Servico\b' }
-    try { return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object $f) } catch { return @() }
+    try { return @(Get-CimInstance Win32_Process -Filter $script:MDProcFiltro -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object $f) } catch { return @() }
 }
 
 function Set-MDPanelPause([switch]$Fim) {
@@ -5952,6 +6067,8 @@ function Restart-MDPanel {
             Start-Sleep -Milliseconds 500
         }
     }
+    Add-MDProgramFail 'Mais Detect'
+    [void](Sync-MDTaskProgram 'Mais Detect')
     Start-MDTask 'Mais Detect'
 }
 
@@ -6031,6 +6148,7 @@ function Invoke-MDTamperResponse {
         # O próprio Mais Detect usa sc.exe ao instalar e ao sair.
         try {
             $p = Get-CimInstance Win32_Process -Filter "ProcessId=$pai" -OperationTimeoutSec 10 -ErrorAction Stop
+            if ($p -and (Test-MDOwnProgram ([string]$p.ExecutablePath))) { return '' }
             if ($p -and ([string]$p.Name) -match '^(powershell|pwsh)\.exe$' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|Desinstalar-Protect-Emergencia\.ps1') { return '' }
         } catch { }
         try { $cadeia = @(Get-MDProcessChain -ProcessId @($pai)) } catch { $cadeia = @() }
@@ -6094,6 +6212,8 @@ function Invoke-MDSentinelWatchdog {
         if (-not $t -or [string]$t.State -ne 'Running') { break }
         Start-Sleep -Milliseconds 500
     }
+    Add-MDProgramFail $script:MDSentinelTask
+    [void](Sync-MDTaskProgram $script:MDSentinelTask)
     Start-MDTask $script:MDSentinelTask
     $txtEtapa = ''
     if ($etapa) { $txtEtapa = " na etapa '$etapa'" }
@@ -7064,6 +7184,7 @@ function Test-MDSystemPath {
     # Pasta do Windows (ou do Defender), onde nada é apagado. Subpastas usadas para esconder programa não contam.
     param([string]$Caminho)
     if (-not $Caminho) { return $false }
+    if (Test-MDOwnProgram $Caminho) { return $true }   # antes era o powershell.exe, que fica na pasta do Windows
     $c = ([string]$Caminho).ToLower()
     $win = 'c:\windows'
     if ($env:windir) { $win = ([string]$env:windir).TrimEnd('\').ToLower() }
@@ -11757,7 +11878,7 @@ Export-ModuleMember -Function @(
     'Stop-MDBlocking', 'Start-MDBlocking',
     'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
     'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder',
-    'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Invoke-MDPanelWatchdog', 'Restart-MDPanel', 'Set-MDPanelPause', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
+    'Test-MDProgram', 'Get-MDProgram', 'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Invoke-MDPanelWatchdog', 'Restart-MDPanel', 'Set-MDPanelPause', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
     'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret',
     'Get-MDLearningStatus', 'Get-MDRecommendation', 'Update-MDRecommendation', 'Set-MDRecommendation', 'Test-MDRecommendationLowering', 'Add-MDRuleException', 'Remove-MDRuleException', 'Set-MDUploadLimit', 'Remove-MDUploadLimit'
 )
