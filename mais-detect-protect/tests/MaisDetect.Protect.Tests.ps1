@@ -834,6 +834,85 @@ Describe 'Autoproteção' {
     }
 }
 
+Describe 'Vigia do motor' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect {
+            $script:MDPainelSemResposta = 0; $script:MDPainelReligado = @(); $script:MDPainelAvisado = [datetime]::MinValue
+            Mock Read-MDGuardState { @{ Ativa = $true; Servico = $true; Tarefas = @([pscustomobject]@{ Nome = 'Mais Detect' }); Arquivos = @() } }
+            Mock Restart-MDPanel { }
+            Mock Write-MDAlert { }
+            Mock Get-MDPanelProcess { }
+            Mock Start-Sleep { }
+        }
+    }
+    It 'distingue parado, travado, outro programa e vivo' {
+        InModuleScope MaisDetect.Protect {
+            $s = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $s.Start(); $porta = $s.LocalEndpoint.Port
+            Get-MDPanelState $porta 700 | Should -Be 'Travado'
+            $s.Stop()
+            Get-MDPanelState $porta 700 | Should -Be 'Parado'
+            foreach ($c in @(@('X-MaisDetect-Versao: 1', '{"Laco":2}', 'Vivo'), @('X-MaisDetect-Versao: 1', '{"Laco":4000}', 'Travado'), @('X-Nada: 1', 'oi', 'Outro'))) {
+                $s = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $s.Start()
+                $ps = [powershell]::Create(); [void]$ps.AddScript({ param($s, $cab, $corpo)
+                    $k = $s.AcceptTcpClient(); $n = $k.GetStream(); $b = New-Object byte[] 4096; [void]$n.Read($b, 0, 4096)
+                    $r = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`n$cab`r`nContent-Length: $($corpo.Length)`r`nConnection: close`r`n`r`n$corpo"); $n.Write($r, 0, $r.Length); $k.Close() }).AddArgument($s).AddArgument($c[0]).AddArgument($c[1])
+                $h = $ps.BeginInvoke()
+                Get-MDPanelState $s.LocalEndpoint.Port 4000 | Should -Be $c[2]
+                [void]$ps.EndInvoke($h); $s.Stop()
+            }
+        }
+    }
+    It 'religa na hora quando o processo sumiu' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDPanelState { 'Parado' }
+            Invoke-MDPanelWatchdog | Should -Be 'tinha sido encerrado'
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+            Should -Invoke Restart-MDPanel -Times 1 -Exactly
+        }
+    }
+    It 'travado só é encerrado na terceira vez seguida' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDPanelState { 'Travado' }
+            Mock Get-MDPanelProcess { [pscustomobject]@{ ProcessId = 9; CreationDate = (Get-Date).AddHours(-2) } }
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+            Invoke-MDPanelWatchdog | Should -Be 'estava travado, sem responder'
+            $script:MDPainelReligado = @()
+            Invoke-MDPanelWatchdog -Insistir | Should -Be 'estava travado, sem responder'
+        }
+    }
+    It 'não mexe em quem está partindo, na instalação, na desinstalação nem na porta de outro programa' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDPanelState { 'Parado' }
+            Mock Get-MDPanelProcess { [pscustomobject]@{ ProcessId = 9; CreationDate = (Get-Date).AddSeconds(-40) } }
+            foreach ($i in 1..4) { Invoke-MDPanelWatchdog | Should -BeNullOrEmpty }
+            Mock Get-MDPanelProcess { }
+            Set-MDPanelPause
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+            Set-MDPanelPause -Fim
+            Mock Read-MDGuardState { @{ Ativa = $false; Tarefas = @(); Arquivos = @() } }
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+            Mock Read-MDGuardState { @{ Ativa = $true; Tarefas = @([pscustomobject]@{ Nome = 'Mais Detect' }); Arquivos = @() } }
+            Mock Get-MDPanelState { 'Outro' }
+            Invoke-MDPanelWatchdog; Invoke-MDPanelWatchdog
+            Should -Invoke Restart-MDPanel -Times 0 -Exactly
+            Should -Invoke Write-MDAlert -Times 1 -Exactly
+        }
+    }
+    It 'derrubado várias vezes vira alerta crítico e depois espaça' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDPanelState { 'Parado' }
+            $a = Get-Date
+            $script:MDPainelReligado = @($a.AddMinutes(-20), $a.AddMinutes(-10))
+            Invoke-MDPanelWatchdog | Should -Not -BeNullOrEmpty
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Gravidade -eq 'Critico' }
+            $script:MDPainelReligado = @(30, 20, 10, 5, 2 | ForEach-Object { $a.AddMinutes(-$_) })
+            Invoke-MDPanelWatchdog | Should -BeNullOrEmpty
+        }
+    }
+}
+
 Describe 'Vigia de mineração inteligente' {
     BeforeEach {
         $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)

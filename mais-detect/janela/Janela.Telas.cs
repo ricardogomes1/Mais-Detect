@@ -31,6 +31,8 @@ public partial class Painel {
             case "correcoes": TelaCorrecoes(); break;
             case "protecao": TelaProtecao(); break;
             case "regras": TelaRegras(); break;
+            case "recomendacoes": TelaRecomendacoes(); break;
+            case "implantacao": TelaImplantacao(); break;
             case "logs": TelaLogs(); break;
             case "bloqueio": TelaBloqueio(); break;
             case "rede": TelaRede(); break;
@@ -50,6 +52,8 @@ public partial class Painel {
         if (aba == "alertas" && alr == null) CarregarAlr();
         if (aba == "regras" ? !regOcup && !Testando && (reg == null || (ag - regT).TotalSeconds > 30) : aba == "logs" && reg == null) CarregarReg();
         if (aba == "logs" && !lgOcup && (lg == null || (lgN == 200 && (ag - lgT).TotalSeconds > 15))) CarregarLg();
+        if (!recOcup && (rec == null || (ag - recT).TotalSeconds > (aba == "recomendacoes" ? 60 : 900))) CarregarRec(false);   // o menu mostra quantas sugestoes novas existem
+        if (aba == "implantacao" && !impOcup && (imp == null || (ag - impT).TotalSeconds > (imp["Lendo"].B || imp["Trabalho"]["Andamento"].B ? 3 : 20))) CarregarImp(false);
         if (rede == null ? aba == "rede" : rede["Rodando"].B) CarregarRede(rede == null);
         if (limp == null ? aba == "limpeza" : (limp["Rodando"].B || (aba == "limpeza" && (ag - limpT).TotalSeconds > 15))) CarregarLimp();
     }

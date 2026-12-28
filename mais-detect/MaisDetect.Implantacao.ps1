@@ -269,7 +269,7 @@ function Read-MDDeployResult {
 
 function Get-MDDeployStatus {
     # Junta a lista do domínio, os resultados que chegaram e o andamento da instalação direta.
-    param([object[]]$Computadores, [hashtable]$Resultados = @{}, [hashtable]$Andamento = @{}, [string]$Versao, [string]$EstaMaquina = $env:COMPUTERNAME, [datetime]$Agora = (Get-Date))
+    param([object[]]$Computadores, [hashtable]$Resultados = @{}, [hashtable]$Andamento = @{}, [string]$Versao, [string]$EstaMaquina = $env:COMPUTERNAME, [datetime]$Agora = (Get-Date), [string[]]$Piloto = @(), [bool]$Todas)
     foreach ($c in @($Computadores)) {
         if (-not $c) { continue }
         $k = $c.Nome.ToUpper()
@@ -283,6 +283,10 @@ function Get-MDDeployStatus {
                 $sit = 'Instalada'; $det = "Conferida em $($x.Em.ToString('dd/MM HH:mm'))."
                 if ($ver -and $Versao) { try { if ([version]$ver -lt [version]$Versao) { $sit = 'Desatualizada'; $det = 'Pode atualizar.' } } catch { } }
             } else { $sit = 'Com erro'; $det = $x.Mensagem }
+        }
+        if ($sit -eq 'Sem Mais Detect') {
+            if ($Todas -and $c.Tipo -ne 'Controlador') { $det = 'Aguardando a política: instala em até 2 horas com a máquina ligada.' }
+            elseif ($Piloto -contains $c.Dn) { $det = 'Aguardando a política: instala quando a máquina reiniciar.' }
         }
         if ($k -eq $EstaMaquina.ToUpper()) { $sit = 'Instalada'; $ver = $Versao; $det = 'Esta máquina.' }
         $a = $Andamento[$k]

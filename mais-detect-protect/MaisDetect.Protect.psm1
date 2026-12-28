@@ -1579,7 +1579,7 @@ function Invoke-MDPeriodicTask {
     [CmdletBinding()]
     param()
     $passos = @(
-        @('vigia da Sentinela', { Invoke-MDSentinelWatchdog }), @('autoproteção', { Invoke-MDSelfGuard }),
+        @('vigia da Sentinela', { Invoke-MDSentinelWatchdog }), @('autoproteção', { Invoke-MDSelfGuard }), @('vigia do painel', { Invoke-MDPanelWatchdog -Insistir }),
         @('força bruta', { Invoke-MDBruteForceProtection -Automatico }), @('bloqueios vencidos', { Remove-MDExpiredBlock -Confirm:$false }),
         @('regras de IP', { Sync-MDIpBlockRules -Conferir }), @('portas expostas', { Invoke-MDPortWatch }),
         @('listas de atacantes', { Update-MDThreatList -Confirm:$false }), @('arquivos cifrados', { Invoke-MDEncryptedFileScan })
@@ -5121,6 +5121,7 @@ function Start-MDSentinel {
             $proxPolitica = (Get-Date).AddSeconds(30)
             $proxMinuto = (Get-Date).AddSeconds(15)   # a 1a verificação de mineração vem logo
             $proxGuarda = (Get-Date).AddSeconds(45)
+            $proxPainel = (Get-Date).AddSeconds(90)
             $reiniciarEm = (Get-Date).AddHours(6)   # pega discos e pastas compartilhadas novos
 
             $script:MDRefazerFontes = $false
@@ -5355,6 +5356,13 @@ function Start-MDSentinel {
                     $proxGuarda = (Get-Date).AddSeconds(60)
                     Set-MDSentinelEtapa 'autoproteção'
                     if (@(Invoke-MDSelfGuard).Count -gt 0) { $ultimaDeteccao = 'Autoproteção: algo foi desativado e refeito'; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                }
+
+                # 3c) O motor do Mais Detect (painel, senha e verificações) caiu ou travou: religa
+                if ((Get-Date) -ge $proxPainel) {
+                    $proxPainel = (Get-Date).AddSeconds(20)
+                    Set-MDSentinelEtapa 'vigia do painel'
+                    if (Invoke-MDPanelWatchdog) { $ultimaDeteccao = 'Autoproteção: o Mais Detect tinha parado e foi religado'; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                 }
 
                 # 4) Política mudou (painel): relê; ligar/desligar ransomware reinicia a vigia
@@ -5725,7 +5733,7 @@ function Get-MDGuardArgs {
     # O serviço usa o módulo instalado ou, se ele foi estragado, a cópia guardada (mesmo nome de arquivo do original).
     $mod = Join-Path (Get-MDDataPath) 'modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'
     $cop = Join-Path (Get-MDGuardFolder) 'copia-modulo-MaisDetect.Protect.psm1'
-    return "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"foreach (`$m in '$mod', '$cop') { try { Import-Module `$m -ErrorAction Stop; Invoke-MDSelfGuard; break } catch { } }`""
+    return "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"foreach (`$m in '$mod', '$cop') { try { Import-Module `$m -ErrorAction Stop; Invoke-MDSelfGuard; Invoke-MDPanelWatchdog -Insistir; break } catch { } }`""
 }
 
 function Install-MDGuardService {
@@ -5863,6 +5871,140 @@ function Invoke-MDSelfGuard {
         catch { Write-MDLog "Autoproteção: refeito $($feitos -join '; ')" }
     }
     return $feitos.ToArray()
+}
+
+# --- Vigia do motor: o processo que mostra o painel, confere a senha e faz as verificações ---------------
+# O Agendador só repara em quem sumiu, a cada 5 minutos, e não percebe quem travou. Aqui a pergunta é se ele responde.
+$script:MDPainelSemResposta = 0
+$script:MDPainelReligado = @()
+$script:MDPainelAvisado = [datetime]::MinValue
+
+function Get-MDPanelPort {
+    try {
+        $c = [IO.File]::ReadAllText((Join-Path (Get-MDDataPath) 'config.json')) | ConvertFrom-Json
+        if ([int]$c.Porta -gt 0) { return [int]$c.Porta }
+    } catch { }
+    return 8787
+}
+
+function Get-MDPanelState([int]$Porta, [int]$EsperaMs = 4000) {
+    # Vivo, Travado (não responde a tempo ou o laço parou), Parado (ninguém atende) ou Outro (outro programa na porta).
+    $r = $null
+    try {
+        $q = [Net.HttpWebRequest][Net.WebRequest]::Create("http://127.0.0.1:$Porta/api/pulso")
+        $q.Host = "localhost:$Porta"; $q.Proxy = $null; $q.Timeout = $EsperaMs; $q.ReadWriteTimeout = $EsperaMs; $q.KeepAlive = $false
+        $r = $q.GetResponse()
+        if (-not $r.Headers['X-MaisDetect-Versao']) { return 'Outro' }
+        $l = New-Object IO.StreamReader($r.GetResponseStream())
+        $t = $l.ReadToEnd()
+        # Uma correção demorada pode segurar o laço por alguns minutos; meia hora é travamento
+        if ($t -match '"Laco":(\d+)' -and [int]$Matches[1] -gt 1800) { return 'Travado' }
+        return 'Vivo'
+    } catch {
+        $e = $_.Exception
+        while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
+        if (-not $e) { return 'Parado' }
+        if ($e.Response) {
+            $h = $e.Response.Headers
+            $nosso = [bool]$h['X-MaisDetect-Versao']; $srv = [string]$h['Server']
+            $e.Response.Close()
+            if ($nosso) { return 'Vivo' }                                  # versão que ainda não tem esta rota
+            if ($srv -like 'Microsoft-HTTPAPI*') { return 'Parado' }       # o Windows atende, mas não há ninguém atrás
+            return 'Outro'
+        }
+        if ([string]$e.Status -in 'Timeout', 'ReceiveFailure', 'KeepAliveFailure', 'ConnectionClosed') { return 'Travado' }
+        return 'Parado'
+    } finally { if ($r) { $r.Close() } }
+}
+
+function Get-MDPanelProcess {
+    # Processos do motor instalado (não os abertos à mão, a instalação nem o cliente de análise).
+    $f = { [string]$_.CommandLine -match 'MaisDetect\.ps1' -and [string]$_.CommandLine -match '\s-Servico\b' }
+    try { return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object $f) } catch { return @() }
+}
+
+function Set-MDPanelPause([switch]$Fim) {
+    # O instalador para o motor de propósito: por até 15 minutos o vigia não o religa.
+    $arq = Join-Path (Get-MDGuardFolder) 'pausa.txt'
+    try {
+        if ($Fim) { [IO.File]::Delete($arq) }
+        else {
+            if (-not [IO.Directory]::Exists((Get-MDGuardFolder))) { [void][IO.Directory]::CreateDirectory((Get-MDGuardFolder)); Protect-MDFolder (Get-MDGuardFolder) -SoAdmin }
+            [IO.File]::WriteAllText($arq, (Get-Date).ToString('o'))
+        }
+    } catch { }
+}
+
+function Restart-MDPanel {
+    # Encerra o motor que sobrou e religa. Usado pelo vigia e pelo botão "Religar agora" da janela.
+    [CmdletBinding()]
+    param()
+    [void](Start-MDScheduler)
+    $velhos = @(Get-MDPanelProcess)
+    $t = @(Get-MDTask -Nome 'Mais Detect')[0]
+    if ($velhos.Count -gt 0 -or ($t -and [string]$t.State -eq 'Running')) {
+        Stop-MDTask 'Mais Detect'
+        foreach ($v in $velhos) { try { Stop-Process -Id ([int]$v.ProcessId) -Force -ErrorAction Stop } catch { } }
+        for ($i = 0; $i -lt 10; $i++) {
+            $t = @(Get-MDTask -Nome 'Mais Detect')[0]
+            if (-not $t -or [string]$t.State -ne 'Running') { break }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Start-MDTask 'Mais Detect'
+}
+
+function Invoke-MDPanelWatchdog {
+    <#
+    .SYNOPSIS
+        Religa o motor do Mais Detect quando ele foi encerrado ou travou. Devolve o que fez, ou ''.
+        A Sentinela chama a cada 20 s; a tarefa periódica e o serviço, com -Insistir (conferem de novo na mesma hora).
+    #>
+    [CmdletBinding()]
+    param([switch]$Insistir)
+    try {
+        # Só o motor instalado, com a autoproteção ligada: durante a desinstalação e a instalação não mexe.
+        $g = Read-MDGuardState
+        if (-not $g -or -not $g.Ativa -or @($g.Tarefas | Where-Object { $_.Nome -eq 'Mais Detect' }).Count -eq 0) { return '' }
+        $pausa = Join-Path (Get-MDGuardFolder) 'pausa.txt'
+        if ([IO.File]::Exists($pausa) -and ((Get-Date) - [IO.File]::GetLastWriteTime($pausa)).TotalMinutes -lt 15) { return '' }
+        $porta = Get-MDPanelPort
+        $sit = Get-MDPanelState $porta
+        if ($sit -eq 'Vivo') { $script:MDPainelSemResposta = 0; return '' }
+        $script:MDPainelSemResposta++
+        if ($Insistir) {
+            for ($i = 0; $i -lt 2; $i++) { Start-Sleep -Seconds 10; $sit = Get-MDPanelState $porta 8000; if ($sit -eq 'Vivo') { return '' }; $script:MDPainelSemResposta++ }
+        }
+        $agora = Get-Date
+        if ($sit -eq 'Outro') {
+            if (($agora - $script:MDPainelAvisado).TotalHours -ge 24) {
+                $script:MDPainelAvisado = $agora
+                Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Critico' -Mensagem "Outro programa está usando a porta $porta, e o painel do Mais Detect não consegue abrir. Veja qual é na tela Portas ou mude a porta do Mais Detect. A proteção continua funcionando." | Out-Null
+            }
+            return ''
+        }
+        $proc = @(Get-MDPanelProcess)
+        if ($proc.Count -gt 0) {
+            # Partindo agora: numa máquina lenta leva alguns minutos até atender
+            $novo = @($proc | Where-Object { $_.CreationDate -and ($agora - [datetime]$_.CreationDate).TotalMinutes -lt 5 }).Count -gt 0
+            if ($novo -or $script:MDPainelSemResposta -lt 3) { return '' }
+        }
+        # Vários seguidos: algo está derrubando o motor. Continua religando, mas sem gastar a máquina.
+        $rec = @($script:MDPainelReligado | Where-Object { ($agora - $_).TotalMinutes -lt 60 })
+        $esperar = 45
+        if ($rec.Count -ge 5) { $esperar = 300 }
+        if ($rec.Count -gt 0 -and ($agora - $rec[-1]).TotalSeconds -lt $esperar) { return '' }
+        $script:MDPainelReligado = @($rec + $agora)
+        $script:MDPainelSemResposta = 0
+        Restart-MDPanel
+        $que = 'tinha sido encerrado'
+        if ($proc.Count -gt 0) { $que = 'estava travado, sem responder' }
+        $vezes = $rec.Count + 1
+        if ($vezes -lt 3) { Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Alerta' -Mensagem "O Mais Detect $que e foi religado. A proteção em segundo plano não parou." -Acao 'Religou' | Out-Null }
+        elseif ($vezes -eq 3) { Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Critico' -Mensagem "O Mais Detect parou 3 vezes em menos de 1 hora. Pode ser um vírus ou o antivírus encerrando o programa. Ele continua sendo religado. Rode a Limpeza nesta máquina e confira as exclusões do antivírus." -Acao 'Religou' | Out-Null }
+        else { Write-MDLog "Vigia do painel: o Mais Detect $que e foi religado ($vezes vezes em 1 hora)." }
+        return $que
+    } catch { Write-MDLog "Vigia do painel: $($_.Exception.Message)"; return '' }
 }
 
 function Test-MDTamperCommand([string]$Nome, [string]$Linha) {
@@ -11193,7 +11335,8 @@ function Get-MDLearningStatus {
         $mot = "A regra $($i.Regra) ($($script:MDRegraPorId[[int]$i.Regra].Titulo)) disparou em $($q.ToString('dd/MM/yyyy')). Até $($q.AddDays($script:MDAprendeDias).ToString('dd/MM/yyyy')) nenhuma sugestão diminui a proteção."
         break   # do mais novo para o mais antigo
     }
-    return [pscustomobject]@{ Dias = [Math]::Min($dias, $script:MDAprendeDias); De = $script:MDAprendeDias; Ligada = $Perfil.Dias.Count; Falta = $falta; Pronto = ($falta -eq 0); Sujo = $sujo; Motivo = $mot; LimpoEm = $limpo; Inicio = $Perfil.Inicio }
+    return [pscustomobject]@{ Dias = [Math]::Min($dias, $script:MDAprendeDias); De = $script:MDAprendeDias; Ligada = $Perfil.Dias.Count; Falta = $falta; Pronto = ($falta -eq 0); Sujo = $sujo; Motivo = $mot; LimpoEm = $limpo; Inicio = $Perfil.Inicio
+        Programas = $Perfil.Programas.Count; NaRede = @($Perfil.Programas.Values | Where-Object { $_.Internet }).Count }
 }
 
 function Get-MDRuleLog {
@@ -11613,7 +11756,7 @@ Export-ModuleMember -Function @(
     'Stop-MDBlocking', 'Start-MDBlocking',
     'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
     'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder',
-    'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
+    'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Invoke-MDPanelWatchdog', 'Restart-MDPanel', 'Set-MDPanelPause', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
     'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret',
     'Get-MDLearningStatus', 'Get-MDRecommendation', 'Update-MDRecommendation', 'Set-MDRecommendation', 'Test-MDRecommendationLowering', 'Add-MDRuleException', 'Remove-MDRuleException', 'Set-MDUploadLimit', 'Remove-MDUploadLimit'
 )

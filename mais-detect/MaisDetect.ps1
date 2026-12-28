@@ -425,6 +425,7 @@ if ($Desinstalar) {
 $ArqInstalacao = Join-Path $DirDados 'instalacao.log'
 function Stop-Instalacao([bool]$Falhou) {
     try { Stop-Transcript -ErrorAction Stop | Out-Null } catch { }
+    if (Get-Command Set-MDPanelPause -ErrorAction SilentlyContinue) { Set-MDPanelPause -Fim }
     if (-not $Falhou) { return }
     try {
         $txt = ''
@@ -481,6 +482,9 @@ if ($Instalar) {
     $destDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
     $dest = Join-Path $destDir 'MaisDetect.ps1'
+    # O vigia religa o motor que para: avisa que desta vez é de propósito
+    $protPausa = Find-ProtectDir
+    if ($protPausa) { try { Import-Module (Join-Path $protPausa 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop; Set-MDPanelPause } catch { } }
     # Para a versão que estiver rodando (tarefa e janelas abertas), senão ela segura a porta e o painel antigo continua aparecendo
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
     Stop-PainelAntigo $cfg.Porta
@@ -491,7 +495,7 @@ if ($Instalar) {
         try {
             Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $vigiar = @(, @($Script, $dest))
-            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'implantacao\Instalar-Remoto.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'implantacao\Instalar-Remoto.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\Janela.Implantacao.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -2525,6 +2529,9 @@ header.barra button.pri:hover{filter:brightness(1.1);color:#fff;background:var(-
 .barra-m i{display:block;height:6px;border-radius:99px;background:var(--th);overflow:hidden}.barra-m i s{display:block;height:100%;border-radius:99px;background:var(--acc)}
 .mini{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:12px}
 .mini span{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}.mini b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it{display:flex;gap:12px;padding:12px 14px;border-top:1px solid var(--bd)}.it:first-child{border-top:0}.it>.ic{width:18px;height:18px;flex:none;margin-top:3px;color:var(--acc)}.it>div:nth-of-type(1){flex:1;min-width:0;overflow-wrap:anywhere}.it p{margin:3px 0}.it code{display:inline-block;margin-top:5px;padding:4px 8px;border:1px solid var(--bd);border-radius:6px;font-size:12px}.it .bts,.bts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
+.imp{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px}.imp label{display:block;margin:8px 0}.imp aside label.ck{display:flex;gap:8px}.imp input[type=text],.imp textarea,.mod-c input{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;margin-top:4px}
+@media (max-width:1100px){.imp{grid-template-columns:1fr}}@media (max-width:760px){.it{flex-wrap:wrap}.it>div:nth-of-type(1){flex-basis:80%}}
 .sec-h{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px}.sec-h b{font-size:15px}.sec-h span{color:var(--mut);font-size:12px}
 #rodape{border-top:1px solid var(--bd);padding-top:12px;margin-top:22px!important}
 /* conteúdo das abas mais próximo do console */
@@ -2657,12 +2664,12 @@ const fmt=d=>{if(!d)return'-';const x=new Date(d);return isNaN(x)?esc(d):x.toLoc
 const corScore=s=>s>=80?'var(--ok)':s>=50?'var(--alerta)':'var(--critico)';
 let E=null,st=null,aba='achados',filtro='*',ultVista=null;
 const MODO_ANALISE=/*MD_ANALISE*/false;
-const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['regras','Regras'],['bloqueio','Bloqueio'],['limpeza','Limpeza'],['alertas','Alertas'],['logs','Logs'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','regras','logs','bloqueio','limpeza','alertas'].includes(a[0]));
+const abas=[['achados','Visão geral'],['rede','Análise da rede'],['eventos','Eventos'],['portas','Portas'],['softwares','Softwares'],['updates','Atualizações'],['inventario','Inventário'],['correcoes','Correções'],['protecao','Proteção'],['implantacao','Implantação em rede'],['regras','Regras'],['recomendacoes','Recomendações'],['bloqueio','Bloqueio'],['limpeza','Limpeza'],['alertas','Alertas'],['logs','Logs'],['sistema','Sistema']].filter(a=>!MODO_ANALISE||!['correcoes','protecao','implantacao','recomendacoes','regras','logs','bloqueio','limpeza','alertas'].includes(a[0]));
 if(MODO_ANALISE){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('conteudo');if(t){const d=document.createElement('div');d.className='aviso in';d.innerHTML='<b>Cliente de análise</b>Só leitura: o Mais Detect analisa esta máquina e a rede e manda o resultado para a Central. Nada é instalado nem alterado. Ao terminar, feche a janela preta.';t.parentNode.insertBefore(d,t)}})}
 
-const ICP={achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',regras:'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M15 4v4M9 10v4M15 16v4',logs:'M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',limpeza:'M20 4l-8.5 8.5M9 10l5 5M9 10c-3 0-4.5 2-6 6 2 .5 3 0 3 0s0 2 1 4c3 0 5.5-1.5 7-5',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
+const ICP={recomendacoes:'M9 18h6M10 21h4M12 3a6.5 6.5 0 00-4 11.6c.7.6 1 1.4 1 2.4h6c0-1 .3-1.8 1-2.4A6.5 6.5 0 0012 3z',implantacao:'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',certo:'M5 12l5 5 9-10',achados:'M4 10l8-6 8 6v10H4zM10 20v-6h4v6',rede:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',eventos:'M4 6h16M4 12h16M4 18h10',portas:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',softwares:'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',updates:'M12 3v12M7 10l5 5 5-5M4 20h16',inventario:'M7 7h10v10H7zM4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3',correcoes:'M14.5 5.5a4 4 0 005 5L11 19a2.1 2.1 0 01-3-3zM14.5 5.5L17 3l4 4-2.5 2.5',protecao:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',regras:'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3M15 4v4M9 10v4M15 16v4',logs:'M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3',bloqueio:'M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8',limpeza:'M20 4l-8.5 8.5M9 10l5 5M9 10c-3 0-4.5 2-6 6 2 .5 3 0 3 0s0 2 1 4c3 0 5.5-1.5 7-5',alertas:'M21 3L10 14M21 3l-7 18-4-7-7-4z',sistema:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'};
 const icone=d=>`<svg class="ic" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
-const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','regras','bloqueio','limpeza','alertas']],['Sistema',['logs','sistema']]];
+const GRUPOS=[['Monitoramento',['achados','eventos','rede','portas']],['Inventário',['softwares','updates','inventario']],['Proteção',['correcoes','protecao','implantacao','regras','recomendacoes','bloqueio','limpeza','alertas']],['Sistema',['logs','sistema']]];
 let gPer=0;
 
 function tabela(cab,linhas){return linhas.length?`<div class="scroll"><table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>`:'<div class="vazio">Nada para mostrar.</div>'}
@@ -2685,8 +2692,8 @@ function render(){
  $('#rodape').textContent=`Agente v${R.Agente} · última verificação completa: ${R.UltimaCompleta?fmt(R.UltimaCompleta):'-'} · Pontuação = 100 − 10 por crítico (até 50) − 2 por alerta (até 40)`;
  grafico(arr(E.Historico));
  const nCr=R.Resumo.Critico,evCr=ev24.some(e=>e.Status==='Critico');
- const cnt={achados:[nCr+R.Resumo.Alerta,nCr?'cr':'al'],eventos:[ev24.length,evCr?'cr':'al']};
- $('#tabs').innerHTML=GRUPOS.map(([g,ks])=>{const it=ks.map(k=>abas.find(a=>a[0]===k)).filter(Boolean);return it.length?`<div class="grupo">${g}</div>`+it.map(([k,n])=>{const c=cnt[k];return`<button data-a="${k}" class="${k===aba?'on':''}">${icone(ICP[k])}<span>${n}</span>${c&&c[0]?`<i class="${c[1]}">${c[0]}</i>`:''}</button>`}).join(''):''}).join('');
+ const cnt={achados:[nCr+R.Resumo.Alerta,nCr?'cr':'al'],eventos:[ev24.length,evCr?'cr':'al'],recomendacoes:[recNovas(),'al']};
+ $('#tabs').innerHTML=GRUPOS.map(([g,ks])=>{const it=ks.map(k=>abas.find(a=>a[0]===k)).filter(a=>a&&(a[0]!=='implantacao'||(st&&st.Controlador)));return it.length?`<div class="grupo">${g}</div>`+it.map(([k,n])=>{const c=cnt[k];return`<button data-a="${k}" class="${k===aba?'on':''}">${icone(ICP[k])}<span>${n}</span>${c&&c[0]?`<i class="${c[1]}">${c[0]}</i>`:''}</button>`}).join(''):''}).join('');
  document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{aba=b.dataset.a;render()});
  const C=$('#conteudo');
  if(aba==='achados'){
@@ -2717,6 +2724,10 @@ function render(){
   viewProt(C);
  }else if(aba==='regras'){
   viewRegras(C);
+ }else if(aba==='recomendacoes'){
+  viewRec(C);
+ }else if(aba==='implantacao'){
+  viewImp(C);
  }else if(aba==='logs'){
   viewLogs(C);
  }else if(aba==='bloqueio'){
@@ -2811,6 +2822,99 @@ function viewRegras(C){
  g('rgEss').oninput=()=>{regEss=g('rgEss').value};
  g('rgEssOk').onclick=()=>salvarRegras({Essenciais:g('rgEss').value.split(/[\s,;]+/).filter(Boolean)},'Máquinas essenciais salvas');
  g('rgTeste').onclick=testarRegras;
+}
+// ---------- Recomendações
+let rec=null,recF='Nova',recMsg='',recOcup=false,recLendo=false;
+const pl=(n,a,b)=>n+' '+(n===1?a:b),cartao=(r,v,s)=>`<div class="card"><div class="l">${r}</div><div class="n">${v}</div><div class="det">${s}</div></div>`;
+const recNovas=()=>rec?arr(rec.Itens).filter(i=>i.Estado==='Nova').length:0;
+const caixaMsg=(r,ok,ruim)=>`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Ok?ok:ruim)}</b><span class="det">${esc(r.Mensagem||'')}</span></div>`;
+async function carregarRec(procurar){
+ if(recLendo)return;recLendo=true;if(procurar){recOcup=true;render()}
+ try{rec=await (await fetch('/api/recomendacoes'+(procurar?'?procurar=1':''),{cache:'no-store'})).json()}catch(e){rec={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ rec._t=Date.now();recLendo=false;if(procurar){recOcup=false;const n=recNovas();recMsg=rec.Disponivel?`<div class="aviso ok"><b>${n?pl(n,'sugestão nova','sugestões novas'):'Nenhuma sugestão nova'}</b></div>`:''}
+ render();
+}
+async function decidirRec(i,acao){
+ if(recOcup)return;
+ if(acao==='Aplicar'&&!await janelaOk({tit:'Aplicar esta sugestão?',texto:i.Titulo,ok:'Aplicar',corpo:`<p><b style="display:inline">O que muda:</b> ${esc(i.Efeito)}</p><p class="det">${i.Afrouxa?'Isso diminui a proteção, por isso pede a senha. ':''}Dá para desfazer nesta mesma tela.</p>`}))return;
+ recOcup=true;render();const r=await postJson('/api/recomendacoes',{Id:i.Id,Acao:acao});recOcup=false;recMsg=caixaMsg(r,r.Titulo,'Nada foi alterado');reg=null;await carregarRec();
+}
+function viewRec(C){
+ if(!rec){C.innerHTML='<div class="vazio">Lendo o que esta máquina aprendeu...</div>';carregarRec();return}
+ if(!rec.Disponivel){C.innerHTML=`<div class="aviso er"><b>Recomendações indisponíveis</b><span class="det">${esc(rec.Motivo||'Módulo Protect não encontrado.')}</span></div>`;return}
+ const a=rec.Aprendizado,l=arr(rec.Itens),q=(...e)=>l.filter(i=>e.includes(i.Estado)),ap=q('Aplicada'),dis=recOcup?'disabled':'',vis=recF==='Ignorada'?q('Ignorada','Desfeita'):q(recF);
+ let h=recMsg+`<div class="sec-h"><b>O normal desta máquina</b><span class="tag ${a.Pronto?'OK':'Info'}">${a.Pronto?'Aprendizado pronto':a.Falta===1?'Aprendendo, falta 1 dia':`Aprendendo, faltam ${esc(a.Falta)} dias`}</span><span>${a.Inicio?`Observando desde ${esc(String(a.Inicio).slice(0,10).split('-').reverse().slice(0,2).join('/'))}, só`:'Só'} nesta máquina</span></div>
+ <div class="cards">${cartao('Dias aprendidos',`${esc(a.Dias)} de ${esc(a.De)}`,`${esc(a.Ligada)} com a máquina ligada`)}${cartao('Programas conhecidos',esc(a.Programas),`${esc(a.NaRede)} usam a internet`)}${cartao('Sugestões novas',recNovas(),'nada muda sem você aplicar')}${cartao('Aplicadas',ap.length,'dá para desfazer')}</div><p><button id="rcProc" ${dis}>${recOcup?'Procurando...':'Procurar sugestões agora'}</button></p>`;
+ if(a.Sujo)h+=`<div class="aviso al"><b>Houve sinal de ataque há pouco</b><span class="det">${esc(a.Motivo)}</span></div>`;
+ h+=`<h3>Sugestões</h3><div class="chips">${[['Nova','Novas',q('Nova').length],['Adiada','Adiadas',q('Adiada').length],['Ignorada','Ignoradas',q('Ignorada','Desfeita').length]].map(([k,n,c])=>`<button data-f="${k}" class="${recF===k?'on':''}">${n} ${c}</button>`).join('')}</div>`;
+ const bt=(i,ac,n,c)=>`<button data-id="${esc(i.Id)}" data-ac="${ac}" class="${c||''}" ${dis}>${n}</button>`;
+ h+=vis.length?'<div class="box" style="padding:0">'+vis.map(i=>{const tr=(i.Dados&&i.Dados.Rotulo)||(i.Tipo==='limite'?i.Alvo:'');return`<div class="it">${icone(i.Afrouxa?ICP.regras:ICP.protecao)}<div><b style="display:inline">${esc(i.Titulo)}</b> <span class="tag ${i.Afrouxa?'Alerta':'OK'}">${i.Afrouxa?'Diminui a proteção · pede senha':'Aumenta a proteção'}</span><p>${esc(i.Motivo)}</p><p class="det"><b style="display:inline">O que muda:</b> ${esc(i.Efeito)}</p>${tr?`<code>${esc(tr)}</code>`:''}${recF!=='Nova'&&i.VoltaEm?`<p class="det">Volta a aparecer em ${fmt(i.VoltaEm)}.</p>`:''}</div><div class="bts">${bt(i,'Aplicar','Aplicar','pri')}${recF==='Nova'?bt(i,'Adiar','Lembrar depois'):''}${recF!=='Ignorada'?bt(i,'Ignorar','Ignorar'):''}</div></div>`}).join('')+'</div>'
+  :`<div class="vazio">${recF!=='Nova'?'Nada aqui.':a.Pronto?'Nenhuma sugestão agora. O Mais Detect confere de novo todo dia.':`O Mais Detect ainda está aprendendo o normal desta máquina. As sugestões aparecem quando os ${esc(a.De)} dias terminarem.`}</div>`;
+ if(ap.length)h+='<h3>Aplicadas</h3><p class="det">Tudo o que foi decidido também fica em Logs.</p><div class="box" style="padding:0">'+ap.map(i=>`<div class="it">${icone(ICP.certo)}<div><b>${esc(i.Titulo)}</b><p class="det">Aplicada em ${fmt(i.Mudada)}${i.Usuario?', '+esc(i.Usuario).toLowerCase():''}.</p></div><div class="bts">${bt(i,'Desfazer','Desfazer')}</div></div>`).join('')+'</div>';
+ C.innerHTML=h;$('#rcProc').onclick=()=>carregarRec(true);
+ C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{recF=b.dataset.f;render()});
+ C.querySelectorAll('button[data-ac]').forEach(b=>b.onclick=()=>decidirRec(l.find(i=>i.Id===b.dataset.id),b.dataset.ac));
+}
+// Confirmação com campos. Devolve null se a pessoa cancelar; senão, os valores dos campos (todos obrigatórios).
+function janelaOk(o){return new Promise(ok=>{
+ const d=document.createElement('div');d.className='mod';
+ d.innerHTML=`<form class="mod-c" role="dialog" aria-label="${esc(o.tit)}"><b style="font-size:16px">${esc(o.tit)}</b><p style="margin:8px 0;overflow-wrap:anywhere">${esc(o.texto)}</p>${o.corpo||''}<div class="bts" style="justify-content:flex-end;margin-top:14px"><button type="button">Cancelar</button><button type="submit" class="pri">${esc(o.ok)}</button></div></form>`;
+ const f=d.querySelector('form'),cs=[...d.querySelectorAll('input')],b=d.querySelector('[type=submit]'),fim=v=>{cs.forEach(c=>{if(c.type==='password')c.value=''});d.remove();ok(v)},ve=()=>{b.disabled=cs.some(c=>!c.value.trim())};
+ f.oninput=ve;ve();f.onsubmit=e=>{e.preventDefault();const v={};cs.forEach(c=>v[c.name]=c.value);fim(v)};
+ d.querySelector('[type=button]').onclick=()=>fim(null);d.onkeydown=e=>{if(e.key==='Escape')fim(null)};
+ document.body.appendChild(d);(cs.find(c=>!c.value)||b).focus();
+})}
+
+// ---------- Implantação em rede (só no controlador de domínio)
+let imp=null,impMsg='',impOcup=false,impLendo=false,impF='*',impPasta='',impConta='',impCfg=null,impRodava=false;const impSel=new Set();
+const COR_SIT={'Instalada':'OK','Desatualizada':'Alerta','Sem Mais Detect':'Info','Com erro':'Critico','Instalando':'Info','Desinstalando':'Info','Desligada':'Alerta','Sem contato':'Alerta'};
+async function carregarImp(forcar){
+ if(impLendo)return;impLendo=true;
+ try{imp=await (await fetch('/api/implantacao'+(forcar?'?atualizar=1':''),{cache:'no-store'})).json()}catch(e){if(!imp)imp={Disponivel:false,Motivo:'Sem resposta do Mais Detect: '+e.message}}
+ imp._t=Date.now();impLendo=false;const t=imp.Trabalho||{};if(impRodava&&!t.Andamento)impMsg=caixaMsg(t,t.Titulo,t.Titulo);impRodava=!!t.Andamento;
+ if(aba==='implantacao')render();
+}
+const IMP_TXT={
+ politica:(n)=>['Instalar pela política em '+n,'Criar a política e instalar',['O pacote é montado e guardado numa pasta que só os computadores do domínio leem.','A política "Mais Detect - Implantação" é criada ou atualizada para estas máquinas.','Depois de reiniciar, cada máquina confere o pacote, instala sozinha e responde aqui com o resultado.']],
+ todas:()=>['Liberar a política para todas','Liberar para todas',['A política passa a valer para o domínio inteiro, e não só para o piloto.','Cada máquina instala sozinha em até 2 horas, ou quando for ligada.'],'Todos os computadores do domínio, menos os controladores.'],
+ direto:(n)=>['Instalar agora em '+n,'Instalar agora',['O Mais Detect entra em cada máquina pelo PowerShell remoto, 5 por vez.','O pacote é copiado, conferido e instalado. Leva alguns minutos por máquina.','O Windows 10 e o 11 costumam vir com esse acesso desligado. Nesses, use a política.']],
+ atualizar:(n,pol)=>pol?['Atualizar pela política','Atualizar',['Um pacote novo é montado com a versão deste servidor.','As máquinas da política atualizam sozinhas em até 2 horas, mantendo a configuração de cada uma.'],'Todas as máquinas que já recebem a política.']:['Atualizar '+n,'Atualizar',['As máquinas marcadas recebem agora a versão deste servidor, mantendo a configuração de cada uma.']],
+ desinstalar:(n)=>['Desinstalar de '+n,'Desinstalar',['O Mais Detect e a proteção automática saem dessas máquinas.','Também será pedida a senha de desinstalação do Mais Detect.']],
+ parar:()=>['Parar a política','Parar',['A política é apagada do domínio e nenhuma máquina nova instala.','Quem já tem o Mais Detect continua protegido.'],'Mais Detect - Implantação']};
+async function agirImp(acao,alvos){
+ if(impOcup)return;const t=IMP_TXT[acao](pl(alvos.length,'máquina','máquinas'),imp.Politica.Ligada);
+ const v=await janelaOk({tit:t[0],texto:t[3]||alvos.slice(0,8).join(', ')+(alvos.length>8?' e mais '+(alvos.length-8):''),ok:t[1],corpo:`<label>Administrador do domínio<br><input name="u" autocomplete="off" value="${esc(impConta)}"></label><label style="display:block;margin-top:8px">Senha<br><input name="s" type="password" autocomplete="off"></label><p class="det">Usada só agora. Não fica gravada em arquivo, log nem na política.</p><b>O que vai acontecer</b><ol style="margin:6px 0;padding-left:20px">${t[2].map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`});
+ if(!v)return;impConta=v.u.trim();impOcup=true;impMsg='';render();
+ const r=await postJson('/api/implantacao',{Acao:acao,Alvos:alvos,Usuario:impConta,Senha:v.s,Config:Object.assign({},impCfg,{Redes:impCfg.Redes.split(/[\s,;]+/).filter(Boolean)})});
+ impOcup=false;if(r.Ok){impRodava=true;impSel.clear()}else impMsg=caixaMsg(r,'','Não começou');await carregarImp();
+}
+function viewImp(C){
+ if(!imp){C.innerHTML='<div class="vazio">Lendo os computadores do domínio...</div>';carregarImp();return}
+ if(document.activeElement&&['ipCli','ipRed','ipPasta'].includes(document.activeElement.id))return;
+ if(!imp.Disponivel){C.innerHTML=`<div class="aviso er"><b>Implantação indisponível</b><span class="det">${esc(imp.Motivo)}</span></div>`;return}
+ if(!impCfg){const c=imp.Config||{};impCfg={Cliente:c.Cliente||'',Redes:arr(c.Redes).join('\n'),MesmosEstagios:!!c.MesmosEstagios,Central:!!c.Central,Alertas:!!c.Alertas,Chaves:!!c.Chaves}}
+ const l=arr(imp.Computadores),q=s=>l.filter(c=>c.Situacao===s).length,T=imp.Trabalho||{},P=imp.Politica||{},livre=!T.Andamento&&!impOcup,pastas=[...new Set(l.map(c=>c.OU).filter(Boolean))].sort(),and=q('Instalando')+q('Desinstalando');
+ if(!pastas.includes(impPasta))impPasta='';[...impSel].forEach(n=>{if(!l.some(c=>c.Nome===n))impSel.delete(n)});
+ const vis=l.filter(c=>(impF==='*'||c.Situacao===impF)&&(!impPasta||c.OU===impPasta||String(c.OU).startsWith(impPasta+' / '))),mv=vis.filter(c=>!c.Esta&&c.Tipo!=='Controlador').map(c=>c.Nome),tem=livre&&impSel.size>0,d=x=>x?'':'disabled';
+ const nEst=l.filter(c=>c.Tipo!=='Estação').length;
+ let h=impMsg+(imp.Erro?`<div class="aviso er"><b>Não consegui ler o domínio</b><span class="det">${esc(imp.Erro)}</span></div>`:'')+(T.Andamento?`<div class="aviso in"><b>${esc(T.Titulo)}</b><span class="det">Em andamento. O resultado de cada máquina aparece na tabela assim que ela termina.</span></div>`:'');
+ h+=`<div class="imp"><div><div class="sec-h"><b>Domínio ${esc(String(imp.Dominio).toUpperCase())}</b><span>${imp.ListaEm?'Lista atualizada às '+new Date(imp.ListaEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'Lendo a lista...'}</span><button id="ipAt">Atualizar lista</button></div>
+ <div class="cards">${cartao('Computadores',l.length,pl(nEst,'servidor','servidores'))}${cartao('Instaladas',q('Instalada'),'na versão '+esc(imp.Versao))}${cartao('Desatualizadas',q('Desatualizada'),'podem atualizar')}${cartao('Sem Mais Detect',q('Sem Mais Detect'),and?and+' em andamento':'&nbsp;')}${cartao('Com erro',q('Com erro'),'veja o motivo')}</div>`;
+ if(!imp.PilotoOk)h+='<div class="aviso in"><b>Comece por um grupo piloto</b><span class="det">Marque de 1 a 5 máquinas, instale e confira. Depois que uma delas der certo, o botão "Liberar para todas" é liberado.</span></div>';
+ h+=`<h3>Computadores do domínio${impSel.size?` <span class="tag Info">${pl(impSel.size,'marcada','marcadas')}</span>`:''}</h3><div class="chips">${[['*','Todas',l.length],['Sem Mais Detect','Sem Mais Detect',q('Sem Mais Detect')],['Com erro','Com erro',q('Com erro')]].map(([k,n,c])=>`<button data-f="${k}" class="${impF===k?'on':''}">${n} ${c}</button>`).join('')}<select id="ipPasta" aria-label="Pasta do domínio"><option value="">Pasta do domínio: todas</option>${pastas.map(p=>`<option ${p===impPasta?'selected':''} value="${esc(p)}">${esc(p)}</option>`).join('')}</select></div>`;
+ h+=tabela([`<input type="checkbox" id="ipTodas" aria-label="Marcar todas da lista, menos os controladores" ${mv.length&&mv.every(n=>impSel.has(n))?'checked':''} ${d(livre&&mv.length)}>`,'Computador','Pasta do domínio','Windows','Situação','Versão','Detalhe'],vis.map(c=>`<tr><td><input type="checkbox" data-n="${esc(c.Nome)}" aria-label="Marcar ${esc(c.Nome)}" ${impSel.has(c.Nome)?'checked':''} ${d(livre&&!c.Esta)}></td><td><b>${esc(c.Nome)}</b></td><td class="det">${esc(c.OU)}</td><td class="nw">${esc(c.Windows)}</td><td class="nw"><span class="tag ${COR_SIT[c.Situacao]||'Info'}">${esc(c.Situacao)}</span></td><td>${esc(c.Versao||'-')}</td><td class="det">${esc(c.Detalhe)}</td></tr>`));
+ h+=`<div class="bts" style="margin:10px 0"><button class="pri" data-ip="politica" ${d(tem&&imp.Recurso)}>Instalar pela política (recomendado)</button><button data-ip="direto" ${d(tem)}>Instalar agora</button><button data-ip="atualizar" ${d(livre&&(P.Ligada||tem))}>Atualizar</button><button data-ip="desinstalar" style="color:var(--critico)" ${d(tem)}>Desinstalar</button></div><p class="det">Toda ação pede um administrador do domínio.</p></div>`;
+ const ck=(k,n)=>`<label class="ck"><input type="checkbox" data-c="${k}" ${impCfg[k]?'checked':''}> <span>${n}</span></label>`,todas=P.Modo==='todas',av=((((E.Relatorio||{}).Inventario||{}).Defender||{}).Antivirus)||'',tx=/Trellix|McAfee/i.test(av);
+ h+=`<aside><div class="box"><h3 style="margin-top:0">O que vai no pacote</h3><label>Nome do cliente<br><input type="text" id="ipCli" value="${esc(impCfg.Cliente)}"></label><label>Redes liberadas<br><textarea id="ipRed" rows="3">${esc(impCfg.Redes)}</textarea></label>${ck('MesmosEstagios','Mesmos estágios das regras deste servidor')}${ck('Central','Enviar para a Mais Detect Central')}${ck('Alertas','Alertas por e-mail, Telegram e WhatsApp')}${ck('Chaves','Chaves do AbuseIPDB e VirusTotal')}<p class="det">Os três últimos vêm desmarcados: um administrador de qualquer máquina do domínio consegue ler o que vai no pacote.</p></div>
+ <div class="box"><h3 style="margin-top:0">Política do domínio <span class="tag ${P.Ligada?'OK':'Info'}">${P.Ligada?'Ligada':'Desligada'}</span></h3><p>${!P.Ligada?'Nenhuma política criada.':todas?'Vale para todos os computadores do domínio.':`Vale para o grupo piloto, ${pl(P.Maquinas,'máquina','máquinas')}.`}</p><p class="det">${!P.Ligada?'Marque as máquinas do piloto e use Instalar pela política.':todas?'Instala sozinha em até 2 horas com a máquina ligada. Quem estava desligado instala depois.':'Instala sozinha quando cada máquina reiniciar. Quem estava desligado instala depois.'}</p>${P.Ligada?`<div class="bts">${todas?'':`<button data-ip="todas" ${d(livre&&imp.PilotoOk)}>Liberar para todas</button>`}<button data-ip="parar" ${d(livre)}>Parar</button></div>`:''}</div>
+ <div class="box"><h3 style="margin-top:0">Antes de começar</h3><p>Este servidor é o controlador.</p><p>${imp.Recurso?'Recurso de políticas instalado.':'<b>Falta o recurso Gerenciamento de Política de Grupo.</b> Ative em Gerenciador do Servidor, Adicionar recursos.'}</p><p>${tx?'<b>Trellix no domínio: crie a exclusão no ePO antes.</b>':'Se as máquinas usam Trellix, crie a exclusão no ePO antes.'}</p></div></aside></div>`;
+ C.innerHTML=h;const g=id=>document.getElementById(id);
+ g('ipAt').onclick=()=>carregarImp(true);g('ipCli').oninput=e=>{impCfg.Cliente=e.target.value};g('ipRed').oninput=e=>{impCfg.Redes=e.target.value};g('ipPasta').onchange=e=>{impPasta=e.target.value;e.target.blur();render()};
+ g('ipTodas').onchange=e=>{mv.forEach(n=>e.target.checked?impSel.add(n):impSel.delete(n));render()};
+ C.querySelectorAll('input[data-n]').forEach(b=>b.onchange=()=>{b.checked?impSel.add(b.dataset.n):impSel.delete(b.dataset.n);render()});
+ C.querySelectorAll('input[data-c]').forEach(b=>b.onchange=()=>{impCfg[b.dataset.c]=b.checked});
+ C.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{impF=b.dataset.f;render()});
+ C.querySelectorAll('button[data-ip]').forEach(b=>b.onclick=()=>agirImp(b.dataset.ip,['todas','parar'].includes(b.dataset.ip)?[]:[...impSel].sort()));
 }
 async function salvarRegras(corpo,tit){
  regOcup=true;render();const r=await postJson('/api/regras',corpo);regOcup=false;
@@ -3867,6 +3971,25 @@ function grafico(h){
 }
 
 let erroJs='';
+/* Senha para abrir: qualquer resposta 401 (sem sessão) cobre a tela com o pedido de senha */
+const fetchMd=window.fetch.bind(window);
+window.fetch=async(...a)=>{const r=await fetchMd(...a);if(r.status===401)trancar();return r};
+function trancar(){
+ if(document.getElementById('mdTrava'))return;
+ const v=document.getElementById('mdSenha');if(v)v.remove();
+ const d=document.createElement('div');d.id='mdTrava';d.style.cssText='position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:10000';
+ d.innerHTML=`<form style="background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:26px 28px;width:min(360px,90vw)"><b style="font-size:18px">Mais Detect</b><p style="margin:8px 0 14px">Digite a senha para abrir.</p><input type="password" autocomplete="current-password" aria-label="Senha" style="width:100%;box-sizing:border-box;padding:9px 11px;font-size:15px"><p role="alert" style="color:var(--critico);min-height:20px;margin:8px 0"></p><button class="pri" type="submit" style="width:100%">Entrar</button></form>`;
+ const f=d.querySelector('form'),i=d.querySelector('input'),m=d.querySelector('[role=alert]'),b=d.querySelector('button');
+ f.onsubmit=async e=>{e.preventDefault();if(!i.value)return;b.disabled=true;m.textContent='';let r;
+  for(let t0=Date.now();!r;){
+   try{const c=new AbortController(),lim=setTimeout(()=>c.abort(),30000);r=await (await fetchMd('/api/entrar',{method:'POST',signal:c.signal,headers:{'X-MaisDetect':'1','X-MaisDetect-Senha':encodeURIComponent(i.value)}})).json();clearTimeout(lim)}
+   catch(x){if(Date.now()-t0>360000)r={Mensagem:'O Mais Detect não voltou. Reinicie o Windows ou rode o Instalar-MaisDetect de novo.'};
+    else{m.textContent='O Mais Detect parou e está sendo religado. Não precisa digitar de novo: ele abre sozinho assim que voltar.';await new Promise(k=>setTimeout(k,3000))}}
+  }
+  if(r.Ok){location.reload();return}
+  b.disabled=false;m.textContent=r.Mensagem||'Senha incorreta.';i.value='';i.focus()};
+ document.body.appendChild(d);i.focus();
+}
 async function carregar(){
  let t='';
  try{const r=await fetch('/api/estado',{cache:'no-store'});t=await r.text()}catch(e){erroJs='Sem resposta do Mais Detect: '+e.message;mostrarErro();return}
@@ -3882,6 +4005,7 @@ function mostrarErro(){
 async function status(){
  try{
   st=await (await fetch('/api/status',{cache:'no-store'})).json();
+  if(st.Trancado){trancar();return}
   const run=st.Status==='Verificando';
   $('#dot').className='dot'+(run?' run':'');$('#pillSt').className='pill'+(run?' run':'');
   let txt=run?((st.Completa?'Verificação completa':'Verificando')+(st.Etapa?': '+st.Etapa:'')+'...'):'Monitorando';
@@ -3892,6 +4016,8 @@ async function status(){
   if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
   mostrarErro();barrasRecursos();
   if(aba==='regras'&&reg&&Date.now()-reg._t>30000&&!regOcup)carregarRegras();
+  if(!MODO_ANALISE&&!recOcup&&(!rec||Date.now()-rec._t>(aba==='recomendacoes'?60000:900000)))carregarRec();
+  if(aba==='implantacao'&&imp&&!impOcup&&Date.now()-imp._t>(imp.Lendo||(imp.Trabalho&&imp.Trabalho.Andamento)?3000:20000))carregarImp();
   if(aba==='logs'&&lg&&!lgConf&&Date.now()-lg._t>15000)carregarLogs();
   if(prot&&Date.now()-prot._t>30000&&((aba==='protecao'&&!protEditar&&!protConfirmar)||(aba==='bloqueio'&&!bloqSujo&&!bloqOcupado)))carregarProt();
  }catch(e){$('#dot').className='dot off';$('#pillSt').className='pill off';$('#status').textContent='Mais Detect parado ou inacessível'}
@@ -3990,6 +4116,159 @@ if ($Analise) {
     $ProtectErro = 'Módulo de correções (pasta mais-detect-protect) não encontrado ao lado do Mais Detect.'
 }
 
+# ---------------------------------------------------------------- Implantação em rede (arquivo ao lado; só em controlador de domínio)
+$ImplantaOk = $false
+$ArqModuloImplanta = Join-Path $Pasta 'MaisDetect.Implantacao.ps1'
+if ($ProtectOk -and $EhAdmin -and (Test-Path -LiteralPath $ArqModuloImplanta)) {
+    try { . $ArqModuloImplanta; $ImplantaOk = Test-MDControlador } catch { Write-Host "Implantação em rede indisponível: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+$sync.Controlador = [bool]$ImplantaOk
+$script:Implanta = $null       # ação em andamento ou a última
+$script:ImplantaLer = $null    # leitura do domínio em segundo plano
+$ImplantaCache = [hashtable]::Synchronized(@{ Lista = $null; ListaEm = [datetime]::MinValue; Json = '[]'; Em = [datetime]::MinValue; Erro = ''; PilotoOk = $false; Dominio = ''; Servidor = ''; Recurso = $true; Andamento = [hashtable]::Synchronized(@{}) })
+$CodigoImplantaLer = {
+    param($Arq, $Cache, $Versao)
+    try {
+        . $Arq
+        $dom = Get-MDDomainInfo
+        $Cache.Dominio = $dom.Dominio; $Cache.Servidor = $dom.Servidor
+        if (-not $Cache.Lista -or ((Get-Date) - $Cache.ListaEm).TotalMinutes -ge 10) {
+            $Cache.Recurso = [bool](Get-Module -ListAvailable GroupPolicy)
+            $Cache.Lista = @(Get-MDDomainComputer -Dn $dom.Dn | Sort-Object Nome)
+            $Cache.ListaEm = Get-Date
+        }
+        $e = Read-MDDeployState
+        $l = @(Get-MDDeployStatus -Computadores $Cache.Lista -Resultados (Read-MDDeployResult) -Andamento $Cache.Andamento -Versao $Versao -Piloto @($e.Piloto) -Todas ([string]$e.Modo -eq 'todas'))
+        $Cache.PilotoOk = Test-MDPilotoOk $l
+        $Cache.Json = ConvertTo-Json -Compress -Depth 3 -InputObject ([object[]]@($l | Select-Object Nome, OU, Windows, Tipo, Situacao, Versao, Detalhe, Esta))
+        $Cache.Erro = ''
+    } catch { $Cache.Erro = "$($_.Exception.Message)" }
+    $Cache.Em = Get-Date
+}
+$CodigoImplantaAgir = {
+    param($Arq, $FuncoesAlerta, $Cache, $P)
+    $ErrorActionPreference = 'Stop'
+    . $Arq
+    . ([scriptblock]::Create($FuncoesAlerta))
+    $dom = Get-MDDomainInfo
+    Assert-MDDomainAdmin $P.Credencial $dom
+    if ($P.Acao -eq 'parar') { Remove-MDDeployGpo -Credencial $P.Credencial -Dominio $dom; return 'A política foi removida. Quem já instalou continua protegido.' }
+    $alvos = @(Get-MDDomainComputer -Dn $dom.Dn | Where-Object { $P.Alvos -contains $_.Nome -and $_.Nome -ne $env:COMPUTERNAME })
+    if ($P.Acao -eq 'desinstalar') {
+        if ($alvos.Count -eq 0) { throw 'Marque pelo menos uma máquina.' }
+        Invoke-MDDeployDirect -Credencial $P.Credencial -Dominio $dom -Alvos $alvos -Desinstalar -Senha $P.Senha -Andamento $Cache.Andamento
+        $certas = @($alvos | Where-Object { $Cache.Andamento[$_.Nome.ToUpper()].Situacao -eq 'Sem Mais Detect' }).Count
+        return "Desinstalado de $certas de $($alvos.Count)."
+    }
+    $est = Read-MDDeployState
+    $porPolitica = $P.Acao -eq 'politica' -or $P.Acao -eq 'todas' -or ($P.Acao -eq 'atualizar' -and $est.GpoId)
+    if (-not $porPolitica -and $alvos.Count -eq 0) { throw 'Marque pelo menos uma máquina.' }
+    if ($P.Acao -eq 'politica' -and $alvos.Count -eq 0) { throw 'Marque pelo menos uma máquina para o grupo piloto.' }
+    if ($P.Acao -eq 'todas' -and -not $Cache.PilotoOk) { throw 'Instale primeiro em pelo menos 1 máquina e confira se deu certo. Só depois dá para liberar para todas.' }
+    $pac = New-MDDeployPackage -Config $P.Config -ProtectDir $P.ProtectDir -Versao $P.Versao -ClientId $P.ClientId -Politica $P.Politica -DirDados $P.DirDados -Dominio $dom
+    $est = Read-MDDeployState
+    $est.Config = $P.Config
+    Save-MDDeployState $est
+    if ($porPolitica) {
+        $todas = $P.Acao -eq 'todas' -or ($P.Acao -eq 'atualizar' -and $est.Modo -eq 'todas')
+        $dns = @()
+        if ($P.Acao -eq 'politica') { $dns = [string[]]@($alvos | ForEach-Object { $_.Dn }) }
+        $e = Set-MDDeployGpo -Credencial $P.Credencial -Dominio $dom -Pacote $pac -Alvos $dns -Todas:$todas -PilotoOk ($Cache.PilotoOk -or ($P.Acao -eq 'atualizar'))
+        if ($P.Acao -eq 'atualizar') { return "Pacote novo na política ($($pac.Versao)). As máquinas atualizam sozinhas em até 2 horas." }
+        if ($todas) { return 'A política agora vale para todos os computadores do domínio, menos os controladores.' }
+        return "Política ligada para $(@($e.Piloto).Count) máquina(s) do grupo piloto. Ela começa a valer quando cada máquina reiniciar."
+    }
+    Invoke-MDDeployDirect -Credencial $P.Credencial -Dominio $dom -Alvos $alvos -Pacote $pac -Andamento $Cache.Andamento
+    $certas = @($alvos | Where-Object { $Cache.Andamento[$_.Nome.ToUpper()].Situacao -eq 'Instalada' }).Count
+    return "Instalado em $certas de $($alvos.Count)."
+}
+function Start-ImplantaLeitura {
+    if ($script:ImplantaLer) {
+        if (-not $script:ImplantaLer.Handle.IsCompleted) { return }
+        $script:ImplantaLer.PS.Dispose(); $script:ImplantaLer = $null
+    }
+    if (((Get-Date) - $ImplantaCache.Em).TotalSeconds -lt 4) { return }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($CodigoImplantaLer.ToString()).AddArgument($ArqModuloImplanta).AddArgument($ImplantaCache).AddArgument($VersaoAgente)
+    $script:ImplantaLer = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+}
+function Test-ImplantaConcluida {
+    $i = $script:Implanta
+    if (-not $i -or -not $i.Andamento -or -not $i.Handle.IsCompleted) { return }
+    try {
+        $i.Mensagem = [string](@($i.PS.EndInvoke($i.Handle) | Where-Object { $_ })[-1]); $i.Ok = $true
+        Add-EventoExterno 'Info' 'Implantação em rede' "$($i.Titulo), com a conta $($i.Conta). $($i.Mensagem)"
+    } catch {
+        $ex = $_.Exception
+        while ($ex.InnerException) { $ex = $ex.InnerException }
+        $i.Mensagem = "$($ex.Message)"; $i.Ok = $false
+        Add-EventoExterno 'Erro' 'Implantação em rede' "$($i.Titulo), com a conta $($i.Conta): $($i.Mensagem)"
+    }
+    $i.PS.Dispose(); $i.PS = $null; $i.Andamento = $false
+    $ImplantaCache.Em = [datetime]::MinValue
+}
+function Get-ImplantaJson([bool]$Forcar) {
+    if (-not $ImplantaOk) { return '{"Disponivel":false,"Motivo":"A implantação em rede só funciona no controlador de domínio."}' }
+    Test-ImplantaConcluida
+    if ($Forcar) { $ImplantaCache.ListaEm = [datetime]::MinValue; $ImplantaCache.Em = [datetime]::MinValue }
+    Start-ImplantaLeitura
+    $e = Read-MDDeployState
+    $redes = @(); $pol = $null
+    try { $pol = Import-MDPolicy } catch { }
+    if ($pol) { $redes = @($pol.Allowlist | ForEach-Object { "$_" } | Where-Object { $_ -and $_ -ne '127.0.0.1/32' -and $_ -ne '::1/128' }) }
+    $conf = $e.Config
+    if (-not $conf) { $conf = [pscustomobject]@{ Cliente = "$($cfg.Cliente)"; Redes = [string[]]$redes; MesmosEstagios = $true; Central = $false; Alertas = $false; Chaves = $false } }
+    $trab = $null
+    if ($script:Implanta) { $trab = [pscustomobject]@{ Andamento = [bool]$script:Implanta.Andamento; Ok = [bool]$script:Implanta.Ok; Titulo = $script:Implanta.Titulo; Mensagem = $script:Implanta.Mensagem } }
+    $em = ''
+    if ($ImplantaCache.ListaEm -ne [datetime]::MinValue) { $em = $ImplantaCache.ListaEm.ToString('s') }
+    $o = [pscustomobject]@{ Disponivel = $true; Dominio = $ImplantaCache.Dominio; Servidor = $ImplantaCache.Servidor; Versao = $VersaoAgente; ListaEm = $em; Lendo = [bool]($em -eq ''); Erro = $ImplantaCache.Erro
+        Recurso = [bool]$ImplantaCache.Recurso; PilotoOk = [bool]$ImplantaCache.PilotoOk; Politica = [pscustomobject]@{ Ligada = [bool]$e.GpoId; Modo = "$($e.Modo)"; Maquinas = @($e.Piloto | Where-Object { $_ }).Count; Versao = "$($e.Versao)" }; Config = $conf; Trabalho = $trab }
+    $t = ConvertTo-Json -Compress -Depth 5 -InputObject $o
+    return $t.Substring(0, $t.Length - 1) + ',"Computadores":' + $ImplantaCache.Json + '}'
+}
+function Invoke-ImplantaPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ImplantaOk) { throw 'A implantação em rede só funciona no controlador de domínio.' }
+        Test-ImplantaConcluida
+        if ($script:Implanta -and $script:Implanta.Andamento) { throw "Aguarde terminar: $($script:Implanta.Titulo)." }
+        $c = Read-Corpo $req
+        $nomes = @{ politica = 'Instalar pela política'; todas = 'Liberar a política para todas'; direto = 'Instalar agora'; atualizar = 'Atualizar'; desinstalar = 'Desinstalar'; parar = 'Parar a política' }
+        $acao = "$($c.Acao)"
+        if (-not $nomes.ContainsKey($acao)) { throw 'Ação desconhecida.' }
+        $conta = "$($c.Usuario)".Trim()
+        if (-not $conta -or -not "$($c.Senha)") { throw 'Informe a conta e a senha de um administrador do domínio.' }
+        $senhaMd = $null
+        if ($acao -eq 'desinstalar') {
+            Assert-SenhaPainel $req
+            $senhaMd = ConvertTo-SecureString ([Uri]::UnescapeDataString("$($req.Headers['X-MaisDetect-Senha'])")) -AsPlainText -Force
+        }
+        if ($conta -notmatch '[\\@]') { $conta = "$($ImplantaCache.Dominio)\$conta" }
+        $cred = New-Object pscredential($conta, (ConvertTo-SecureString "$($c.Senha)" -AsPlainText -Force))
+        $c.Senha = $null
+        $conf = $null; $pol = $null; $id = ''
+        if ($acao -in 'politica', 'todas', 'direto', 'atualizar') {
+            $redes = [string[]]@($c.Config.Redes | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+            foreach ($r in $redes) { if ($r -notmatch '^[0-9a-fA-F.:]+(/\d{1,3})?$') { throw "Rede liberada inválida: '$r'. Use, por exemplo, 192.168.0.0/24." } }
+            if ($redes.Count -eq 0) { throw 'Informe pelo menos uma rede liberada, por exemplo 192.168.0.0/24.' }
+            $conf = [pscustomobject]@{ Cliente = "$($c.Config.Cliente)".Trim(); Redes = $redes; MesmosEstagios = [bool]$c.Config.MesmosEstagios; Central = [bool]$c.Config.Central; Alertas = [bool]$c.Config.Alertas; Chaves = [bool]$c.Config.Chaves }
+            if (-not $conf.Cliente) { throw 'Informe o nome do cliente.' }
+            try { $pol = Import-MDPolicy } catch { }
+            $id = ConvertTo-IdCliente $conf.Cliente
+        }
+        $p = @{ Acao = $acao; Alvos = [string[]]@($c.Alvos | ForEach-Object { "$_" }); Credencial = $cred; Senha = $senhaMd; Config = $conf; ProtectDir = $ProtectDir; Versao = $VersaoAgente; ClientId = $id; Politica = $pol; DirDados = $DirDados }
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript($CodigoImplantaAgir.ToString()).AddArgument($ArqModuloImplanta).AddArgument($FuncoesAlerta.ToString()).AddArgument($ImplantaCache).AddArgument($p)
+        $tit = $nomes[$acao]
+        if ($acao -in 'politica', 'direto', 'desinstalar') { $tit += " em $($p.Alvos.Count) máquina(s)" }
+        $script:Implanta = @{ PS = $ps; Handle = $ps.BeginInvoke(); Andamento = $true; Ok = $false; Titulo = $tit; Conta = $conta; Mensagem = 'Em andamento...' }
+        $ImplantaCache.Em = [datetime]::MinValue
+        $o.Add('Ok', $true); $o.Add('Mensagem', "$tit começou.")
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
+}
+
 # ---------------------------------------------------------------- Análise do ambiente de rede (arquivo ao lado)
 $RedeOk = $false
 $RedeErro = ''
@@ -4042,6 +4321,31 @@ function Get-RegrasJson($Pre) {
     $o.Add('Essenciais', @($Pre.Essenciais | Where-Object { $_ }))
     $o.Add('Instalada', [bool]$Pre.Instalada)
     return (ConvertTo-Json -Compress -Depth 5 -InputObject $o)
+}
+
+# Recomendações: sugestões do aprendizado. Nada muda sem alguém aplicar.
+function Get-RecomendacoesJson($Pre) {
+    if (-not $Pre) { $Pre = @{ Erro = "$ProtectErro" } }
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Disponivel', [bool](-not $Pre.Erro)); $o.Add('Motivo', "$($Pre.Erro)")
+    $o.Add('Aprendizado', $Pre.Aprendizado)
+    $o.Add('Itens', @($Pre.Itens | Where-Object { $_ }))
+    return (ConvertTo-Json -Compress -Depth 6 -InputObject $o)
+}
+function Invoke-RecomendacaoPainel($req) {
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not $ProtectOk) { throw $ProtectErro }
+        $c = Read-Corpo $req
+        $id = "$($c.Id)"; $acao = "$($c.Acao)"
+        if ($id -notmatch '^[0-9A-Fa-f]{12}$' -or $acao -notin 'Aplicar', 'Ignorar', 'Adiar', 'Desfazer') { throw 'Pedido inválido.' }
+        if (Test-MDRecommendationLowering -Id $id -Acao $acao) { Assert-SenhaPainel $req }
+        $i = Set-MDRecommendation -Id $id -Acao $acao -Usuario 'Pelo painel' -ErrorAction Stop
+        Update-RegrasMotor
+        $m = @{ Aplicar = 'Aplicada. Vale em até 30 segundos.'; Ignorar = 'Ignorada. Só volta em 90 dias, ou antes se o caso dobrar.'; Adiar = 'Lembramos de novo em 7 dias.'; Desfazer = 'Desfeita. Voltou ao que era antes.' }[$acao]
+        $o.Add('Ok', $true); $o.Add('Titulo', "$($i.Titulo)"); $o.Add('Mensagem', $m)
+    } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    return (ConvertTo-Json -Compress -InputObject $o)
 }
 
 function Invoke-SalvarRegrasPainel($req) {
@@ -5064,6 +5368,46 @@ $Recepcao = {
         $h.OutputStream.Write($bytes, 0, $bytes.Length)
         $h.Close()
     }
+    # Senha para abrir: a mesma da desinstalação, conferida pelo hash. Quem acerta recebe uma chave de sessão, guardada só na memória.
+    if ($d.Trancar) {
+        $SenhaDesinstalarSalt = $d.Salt; $SenhaDesinstalarHash = $d.Hash
+        Set-Item -Path function:Test-SenhaDesinstalar -Value ([scriptblock]::Create($d.TestSenha))
+    }
+    $trava = @{ Falhas = 0; Ate = [datetime]::MinValue }
+    function Test-Sessao($req) {
+        $ch = "$($req.Headers['X-MaisDetect-Sessao'])"
+        if (-not $ch) { $ck = $req.Cookies['mdsessao']; if ($ck) { $ch = "$($ck.Value)" } }
+        if ($ch -notmatch '^[0-9a-f]{64}$') { return $false }
+        $s = $sync.Sessoes[$ch]
+        if (-not $s) { return $false }
+        $agora = Get-Date
+        # A tela aberta consulta sozinha a cada poucos segundos: 10 minutos sem consulta quer dizer que ela foi fechada
+        if (($agora - $s.Uso).TotalMinutes -gt 10 -or ($agora - $s.Desde).TotalHours -gt 12) { $sync.Sessoes.Remove($ch); return $false }
+        $s.Uso = $agora
+        return $true
+    }
+    function Entrar($ctx) {
+        $req = $ctx.Request
+        if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; return }
+        $agora = Get-Date
+        if ($agora -lt $trava.Ate) { Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Muitas senhas erradas. Aguarde 1 minuto e tente de novo."}'; return }
+        if (-not (Test-SenhaDesinstalar ([Uri]::UnescapeDataString("$($req.Headers['X-MaisDetect-Senha'])")))) {
+            $trava.Falhas++
+            if ($trava.Falhas -ge 5) { $trava.Falhas = 0; $trava.Ate = $agora.AddMinutes(1); $sync.SenhasErradas = [int]$sync.SenhasErradas + 1 }
+            Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Senha incorreta. Tente de novo."}'
+            return
+        }
+        $trava.Falhas = 0
+        foreach ($k in @($sync.Sessoes.Keys)) { $v = $sync.Sessoes[$k]; if ($v -and ($agora - $v.Uso).TotalMinutes -gt 10) { $sync.Sessoes.Remove($k) } }
+        $b = New-Object byte[] 32
+        $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+        try { $rng.GetBytes($b) } finally { $rng.Dispose() }
+        $ch = [BitConverter]::ToString($b).Replace('-', '').ToLower()
+        $sync.Sessoes[$ch] = @{ Desde = $agora; Uso = $agora }
+        # O navegador guarda no cookie, que a página não consegue ler; a janela usa o cabeçalho
+        if ($req.UserAgent -eq 'MaisDetect-Janela') { $ctx.Response.Headers.Add('X-MaisDetect-Sessao', $ch) } else { $ctx.Response.Headers.Add('Set-Cookie', "mdsessao=$ch; Path=/; HttpOnly; SameSite=Strict") }
+        Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":true,"Mensagem":""}'
+    }
     while ($listener.IsListening) {
         # Navegador que fecha no meio do pedido não pode derrubar o monitor
         $ctx = $null
@@ -5071,7 +5415,23 @@ $Recepcao = {
         try {
             $req = $ctx.Request
             if ($req.Headers['Host'] -notin @("localhost:$($d.Porta)", "127.0.0.1:$($d.Porta)")) { Enviar $ctx 403 'text/plain' 'Proibido'; continue }
-            switch ($req.Url.AbsolutePath) {
+            # Tudo que mostra ou muda alguma coisa só responde depois da senha. A tela em si não traz dado nenhum.
+            $rota = $req.Url.AbsolutePath
+            if ($rota -eq '/api/pulso') {
+                # Para o vigia: há quantos segundos o laço principal deu sinal de vida. Não mostra mais nada.
+                $laco = 0
+                if ($sync.Pulso) { $laco = [int]((Get-Date) - $sync.Pulso).TotalSeconds }
+                Enviar $ctx 200 'application/json; charset=utf-8' ('{"Laco":' + $laco + '}')
+                continue
+            }
+            if ($d.Trancar -and $rota -ne '/') {
+                if ($rota -eq '/api/entrar') { Entrar $ctx; continue }
+                if (-not (Test-Sessao $req)) {
+                    if ($rota -eq '/api/status') { Enviar $ctx 200 'application/json; charset=utf-8' '{"Trancado":true,"Status":"Trancado"}' } else { Enviar $ctx 401 'application/json; charset=utf-8' '{"Ok":false,"Trancado":true,"Erro":"Digite a senha para abrir o Mais Detect.","Mensagem":"Digite a senha para abrir o Mais Detect."}' }
+                    continue
+                }
+            }
+            switch ($rota) {
                 '/' {
                     # O instalador usa esta conta para saber se a janela ou o navegador abriu mesmo (ele próprio não manda User-Agent)
                     if ($req.UserAgent) {
@@ -5096,7 +5456,7 @@ $Recepcao = {
                     $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
                     $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
                     $obj.Add('Ocupado', $ocupado); $obj.Add('OcupadoSegundos', $seg)
-                    $obj.Add('Recursos', $sync.Recursos)
+                    $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador)
                     Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $obj)
                 }
                 '/api/verificar' {
@@ -5166,7 +5526,9 @@ $BuscaIps = {
     } catch { try { $ctx.Response.Abort() } catch {} }
 }
 function Start-Recepcao {
+    if (-not $sync.Sessoes) { $sync.Sessoes = [hashtable]::Synchronized(@{}) }
     $dados = @{ Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
+        Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
         ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); Log = (Join-Path $DirDados 'maisdetect.log') }
     $ps = [powershell]::Create()
     [void]$ps.AddScript($Recepcao.ToString()).AddArgument($listener).AddArgument($sync).AddArgument($dados)
@@ -5194,6 +5556,7 @@ $CodigoConsulta = @{
     'consulta das correções' = 'try { $r.Reforcos = @(Get-MDHardeningStatus); $r.Acoes = @(Get-MDAction -Status Ativa) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'procura de IPs' = 'try { $r.R = Get-MDConnectedIp -Dias 7 -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'consulta das recomendações' = 'try { if ($p.Procurar) { [void](Update-MDRecommendation) }; $r.Aprendizado = Get-MDLearningStatus; $r.Itens = @(Get-MDRecommendation) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta dos logs' = 'try { $x = Get-MDRegistro @p; $r.Json = ConvertTo-Json -Compress -Depth 4 -InputObject $x } catch { $r.Erro = "$($_.Exception.Message)" }'
     'atualização das listas' = 'try { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null } catch { $r.Erro = "$($_.Exception.Message)" }'
 }
@@ -5469,7 +5832,9 @@ try { Update-RegrasMotor } catch { $sync.Log.Enqueue("[Erro] Regras: $($_.Except
 try {
     while ($listener.IsListening) {
         $pedido = $null
+        $sync.Pulso = Get-Date
         while (-not $sync.Fila.TryDequeue([ref]$pedido)) {
+            $sync.Pulso = Get-Date
             try { Complete-Consultas } catch {}
             $esperaMs = 300
             if ($script:Consultas.Count -gt 0) { $esperaMs = 60 }
@@ -5483,10 +5848,12 @@ try {
                     $recepcoes[$ir] = Start-Recepcao
                 }
             }
+            if ([int]$sync.SenhasErradas -gt 0) { $sync.SenhasErradas = 0; Add-EventoExterno 'Alerta' 'Senha errada no painel' 'Cinco senhas erradas seguidas ao abrir o Mais Detect.' }
             try { Write-RegistrosPendentes } catch {}
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
             try { Test-InstalacaoConcluida } catch {}
+            if ($ImplantaOk) { try { Test-ImplantaConcluida } catch {} }
             # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos
             if ($Analise -and (Get-Date) -ge $proxAnalise) {
                 $proxAnalise = (Get-Date).AddSeconds(5)
@@ -5562,6 +5929,19 @@ try {
                         Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-SalvarRegrasPainel $req)
                     } elseif ($ProtectOk) { Start-Consulta 'consulta das regras' $ctx @{} { param($pre) Get-RegrasJson $pre } }
                     else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-RegrasJson) }
+                }
+                '/api/recomendacoes' {
+                    if ($req.HttpMethod -eq 'POST') {
+                        if (-not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                        Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-RecomendacaoPainel $req)
+                    } elseif ($ProtectOk) { $proc = ($req.QueryString['procurar'] -eq '1'); Start-Consulta 'consulta das recomendações' $ctx @{ Procurar = $proc } { param($pre) Get-RecomendacoesJson $pre } }
+                    else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-RecomendacoesJson) }
+                }
+                '/api/implantacao' {
+                    if ($req.HttpMethod -eq 'POST') {
+                        if (-not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }
+                        Send-Resposta $ctx 200 'application/json; charset=utf-8' (Invoke-ImplantaPainel $req)
+                    } else { Send-Resposta $ctx 200 'application/json; charset=utf-8' (Get-ImplantaJson ($req.QueryString['atualizar'] -eq '1')) }
                 }
                 '/api/regras/testar' {
                     if ($req.HttpMethod -eq 'POST' -and -not $req.Headers['X-MaisDetect']) { Send-Resposta $ctx 403 'text/plain' 'Proibido'; break }

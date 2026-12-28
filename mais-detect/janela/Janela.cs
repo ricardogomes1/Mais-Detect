@@ -382,6 +382,8 @@ public static class Ui {
         { "aviso", "M12 3 L2 20 h20 z M12 10 v4 M12 17 v.5" }, { "info", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M12 11 v5 M12 7.5 v.5" },
         { "lua", "M20 14 A8.5 8.5 0 1 1 10 4 a7 7 0 0 0 10 10 z" }, { "sol", "M12 8 a4 4 0 1 0 0 8 4 4 0 0 0 0 -8 z M12 2 v2 M12 20 v2 M2 12 h2 M20 12 h2 M5 5 l1.5 1.5 M17.5 17.5 L19 19 M5 19 l1.5 -1.5 M17.5 6.5 L19 5" },
         { "sino", "M6 16 V11 a6 6 0 0 1 12 0 v5 l2 2 H4 z M10 21 h4" }, { "esq", "M15 6 l-6 6 6 6" }, { "dir", "M9 6 l6 6 -6 6" }, { "atual", "M20 11 A8 8 0 1 0 18 17 M20 5 v6 h-6" },
+        { "recomendacoes", "M9 18 h6 M10 21 h4 M12 3 a6.5 6.5 0 0 0 -4 11.6 c.7 .6 1 1.4 1 2.4 h6 c0 -1 .3 -1.8 1 -2.4 A6.5 6.5 0 0 0 12 3 z" }, { "implantacao", "M9 3 h6 v5 H9 z M3 16 h6 v5 H3 z M15 16 h6 v5 h-6 z M12 8 v4 M6 16 v-4 h12 v4" },
+        { "certo", "M5 12 l5 5 9 -10" }, { "relogio", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M12 7 v5 l3 2" },
         { "maquina", "M4 4 h16 v7 H4 z M4 13 h16 v7 H4 z M8 7.5 h.1 M8 16.5 h.1" }, { "alvo", "M12 3 a9 9 0 1 0 0 18 9 9 0 0 0 0 -18 z M12 8 a4 4 0 1 0 0 8 4 4 0 0 0 0 -8 z" }
 
     };
@@ -412,8 +414,8 @@ public partial class Painel : Window {
 
     static readonly string[][] Grupos = {
         new[] { "Monitoramento", "achados", "eventos", "rede", "portas" }, new[] { "Inventário", "softwares", "updates", "inventario" },
-        new[] { "Proteção", "correcoes", "protecao", "regras", "bloqueio", "limpeza", "alertas" }, new[] { "Sistema", "logs", "sistema" } };
-    static readonly Dictionary<string, string> NomeAba = new Dictionary<string, string> { { "achados", "Visão geral" }, { "rede", "Análise da rede" }, { "eventos", "Eventos" }, { "portas", "Portas" }, { "softwares", "Softwares" }, { "updates", "Atualizações" }, { "inventario", "Inventário" }, { "correcoes", "Correções" }, { "protecao", "Proteção" }, { "bloqueio", "Bloqueio" }, { "limpeza", "Limpeza" }, { "alertas", "Alertas" }, { "sistema", "Sistema" }, { "regras", "Regras" }, { "logs", "Logs" } };
+        new[] { "Proteção", "correcoes", "protecao", "implantacao", "regras", "recomendacoes", "bloqueio", "limpeza", "alertas" }, new[] { "Sistema", "logs", "sistema" } };
+    static readonly Dictionary<string, string> NomeAba = new Dictionary<string, string> { { "achados", "Visão geral" }, { "rede", "Análise da rede" }, { "eventos", "Eventos" }, { "portas", "Portas" }, { "softwares", "Softwares" }, { "updates", "Atualizações" }, { "inventario", "Inventário" }, { "correcoes", "Correções" }, { "protecao", "Proteção" }, { "implantacao", "Implantação em rede" }, { "recomendacoes", "Recomendações" }, { "bloqueio", "Bloqueio" }, { "limpeza", "Limpeza" }, { "alertas", "Alertas" }, { "sistema", "Sistema" }, { "regras", "Regras" }, { "logs", "Logs" } };
 
     static void Log(string t) { try { File.AppendAllText(arqLog, DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss ") + t + "\r\n", Encoding.UTF8); } catch { } }
 
@@ -494,13 +496,14 @@ public partial class Painel : Window {
         dir.SizeChanged += delegate { dir.Clip = new RectangleGeometry(new Rect(0, 0, dir.ActualWidth, dir.ActualHeight), 20, 20); txNav.Visibility = dir.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; trilha.Visibility = dir.ActualWidth < 700 ? Visibility.Collapsed : Visibility.Visible; };
         faixa = new Border { Margin = new Thickness(22, 12, 22, 0), Visibility = Visibility.Collapsed }; DockPanel.SetDock(faixa, Dock.Top); dir.Children.Add(faixa);
         C = new StackPanel { Margin = new Thickness(22, 16, 11, 8) }; destino = C; rol = Ui.Rolagem(C); dir.Children.Add(rol); rol.ScrollChanged += delegate { double m = rol.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : 22; if (C.Margin.Right != m) C.Margin = new Thickness(22, 16, m, 8); };
+        var tv = MontarTrava(logo); Grid.SetColumnSpan(tv, 2); raiz.Children.Add(tv); atrasDaTrava = new UIElement[] { lado, folha }; Trancar(sessao == "");
         Content = raiz;
         ArrumarMenu(); Render();
         Loaded += delegate {
             var h = new WindowInteropHelper(this).Handle; int n = 0; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             // O PowerShell que abre a janela roda escondido, e o Windows pode repassar o "escondido" para ela
             t.Tick += delegate { n++; if (!IsWindowVisible(h) || IsIconic(h)) { ShowWindow(h, 9); ShowWindow(h, 5); WindowState = WindowState.Normal; } if (n == 1) { Activate(); SetForegroundWindow(h); } if (n >= 6) t.Stop(); };
-            t.Start(); AvisarAberta(); Status();
+            t.Start(); AvisarAberta(); Status(); if (Trancada) travaSenha.Focus();
             relogio = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             relogio.Tick += delegate { TextoStatus(); if ((DateTime.Now - ultStatus).TotalSeconds >= (WindowState == WindowState.Minimized ? 20 : 2)) Status(); };
             relogio.Start();
@@ -517,7 +520,7 @@ public partial class Painel : Window {
     }
     // Monta a janela de novo com as outras cores, na mesma tela e no mesmo lugar
     void TrocarTema() {
-        if (protOcup || bloqOcup || limpOcup || corrOcup || portOcup || alrOcup || contasOcup || regOcup || lgOcup || ignOcup || Testando) { Dialogo.Info(this, "Aguarde terminar", "Há uma tarefa em andamento. Troque o tema quando ela acabar."); return; }
+        if (protOcup || bloqOcup || limpOcup || corrOcup || portOcup || alrOcup || contasOcup || regOcup || lgOcup || ignOcup || recOcup || impOcup || Testando) { Dialogo.Info(this, "Aguarde terminar", "Há uma tarefa em andamento. Troque o tema quando ela acabar."); return; }
         bool novo = !Tema.Escuro; Tema.Preferir(novo); Tema.Carregar(novo); Ui.Estilos();
         var n = new Painel(url, pasta, script) { aba = aba, E = E, st = st, versaoIni = versaoIni, versaoAgora = versaoAgora, WindowStartupLocation = WindowStartupLocation.Manual };
         if (WindowState == WindowState.Normal) { n.Left = Left; n.Top = Top; n.Width = ActualWidth; n.Height = ActualHeight; } else { n.Left = RestoreBounds.Left; n.Top = RestoreBounds.Top; n.WindowState = WindowState; }
@@ -534,6 +537,55 @@ public partial class Painel : Window {
     async void AvisarAberta() { try { await Task.Run(() => Http("", null, null, 15000)); } catch { } }
     void AbrirLink(string u) { try { Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }); } catch (Exception e) { Dialogo.Info(this, "Não consegui abrir o navegador", "Endereço: " + u + "\n\n" + e.Message); } }
 
+    // ------------------------------------------------ Senha para abrir
+    // A chave da sessao fica so na memoria desta janela: fechou, pede a senha de novo.
+    static string sessao = "";
+    Border trava; PasswordBox travaSenha; TextBlock travaTexto, travaErro; Button travaOk, travaLigar; bool fechada; UIElement[] atrasDaTrava;
+    UIElement MontarTrava(ImageSource logo) {
+        var lg = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Center }; if (logo != null) lg.Background = new ImageBrush(logo);
+        var t = Ui.T("Mais Detect", 20, "tx", true); t.HorizontalAlignment = HorizontalAlignment.Center;
+        travaTexto = Ui.T("Digite a senha para abrir.", 13, "mut"); travaTexto.TextAlignment = TextAlignment.Center; travaTexto.HorizontalAlignment = HorizontalAlignment.Center; travaTexto.Margin = new Thickness(0, 4, 0, 16);
+        travaSenha = new PasswordBox { Padding = new Thickness(9, 7, 9, 7), Background = Tema.P("card"), Foreground = Tema.P("tx"), CaretBrush = Tema.P("tx"), BorderBrush = Tema.P("mut"), FontSize = 14 };
+        System.Windows.Automation.AutomationProperties.SetName(travaSenha, "Senha para abrir");
+        travaErro = Ui.T("", 12, "critico"); travaErro.TextAlignment = TextAlignment.Center; travaErro.MinHeight = 18; travaErro.Margin = new Thickness(0, 8, 0, 8);
+        travaOk = Ui.Btn("Entrar", Entrar, true); travaOk.HorizontalAlignment = HorizontalAlignment.Stretch; travaOk.Height = 36;
+        travaLigar = Ui.Btn("Religar agora", Religar); travaLigar.HorizontalAlignment = HorizontalAlignment.Stretch; travaLigar.Height = 36; travaLigar.Margin = new Thickness(0, 8, 0, 0); travaLigar.Visibility = Visibility.Collapsed;
+        Closed += delegate { fechada = true; };
+        travaSenha.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { e.Handled = true; Entrar(); } };
+        trava = new Border { Child = new Border { Width = 340, Background = Tema.P("card"), CornerRadius = new CornerRadius(20), Padding = new Thickness(30, 28, 30, 24), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Pilha(lg, t, travaTexto, travaSenha, travaErro, travaOk, travaLigar) } };
+        return trava;
+    }
+    bool temImplanta;
+    bool Trancada { get { return trava.Visibility == Visibility.Visible; } }
+    void Trancar(bool sim) {
+        trava.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; foreach (var x in atrasDaTrava) x.Visibility = sim ? Visibility.Hidden : Visibility.Visible;
+        if (sim) { sessao = ""; travaSenha.Clear(); travaSenha.Focus(); }
+    }
+    async void Entrar() {
+        string s = travaSenha.Password; if (s == "" || !travaOk.IsEnabled) return;
+        travaOk.IsEnabled = travaSenha.IsEnabled = false; travaErro.Text = "Conferindo..."; J r = null; var t0 = DateTime.Now; bool avisou = false;
+        // Motor encerrado ou travado: o vigia religa. A janela espera com a senha digitada e entra sozinha.
+        while (r == null && (DateTime.Now - t0).TotalMinutes < 6 && !fechada) {
+            try { r = await Task.Run(() => J.Ler(Http("api/entrar", "{}", s, 30000))); }
+            catch (Exception e) { if (!avisou) { avisou = true; Log("Entrar: " + e.Message); } }
+            if (r == null) { travaErro.Text = "O Mais Detect parou e está sendo religado. Não precisa digitar de novo: ele abre sozinho assim que voltar."; travaLigar.Visibility = Visibility.Visible; await Task.Delay(3000); }
+        }
+        if (fechada) return;
+        travaOk.IsEnabled = travaSenha.IsEnabled = true; if (r != null) travaLigar.Visibility = Visibility.Collapsed;
+        travaErro.Text = r == null ? "O Mais Detect não voltou. Reinicie o Windows ou rode o Instalar-MaisDetect de novo." : r["Mensagem"].S;
+        if (r != null && r["Ok"].B) { Trancar(false); Status(); } else { travaSenha.Clear(); travaSenha.Focus(); }
+    }
+
+    // Religa o motor na hora, com a permissao de administrador do Windows. Nao pede a senha: so liga a protecao, nunca desliga.
+    void Religar() {
+        try {
+            string pf = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), pd = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            string cmd = "foreach ($m in '" + pf + "\\MaisDetect\\protect\\MaisDetect.Protect.psd1', '" + pd + "\\MaisDetect\\modulo\\MaisDetect.Protect\\MaisDetect.Protect.psd1') { try { Import-Module $m -ErrorAction Stop; Restart-MDPanel; break } catch { } }";
+            Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"" + cmd + "\"") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+            travaLigar.IsEnabled = false; travaTexto.Text = "Religando. Leva até 1 minuto.";
+        } catch (Exception e) { Log("Religar: " + e.Message); travaTexto.Text = "O Windows não deu permissão de administrador."; }
+    }
+
     // ------------------------------------------------ Conversa com o Mais Detect
     // Vai direto em 127.0.0.1: assim funciona mesmo com DNS ou arquivo hosts estragado. Se nao conectar, tenta pelo nome.
     volatile bool peloNome;
@@ -547,13 +599,14 @@ public partial class Painel : Window {
     }
     string Pedido(string rota, string corpo, string senha, int espera, bool nome) {
         var u = new Uri(url + rota); var r = (HttpWebRequest)WebRequest.Create(nome ? u : new Uri(u.AbsoluteUri.Replace("//localhost", "//127.0.0.1")));
-        if (!nome) r.Host = u.Authority; r.Proxy = null; r.Timeout = espera; r.ReadWriteTimeout = espera; r.UserAgent = "MaisDetect-Janela"; r.KeepAlive = false;
+        if (!nome) r.Host = u.Authority; r.Proxy = null; r.Timeout = espera; r.ReadWriteTimeout = espera; r.UserAgent = "MaisDetect-Janela"; r.KeepAlive = false; if (sessao != "") r.Headers["X-MaisDetect-Sessao"] = sessao;
         if (corpo != null) {
             r.Method = "POST"; r.ContentType = "application/json"; r.Headers["X-MaisDetect"] = "1"; if (senha != null) r.Headers["X-MaisDetect-Senha"] = Uri.EscapeDataString(senha);
             var b = Encoding.UTF8.GetBytes(corpo); r.ContentLength = b.Length; using (var s = r.GetRequestStream()) s.Write(b, 0, b.Length);
         }
         using (var p = (HttpWebResponse)r.GetResponse()) using (var l = new StreamReader(p.GetResponseStream(), Encoding.UTF8)) {
             var v = p.Headers["X-MaisDetect-Versao"]; if (!string.IsNullOrEmpty(v)) versaoAgora = v;
+            var k = p.Headers["X-MaisDetect-Sessao"]; if (!string.IsNullOrEmpty(k)) sessao = k;
             return l.ReadToEnd();
         }
     }
@@ -575,6 +628,13 @@ public partial class Painel : Window {
         if (ocupadoStatus) return; ocupadoStatus = true; ultStatus = DateTime.Now;
         try {
             st = await Get("api/status", 30000); falhas = 0;
+            if (st["Trancado"].B) {
+                if (versaoIni == "") versaoIni = versaoAgora;
+                if (!Trancada) Trancar(true);
+                offline = false; if (travaOk.IsEnabled) { travaTexto.Text = "Digite a senha para abrir."; travaLigar.Visibility = Visibility.Collapsed; travaLigar.IsEnabled = true; } ocupadoStatus = false; ultStatus = DateTime.Now; return;
+            }
+            if (Trancada) Trancar(false);
+            if (Controlador != temImplanta) { temImplanta = Controlador; MontarMenu(); }
             if (versaoIni == "") versaoIni = versaoAgora;
             bool voltou = offline; offline = false; estadoDoDisco = false;
             if (voltou) Faixa();
@@ -585,7 +645,8 @@ public partial class Painel : Window {
         } catch (Exception e) {
             falhas++;
             var we = e as WebException; lento = we != null && we.Status == WebExceptionStatus.Timeout;
-            if (falhas >= 2 && !offline) { offline = true; Log("Sem resposta: " + e.Message); EstadoDoDisco(); Faixa(); RenderAuto(); }
+            if (falhas >= 2 && Trancada) { if (travaLigar.IsEnabled) travaTexto.Text = "O Mais Detect parou nesta máquina e está sendo religado. Costuma levar até 1 minuto."; travaLigar.Visibility = Visibility.Visible; }
+            else if (falhas >= 2 && !offline) { offline = true; Log("Sem resposta: " + e.Message); EstadoDoDisco(); Faixa(); RenderAuto(); }
         }
         ocupadoStatus = false; ultStatus = DateTime.Now; TextoStatus();
     }
@@ -607,7 +668,7 @@ public partial class Painel : Window {
     }
     void Faixa() {
         if (offline && lento) faixa.Child = Ui.Aviso("al", "O Mais Detect está rodando, mas demora para responder", "A janela tenta de novo sozinha. Se passar de 5 minutos, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
-        else if (offline) faixa.Child = Ui.Aviso("er", "O Mais Detect está parado ou não responde nesta máquina", (E != null ? "Abaixo está o último resultado recebido" + (estadoDoDisco ? ", lido do disco" : "") + ". " : "") + "A janela tenta de novo sozinha a cada 2 segundos. Ele costuma voltar em até 5 minutos; se não voltar, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
+        else if (offline) faixa.Child = Ui.Aviso("er", "O Mais Detect está parado ou não responde nesta máquina", (E != null ? "Abaixo está o último resultado recebido" + (estadoDoDisco ? ", lido do disco" : "") + ". " : "") + "A janela tenta de novo sozinha a cada 2 segundos. Ele é religado sozinho e costuma voltar em 1 minuto; se passar de 5 minutos, reinicie o Windows ou rode o Instalar-MaisDetect de novo.");
         else if (versaoAgora != versaoIni) faixa.Child = Ui.Aviso("in", "O Mais Detect foi atualizado para a versão " + versaoAgora, "Reabra a janela para usar a versão nova.", Ui.Linha(Ui.Btn("Reabrir agora", Reabrir, true)));
         else faixa.Child = null;
         faixa.Visibility = faixa.Child == null ? Visibility.Collapsed : Visibility.Visible;
@@ -626,7 +687,7 @@ public partial class Painel : Window {
         if (st != null && st["Erro"].B && !offline) t += " · " + st["Erro"].S;
         pill.Text = t; pill.ToolTip = t; ponto.Fill = Tema.P(offline ? "critico" : run ? "alerta" : st == null ? "mut" : "ok"); bRapida.IsEnabled = bCompleta.IsEnabled = !run && !offline && st != null;
     }
-    async void Pedir(bool completa) { if (!bRapida.IsEnabled) return; bRapida.IsEnabled = bCompleta.IsEnabled = false; await Post("api/verificar" + (completa ? "?completo=1" : ""), null); Status(); }
+    async void Pedir(bool completa) { if (!bRapida.IsEnabled || Trancada) return; bRapida.IsEnabled = bCompleta.IsEnabled = false; await Post("api/verificar" + (completa ? "?completo=1" : ""), null); Status(); }
 
     // ------------------------------------------------ Menu e desenho
     FrameworkElement Nav(string t, string chave, int n) {
@@ -650,7 +711,7 @@ public partial class Painel : Window {
         if (E != null) { var r = E["Relatorio"]["Resumo"]; cr = r["Critico"].I; al = r["Alerta"].I; ev = Eventos24().Count; }
         foreach (var g in Grupos) {
             var h = Ui.T(estreito ? "" : g[0].ToUpper(Ui.Br), 11, "ladomut", false, false); h.Height = 16; h.Margin = new Thickness(12, 7, 0, 3); menu.Children.Add(h);
-            foreach (var k in g.Skip(1)) menu.Children.Add(Nav(NomeAba[k], k, k == "achados" ? cr + al : k == "eventos" ? ev : 0));
+            foreach (var k in g.Skip(1)) if (k != "implantacao" || Controlador) menu.Children.Add(Nav(NomeAba[k], k, k == "achados" ? cr + al : k == "eventos" ? ev : k == "recomendacoes" ? RecNovas : 0));
         }
     }
     void Ir(string a) { aba = a; Render(); rol.ScrollToTop(); TarefasDaAba(); }
