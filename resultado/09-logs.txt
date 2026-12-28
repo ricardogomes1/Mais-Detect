@@ -1,0 +1,31 @@
+total 30
+2026-12-28T14:31:58.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Atualizações pendentes
+2026-12-28T14:31:58.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Registro Remoto em execução
+2026-12-28T14:28:46.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-28T14:27:52.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T14:27:41.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Atualizações pendentes
+2026-12-28T14:27:35.8039380+00:00 | R0 | Autoproteção | Alerta | Religou |  | O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28T14:25:21.4666034+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2530187869 (PID 8180) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2530187869 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T14:25:15.1246201+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T14:24:58.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T14:24:47.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Atualizações pendentes
+2026-12-28T14:24:23.2951756+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2530187869 (PID 8180) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2530187869 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T14:24:16.4422671+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T14:24:08.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2026-12-28T14:24:01.0000000 | R0 | Ação | Info | Fez |  | Proteção atualizada: Proteção atualizada para a versão 0.15.1: monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração.
+2026-12-28T14:23:57.3651940+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T14:23:56.3674856+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2026-12-28T14:23:53.3730368+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2026-12-28T14:23:52.4744745+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2026-12-28T14:23:49.4374064+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T14:23:37.3374605+00:00 | R0 | Listas | Info | Avisou |  | Falha ao atualizar a lista atacantes-mais-dados: The remote server returned an error: (503) Server Unavailable.
+2026-12-28T14:23:37.2398507+00:00 | R0 | Ação | Info | Fez |  | Lista de atacantes: spamhaus-drop-v6. Bloqueio preventivo: 91 redes de The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)
+2026-12-28T14:23:36.7082296+00:00 | R0 | Ação | Info | Fez |  | Lista de atacantes: spamhaus-drop-v4. Bloqueio preventivo: 1766 redes de The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)
+2026-12-28T14:23:34.0000000 | R0 | Ação | Info | Fez |  | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'Teste', rede liberada: 172.25.208.0/20, 10.1.0.0/20).
+2026-12-28T14:23:30.6916580+00:00 | R32 | Regra | Info | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 9212).
+2026-12-28T14:23:26.3145822+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2026-12-28T14:23:25.3849537+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 4 arquivos-isca. Detecção de ransomware por arquivos-isca
+2026-12-28T14:23:25.2729509+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2026-12-28T14:23:25.0986604+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2026-12-28T14:18:26.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2026-12-28T14:20:10.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys

@@ -1,0 +1,34 @@
+﻿2026-12-28 14:23:21 Instalando a proteção: módulo 0.15.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-28 14:23:24 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.ABB5725C21E96E64.dll
+2026-12-28 14:23:25 Componente nativo pronto para a Sentinela.
+2026-12-28 14:23:27 Vigia: Sentinela estava 'Ready'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2026-12-28 14:23:30 Sentinela v0.15.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-28 14:23:30 Autoproteção: serviço de vigia ligado.
+2026-12-28 14:23:30 Proteção instalada para o cliente 'Teste' (lista liberada: 172.25.208.0/20, 10.1.0.0/20).
+2026-12-28 14:23:34 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-28 14:23:34 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-28 14:23:34 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-28 14:23:34 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-28 14:23:34 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-28 14:23:34 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-28 14:23:34 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-28 14:23:34 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-28 14:23:34 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-28 14:23:36 Lista spamhaus-drop-v4 atualizada: 1766 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 14:23:37 Lista spamhaus-drop-v6 atualizada: 91 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 14:23:37 ALERTA [Info] ListaAmeaca - Falha ao atualizar a lista atacantes-mais-dados: The remote server returned an error: (503) Server Unavailable.
+2026-12-28 14:23:38 Lista abuseipdb atualizada: 133061 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 14:23:38 Lista ipsum atualizada: 21570 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-28 14:23:51 Instalando a proteção: módulo 0.15.1, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-28 14:23:56 Componente nativo pronto para a Sentinela.
+2026-12-28 14:23:58 Autoproteção: serviço de vigia ligado.
+2026-12-28 14:23:58 Proteção instalada para o cliente 'Teste' (lista liberada: 172.25.208.0/20, 10.1.0.0/20).
+2026-12-28 14:24:00 Sentinela v0.15.1 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-28 14:24:16 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28 14:24:23 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe2530187869 (PID 8180) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2530187869 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28 14:24:59 Sentinela v0.15.1 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-28 14:25:15 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28 14:25:21 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe2530187869 (PID 8180) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2530187869 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28 14:27:34 Nome no Gerenciador de Tarefas: o MaisDetect.exe foi barrado: Exception calling "Start" with "1" argument(s): "The specified executable is not a valid application for this OS platform." O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma.
+2026-12-28 14:27:35 ALERTA [Alerta] Autoprotecao - O Mais Detect tinha sido encerrado e foi religado. A proteção em segundo plano não parou.
+2026-12-28 14:32:12 Proteção desinstalada (tarefas automáticas, listas, iscas, bloqueios de IP e respostas a ransomware): 5 ações desfeitas, 0 erros.
