@@ -1,0 +1,13 @@
+controlador de dominio: False
+
+
+Versao  : 0.25.0
+Hash    : 44FCDC80335AC054210464F45CABD253F1BAA728AC06D21E62B73FA801F9D9C5
+Pacote  : maisdetect-0.25.0-X.zip
+Arquivo : C:\pac\maisdetect-0.25.0-X.zip
+
+
+
+4614 KB
+
+(4 s)

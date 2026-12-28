@@ -1,0 +1,10 @@
+RUNNERVM8Z2IT => Instalada | 0.25.0 | Instalado.
+2026-12-28T12:07:22.9488325+00:00 | R48 | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-28T12:06:34.0937714+00:00 | R27 | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2753460921 (PID 3096) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2753460921 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-28T12:06:25.2656907+00:00 | R48 | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2026-12-28T12:06:07.9262454+00:00 | R32 | Só registrou |  | O programa hosted-compute-agent falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (PID 6424).
+2026-12-28T12:05:03.0000000 | R29 | Avisou |  | Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm8z2it\mdadm' adicionado ao grupo 'Administrators' por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R28 | Avisou |  | Conta criada: Conta 'mdadm' criada por 'runneradmin'.
+2026-12-28T12:05:03.0000000 | R28 | Avisou |  | Conta criada: Conta 'mdcomum' criada por 'runneradmin'.
+
+(50 s)

@@ -1,0 +1,6 @@
+RUNNERVM8Z2IT => Sem Mais Detect |  | Desinstalado.
+pasta: False
+sobras: 
+painel fechado
+
+(24 s)

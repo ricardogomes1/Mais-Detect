@@ -1,0 +1,37 @@
+﻿[28/12 12:05:46] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:05:46] Iniciando verificação rápida...
+[28/12 12:05:57] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[28/12 12:05:57] [Alerta] Conta criada: Conta 'mdcomum' criada por 'runneradmin'.
+[28/12 12:05:57] [Critico] Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm8z2it\mdadm' adicionado ao grupo 'Administrators' por 'runneradmin'.
+[28/12 12:05:57] [Alerta] Conta criada: Conta 'mdadm' criada por 'runneradmin'.
+[28/12 12:05:57] Painel atualizado (22 KB).
+[28/12 12:05:57] Verificação concluída em 11s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:05:57] Iniciando verificação completa...
+[28/12 12:05:58] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:06:22] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:06:22] Painel atualizado (24 KB).
+[28/12 12:06:22] Verificação concluída em 24s. Pontuação 52 | críticos 1 | alertas 19
+[28/12 12:10:57] Iniciando verificação rápida...
+[28/12 12:11:38] Painel atualizado (24 KB).
+[28/12 12:11:38] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:11:38] Iniciando verificação rápida...
+[28/12 12:11:45] Painel atualizado (23 KB).
+[28/12 12:11:45] Verificação concluída em 7s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:11:45] Iniciando verificação completa...
+[28/12 12:11:46] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:11:58] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[28/12 12:11:58] Painel atualizado (25 KB).
+[28/12 12:11:58] Verificação concluída em 14s. Pontuação 52 | críticos 1 | alertas 19
+[28/12 12:16:45] Iniciando verificação rápida...
+[28/12 12:16:48] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[28/12 12:16:48] Painel atualizado (26 KB).
+[28/12 12:16:48] Verificação concluída em 3s. Pontuação 54 | críticos 1 | alertas 18
+[28/12 12:19:16] Painel atualizado (26 KB).
+[28/12 12:19:16] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[28/12 12:19:16] Iniciando verificação rápida...
+[28/12 12:19:22] Painel atualizado (24 KB).
+[28/12 12:19:22] Verificação concluída em 6s. Pontuação 56 | críticos 1 | alertas 17
+[28/12 12:19:22] Iniciando verificação completa...
+[28/12 12:19:23] Consultando o Windows Update (pode demorar alguns minutos)...
+[28/12 12:19:33] Painel atualizado (25 KB).
+[28/12 12:19:33] Verificação concluída em 11s. Pontuação 56 | críticos 1 | alertas 17

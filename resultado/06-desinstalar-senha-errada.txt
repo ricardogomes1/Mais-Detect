@@ -1,0 +1,12 @@
+RUNNERVM8Z2IT => Com erro |  | Não foi removido. Confira a senha de desinstalação.
+pasta: True
+
+TaskName      State
+--------      -----
+Mais Detect Running
+
+
+sobras: 
+versao no painel: 0.25.0
+
+(6 s)

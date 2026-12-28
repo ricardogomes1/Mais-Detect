@@ -1,0 +1,17 @@
+{"Maquina":"runnervm8z2it","Versao":"0.25.0","Ok":true,"Codigo":0,"Mensagem":"Instalado.","Windows":"Windows Server 2025 Datacenter","Em":"2026-12-28T12:11:38.7779634+00:00"}
+codigo da tarefa: 0
+sentinela  instalada 
+pasta: True
+
+TaskName                    State
+--------                    -----
+Mais Detect               Running
+Mais Detect - Implantação   Ready
+
+
+sobras: 
+versao no painel: 0.25.0
+cliente empresa-teste/Empresa Teste livre 10.99.0.0/24 regra7 Observar essenciais 10.99.0.5
+{"Script":"\\\\runnervm8z2it\\MaisDetectPacote$\\Instalar-Remoto.ps1","Origem":"\\\\runnervm8z2it\\MaisDetectPacote$","Status":"\\\\runnervm8z2it\\MaisDetectStatus$"}
+
+(377 s)

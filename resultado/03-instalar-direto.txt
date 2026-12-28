@@ -1,0 +1,13 @@
+RUNNERVM8Z2IT => Instalada | 0.25.0 | Instalado.
+pasta: True
+
+TaskName      State
+--------      -----
+Mais Detect Running
+
+
+sobras: 
+versao no painel: 0.25.0
+cliente empresa-teste/Empresa Teste livre 10.99.0.0/24 regra7 Observar essenciais 10.99.0.5
+
+(13 s)

@@ -1,0 +1,3 @@
+RUNNERVM8Z2IT => Instalada | 0.25.0 | Já estava na versão do pacote.
+
+(3 s)

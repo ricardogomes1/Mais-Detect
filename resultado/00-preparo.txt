@@ -1,0 +1,10 @@
+Microsoft Windows Server 2025 Datacenter PS 5.1.26100.34029 controlador: 
+espera curta: True
+The command completed successfully.
+
+The command completed successfully.
+
+The command completed successfully.
+
+
+(10 s)

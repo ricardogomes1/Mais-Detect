@@ -1,0 +1,10 @@
+conta comum:
+RUNNERVM8Z2IT => Com erro |  | Essa conta não é administradora dessa máquina.
+maquina que nao existe e IP que nao responde:
+NAOEXISTE => Desligada |  | Desligada ou fora da rede. A política instala quando ela ligar.
+MUDA => Com erro |  | Não aceitou a conexão: o PowerShell remoto (WinRM) está desligado, comum no Windows 10 e 11, ou a máquina está desligada. Use a instalação pela política.
+pasta: False
+sobras: 
+painel fechado
+
+(28 s)
