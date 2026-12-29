@@ -68,6 +68,7 @@ Nota '04-dominio-simulado' { "Pasta separada, com a maquina se passando por cont
     auditpol /set '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}' /success:disable | Out-Null
     Enable-MDDomainAudit $p; "ligadas: $((Get-MDAction | ForEach-Object { $_.Alvo }) -join ', ')"
     auditpol /get '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}'
+    $k1 = @(Get-MDAction -Status Ativa | Where-Object { $_.Alvo -like 'AuditoriaKerberos*' })[0]; Undo-MDAction -Id $k1.Id -Confirm:$false; 'so a Kerberos desfeita'; auditpol /get '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}'
     foreach ($a in @(Get-MDAction -Status Ativa)) { Undo-MDAction -Id $a.Id -Confirm:$false }; "desfeitas"; auditpol /get '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}'
     Enable-MDDomainAudit $p; "insiste? ativas: $(@(Get-MDAction -Status Ativa).Count)"
     $g = 'C:\md\sysvol\empresa.local\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}'; New-Item -ItemType Directory "$g\Machine" -Force | Out-Null; "[General]`r`nVersion=3" | Set-Content "$g\GPT.INI"

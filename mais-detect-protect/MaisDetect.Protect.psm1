@@ -1910,78 +1910,42 @@ $script:MDHardening = [ordered]@{
         Descricao = 'Sem essa auditoria o Windows não registra tentativas de login com senha errada.'
         Testar    = { (Get-MDLogonAuditSetting) -band 2 }
         Atual     = { "SettingValue=$(Get-MDLogonAuditSetting) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDLogonAuditGuid -Bits 2
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDLogonAuditGuid -Bits 2 }
     }
     'AuditoriaCriacaoProcesso' = @{
         Titulo    = 'Auditar criação de processos (evento 4688)'
         Descricao = 'Permite ver quem tentou apagar as cópias de sombra (vssadmin/wmic), sinal clássico de ransomware.'
         Testar    = { (Get-MDLogonAuditSetting -Guid $script:MDProcessAuditGuid) -band 1 }
         Atual     = { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDProcessAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDProcessAuditGuid -Bits 1
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDProcessAuditGuid -Bits 1 }
     }
     'AuditoriaTarefas' = @{
         Titulo    = 'Auditar criação de tarefas agendadas (evento 4698)'
         Descricao = 'Permite ver quando outra máquina cria uma tarefa aqui, um jeito comum de executar programas a distância.'
         Testar    = { (Get-MDLogonAuditSetting -Guid $script:MDTaskAuditGuid) -band 1 }
         Atual     = { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDTaskAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDTaskAuditGuid -Bits 1
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDTaskAuditGuid -Bits 1 }
     }
     'AuditoriaArquivos' = @{
         Titulo    = 'Auditar a leitura de chaves de cloud e SSH (evento 4663)'
         Descricao = 'Permite ver qual programa abriu as chaves guardadas nas pastas .oci, .aws, .azure e .ssh. Só essas pastas são vigiadas.'
         Testar    = { (Get-MDLogonAuditSetting -Guid $script:MDFileAuditGuid) -band 1 }
         Atual     = { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDFileAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDFileAuditGuid -Bits 1
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDFileAuditGuid -Bits 1 }
     }
     'AuditoriaKerberos' = @{
         Titulo    = 'Auditar pedidos de senha de serviço no domínio (evento 4769)'
         Descricao = 'No controlador de domínio, permite ver quem pede muitos tíquetes de contas de serviço, sinal de roubo de senhas.'
         Testar    = { (-not (Test-MDDomainController)) -or ((Get-MDLogonAuditSetting -Guid $script:MDKerberosAuditGuid) -band 1) }
         Atual     = { if (Test-MDDomainController) { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDKerberosAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" } else { 'não se aplica: só vale em controlador de domínio' } }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDKerberosAuditGuid -Bits 1
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDKerberosAuditGuid -Bits 1 }
     }
     'AuditoriaDiretorio' = @{
         Titulo    = 'Auditar a cópia das senhas do domínio (evento 4662)'
         Descricao = 'No controlador de domínio, permite ver quem pede uma cópia do Active Directory, com as senhas.'
         Testar    = { (-not (Test-MDDomainController)) -or ((Get-MDLogonAuditSetting -Guid $script:MDDirectoryAuditGuid) -band 1) }
         Atual     = { if (Test-MDDomainController) { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDDirectoryAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" } else { 'não se aplica: só vale em controlador de domínio' } }
-        Aplicar   = {
-            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
-            & auditpol.exe /backup "/file:$backup" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
-            Set-MDAuditSubcategory -Guid $script:MDDirectoryAuditGuid -Bits 1
-            @{ Mecanismo = 'Auditoria'; Backup = $backup }
-        }
+        Aplicar   = { Enable-MDAuditSubcategory -Guid $script:MDDirectoryAuditGuid -Bits 1 }
     }
     'ConvidadoDesligado' = @{
         Titulo    = 'Desabilitar a conta Convidado'
@@ -2099,6 +2063,34 @@ function Set-MDAuditSubcategory {
     throw ("Não foi possível ligar a auditoria {0}. {1}" -f $Guid, ($erros -join ' | '))
 }
 
+function Enable-MDAuditSubcategory {
+    # Liga a auditoria e devolve como desfazer: só esta subcategoria volta ao que era.
+    param([Parameter(Mandatory)][string]$Guid, [Parameter(Mandatory)][int]$Bits)
+    $antes = [int](Get-MDLogonAuditSetting -Guid $Guid)
+    # Nome único: o auditpol do Server 2025 recusa gravar por cima, e duas auditorias no mesmo segundo dividiam a mesma cópia.
+    $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}-{1}.csv" -f (Get-Date), (New-MDId))
+    & auditpol.exe /backup "/file:$backup" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
+    Set-MDAuditSubcategory -Guid $Guid -Bits $Bits
+    return @{ Mecanismo = 'Auditoria'; Backup = $backup; Guid = $Guid; Antes = $antes; Bits = $Bits }
+}
+
+function Undo-MDAuditSubcategory([object]$Desfazer) {
+    # Ações antigas só têm a cópia da política inteira.
+    if (-not (Get-MDField $Desfazer 'Guid')) {
+        & auditpol.exe /restore "/file:$($Desfazer.Backup)" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "auditpol /restore falhou ($LASTEXITCODE)" }
+        return
+    }
+    $tirar = [int]$Desfazer.Bits -band (-bnot [int]$Desfazer.Antes)
+    if ($tirar -eq 0) { return }
+    $argAud = '/set /subcategory:"{0}"' -f [string]$Desfazer.Guid
+    if ($tirar -band 1) { $argAud += ' /success:disable' }
+    if ($tirar -band 2) { $argAud += ' /failure:disable' }
+    $saida = (& cmd.exe /d /c "auditpol.exe $argAud 2>&1") -join ' '
+    if ($LASTEXITCODE -ne 0) { throw "auditpol ($LASTEXITCODE): $saida" }
+}
+
 function Get-MDLogonAuditSetting {
     # Lê pelo GUID e pelo último campo numérico ("Setting Value") do backup do auditpol,
     # sem depender do cabeçalho, que muda com o idioma do Windows. Retorna 0..3 (0 nada, 1 sucesso, 2 falha, 3 ambos).
@@ -2204,10 +2196,7 @@ function Invoke-MDUndoEntry {
                     foreach ($p in @($u.Perfis)) { Set-NetFirewallProfile -Profile $p.Perfil -Enabled $p.Ligado }
                 }
                 'ContaLocal' { if ($u.Habilitada) { Set-MDGuestEnabled ([string]$u.SID) $true } }
-                'Auditoria'  {
-                    & auditpol.exe /restore "/file:$($u.Backup)" | Out-Null
-                    if ($LASTEXITCODE -ne 0) { throw "auditpol /restore falhou ($LASTEXITCODE)" }
-                }
+                'Auditoria'  { Undo-MDAuditSubcategory $u }
                 default { throw "Mecanismo de desfazer desconhecido: $($u.Mecanismo)" }
             }
         }
@@ -12410,7 +12399,7 @@ function Invoke-MDGpoMinute {
         else { $det = 'Mudou a parte que vale para os usuários. ' }
         $quem = Get-MDGpoAuthor $id
         if (-not $quem) { $det += 'O Windows não registrou quem fez. ' }
-        [void](Invoke-MDRuleHit -Regra 56 -Policy $Policy -Estado $Estado -Texto "a política de grupo '$nome' $oque" -Detalhe "${det}Se ninguém da equipe fez isso, confira a política agora: ela vale para as máquinas do domínio. Pasta: $id" -Usuario $quem -Chave $id -Silencio 30)
+        [void](Invoke-MDRuleHit -Regra 56 -Policy $Policy -Estado $Estado -Texto "a política de grupo '$nome' $oque" -Detalhe "${det}Se ninguém da equipe fez isso, confira a política agora: ela vale para as máquinas do domínio. Pasta: $id." -Usuario $quem -Chave $id -Silencio 30)
     }
     foreach ($id in @($base.Keys)) {
         if ($tem.ContainsKey($id)) { continue }
@@ -12467,7 +12456,7 @@ function Invoke-MDNewInternet {
     $para = ''
     if ($Destino) { $para = " Falou com $Destino." }
     $nome = $Caminho.Split('\')[-1]
-    return (Invoke-MDRuleHit -Regra 57 -Policy $Policy -Estado $Estado -Texto "o programa $nome usou a internet pela primeira vez nesta máquina" -Detalhe "$porque$para Programa: $Caminho" -Chave $k -Silencio 1440 -SoRegistro:$so)
+    return (Invoke-MDRuleHit -Regra 57 -Policy $Policy -Estado $Estado -Texto "o programa $nome usou a internet pela primeira vez nesta máquina" -Detalhe "$porque$para Programa: $Caminho." -Chave $k -Silencio 1440 -SoRegistro:$so)
 }
 
 function Invoke-MDRegularCall {
