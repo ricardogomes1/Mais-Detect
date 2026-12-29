@@ -1,0 +1,7 @@
+Criando o certificado HTTPS da Central...
+HTTPS ligado na porta 8443 (regra no firewall do Windows criada).
+Libere a TCP 8443 de entrada tamb‚m no firewall da nuvem (na Oracle Cloud: Security List da VCN).
+Impressao digital do certificado (SHA-256): 0BE5C4C72399A569FDFD73CF11A443CA33E140FE0C045F48238BDE2BBF004535
+Endere‡o gravado nos agentes: https://127.0.0.1:8443
+Mais Detect Central instalado. Painel: http://localhost:8800/ (atalho na Area de Trabalho).
+No painel, use "Baixar agente de an lise" (Windows ou Linux) e rode o arquivo na m quina do cliente.

@@ -1,0 +1,10 @@
+2026-12-29 05:54:08 Mais Detect Central 0.4.0 ouvindo em http://localhost:8800/ e https://+:8443/ (0 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2026-12-29 05:54:17 Login de ::1
+2026-12-29 05:54:17 Cliente criado: Padaria Silva (padaria-silva)
+2026-12-29 05:54:17 Coleta recusada (token inválido) de 127.0.0.1
+2026-12-29 05:54:18 Login de ::1
+2026-12-29 05:54:33 Mais Detect Central 0.4.1 ouvindo em http://localhost:8800/ e https://+:8443/ (1 cliente(s), 1 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2026-12-29 05:54:41 Coleta recusada (token inválido) de 127.0.0.1
+2026-12-29 05:54:48 Relatório gerado: C:\ProgramData\MaisDetectCentral\relatorios\padaria-silva\maquinas\SRV-REAL.pdf
+2026-12-29 05:54:49 Relatório gerado: C:\ProgramData\MaisDetectCentral\relatorios\padaria-silva\maquinas\SRV-REAL.pdf
+2026-12-29 05:54:54 [Aviso] PDF: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe saiu com código 1002 sem gerar o arquivo
