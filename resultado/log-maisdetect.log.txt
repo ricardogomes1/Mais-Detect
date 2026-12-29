@@ -1,0 +1,22 @@
+﻿[29/12 05:05:51] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 05:05:51] Iniciando verificação rápida...
+[29/12 05:06:02] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[29/12 05:06:02] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[29/12 05:06:02] Painel atualizado (22 KB).
+[29/12 05:06:02] Verificação concluída em 12s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 05:06:02] Iniciando verificação completa...
+[29/12 05:06:03] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 05:06:33] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe1472782603 (PID 8148) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1472782603 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[29/12 05:06:33] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.15.0) - Current Channel (Broad)
+[29/12 05:06:33] Painel atualizado (25 KB).
+[29/12 05:06:33] Verificação concluída em 31s. Pontuação 50 | críticos 1 | alertas 20
+[29/12 05:07:47] Painel atualizado (25 KB).
+[29/12 05:07:47] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 05:07:47] Iniciando verificação rápida...
+[29/12 05:07:54] Painel atualizado (23 KB).
+[29/12 05:07:54] Verificação concluída em 6s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 05:07:54] Iniciando verificação completa...
+[29/12 05:07:54] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 05:08:03] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.15.0) - Current Channel (Broad)
+[29/12 05:08:03] Painel atualizado (25 KB).
+[29/12 05:08:03] Verificação concluída em 9s. Pontuação 50 | críticos 1 | alertas 20

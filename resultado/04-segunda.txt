@@ -1,0 +1,1 @@
+1280 MaisDetect-Janela.exe [Mais Detect - janela] "C:\Program Files\MaisDetect\programa\MaisDetect-Janela.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.Janela.ps1" -Url "http://localhost:8787/"
