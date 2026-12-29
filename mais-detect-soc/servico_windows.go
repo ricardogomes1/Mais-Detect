@@ -147,7 +147,11 @@ func instalar(pasta, endereco string) error {
 	defer s.Close()
 	s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 10 * time.Second}, {Type: mgr.ServiceRestart, Delay: 30 * time.Second}, {Type: mgr.ServiceRestart, Delay: 2 * time.Minute}}, 86400)
 	s.SetRecoveryActionsOnNonCrashFailures(true)
-	if err := sistema("icacls.exe", pasta, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", contaSvc+":(OI)(CI)M", "/T", "/C", "/Q"); err != nil {
+	if err := sistema("icacls.exe", pasta, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", contaSvc+":(OI)(CI)M", "/Q"); err != nil {
+		return err
+	}
+	// O que já está dentro passa a herdar só essas permissões.
+	if err := sistema("icacls.exe", filepath.Join(pasta, "*"), "/reset", "/T", "/Q"); err != nil {
 		return err
 	}
 	// Cria o certificado antes de ligar, para este servidor confiar nele.
