@@ -1,0 +1,22 @@
+﻿[29/12 14:05:42] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 14:05:42] Iniciando verificação rápida...
+[29/12 14:05:51] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[29/12 14:05:51] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[29/12 14:05:51] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[29/12 14:05:51] [Alerta] Conta criada: Conta 'parada' criada por 'runneradmin'.
+[29/12 14:05:51] [Alerta] Conta criada: Conta 'costume' criada por 'runneradmin'.
+[29/12 14:05:52] Painel atualizado (23 KB).
+[29/12 14:05:52] Verificação concluída em 9s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 14:05:52] Iniciando verificação completa...
+[29/12 14:05:52] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:06:26] Painel atualizado (25 KB).
+[29/12 14:06:26] Verificação concluída em 35s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 14:07:35] Painel atualizado (25 KB).
+[29/12 14:07:35] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 14:07:35] Iniciando verificação rápida...
+[29/12 14:07:39] Painel atualizado (24 KB).
+[29/12 14:07:39] Verificação concluída em 4s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 14:07:39] Iniciando verificação completa...
+[29/12 14:07:39] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:07:47] Painel atualizado (25 KB).
+[29/12 14:07:47] Verificação concluída em 8s. Pontuação 52 | críticos 1 | alertas 19

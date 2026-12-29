@@ -1,0 +1,10 @@
+MaisDetectReserva.exe 3516 cpu 0 s em 390 s, mem 17 MB
+MaisDetect.exe 8 cpu 16.4 s em 288 s, mem 252 MB
+MaisDetect-Janela.exe 2644 cpu 3.5 s em 286 s, mem 125 MB
+MaisDetect-Protecao.exe 4540 cpu 8.8 s em 257 s, mem 183 MB
+programas 23 internet 5
+C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe
+C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_211148\WaAppAgent.exe
+C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_211148\WindowsAzureGuestAgent.exe
+C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe
+C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent
