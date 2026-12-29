@@ -3,12 +3,14 @@
     Instala o Mais Detect Central para rodar sempre em segundo plano (tarefa agendada como SYSTEM).
 
 .EXAMPLE
-    .\Instalar-Central.ps1              # instala (pede a senha do painel na primeira vez)
+    .\Instalar-Central.ps1              # instala (no próprio servidor o painel abre sem senha)
+.EXAMPLE
+    .\Instalar-Central.ps1 -ComSenha    # instala e passa a pedir a senha também no próprio servidor
 .EXAMPLE
     .\Instalar-Central.ps1 -Desinstalar # remove a tarefa (os dados em C:\ProgramData\MaisDetectCentral ficam)
 #>
 [CmdletBinding()]
-param([switch]$Desinstalar, [switch]$SemHttps, [int]$PortaHttps = 8443, [string]$UrlPublica = '')
+param([switch]$Desinstalar, [switch]$SemHttps, [switch]$ComSenha, [int]$PortaHttps = 8443, [string]$UrlPublica = '')
 
 # Endereço público da Central que vai dentro dos agentes gerados (IP externo do servidor da Mais Dados).
 # Para outro servidor: Instalar-Central.ps1 -UrlPublica https://OUTRO-IP:8443
@@ -25,6 +27,7 @@ if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Securit
     $extra = ''
     if ($Desinstalar) { $extra = ' -Desinstalar' }
     if ($SemHttps) { $extra += ' -SemHttps' }
+    if ($ComSenha) { $extra += ' -ComSenha' }
     if ($UrlPublica) { $extra += " -UrlPublica `"$UrlPublica`"" }
     if ($PortaHttps -ne 8443) { $extra += " -PortaHttps $PortaHttps" }
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$Script`"$extra"
@@ -82,7 +85,18 @@ if (-not (Test-Path -LiteralPath $dados)) { New-Item -ItemType Directory -Path $
 $cfg = $null
 $arqCfg = Join-Path $dados 'config.json'
 if (Test-Path -LiteralPath $arqCfg) { try { $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
-if (-not $cfg -or -not $cfg.SenhaHash) {
+if (-not $cfg) {
+    if (Test-Path -LiteralPath $arqCfg) { Copy-Item -LiteralPath $arqCfg -Destination "$arqCfg.ruim" -Force }   # não deu para ler: guarda antes de refazer
+    $cfg = New-Object psobject
+}
+# No próprio servidor o painel abre sem senha. Com -ComSenha, ou se o painel foi aberto para a internet, a senha é obrigatória.
+$jaPedia = $cfg.PSObject.Properties['SenhaNoServidor'] -and [bool]$cfg.SenhaNoServidor
+$comSenhaAqui = [bool]$ComSenha -or $jaPedia
+$cfg | Add-Member NoteProperty SenhaNoServidor $comSenhaAqui -Force
+[IO.File]::WriteAllText($arqCfg, (ConvertTo-Json -Compress -InputObject $cfg), (New-Object System.Text.UTF8Encoding($false)))
+$naInternet = $cfg.PSObject.Properties['PainelNaInternet'] -and [bool]$cfg.PainelNaInternet
+$temSenha = $cfg.PSObject.Properties['SenhaHash'] -and $cfg.SenhaHash
+if (($comSenhaAqui -or $naInternet) -and -not $temSenha) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $servidor -DefinirSenha
     if ($LASTEXITCODE -ne 0) { Write-Host 'Instalação cancelada: a senha não foi definida.' -ForegroundColor Red; Start-Sleep -Seconds 8; exit 1 }
     $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json

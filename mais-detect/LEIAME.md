@@ -1,10 +1,49 @@
-# Mais Detect v0.18.0: monitor contínuo
+# Mais Detect v0.25.3: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
-Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo no navegador** em `http://localhost:8787`. Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.18.0: o painel abre sem senha, e **desinstalar pede senha** (no `Desinstalar-MaisDetect.cmd`, em "Remover proteção" no painel e na desinstalação de emergência). A senha não fica escrita em nenhum arquivo, só o hash. Como qualquer programa da máquina alcança o painel, o que enfraquece a proteção também pede essa senha: parar os bloqueios, desligar "Manter a proteção sempre ativa", mudar a configuração da proteção ou do bloqueio, desfazer correções e restaurar arquivos removidos.
+Na 0.25.3: **o painel no navegador ganhou o mesmo layout da janela.** Moldura azul, painéis com título, menu que pode ser recolhido e tema claro ou escuro no botão do topo (as duas escolhas ficam guardadas). Todas as telas e botões continuam os mesmos.
+
+Na 0.25.2: **o Mais Detect aparece com o próprio nome no Gerenciador de Tarefas.** Veja "No Gerenciador de Tarefas".
+
+Na 0.25.1: **a opção da senha para abrir vale na hora.** Com o Mais Detect ocupado numa verificação, o pedido ficava na fila e a chave voltava a aparecer ligada. A janela abre maior, e a **Visão geral** já mostra Saúde da máquina, Últimos eventos e IPs bloqueados na abertura, em qualquer tamanho de tela.
+
+Novo na 0.25.0:
+
+- **Senha para abrir.** A janela e o painel no navegador pedem senha, a mesma da desinstalação. Tudo o que já pedia essa senha continua pedindo. Dá para desligar só a senha de abertura em cada máquina, na aba Sistema. Veja "Senha para abrir".
+- **O Mais Detect se levanta sozinho.** Se um vírus ou o antivírus encerrar o programa, ou se ele travar, um vigia o religa. A tela de senha espera e entra sozinha. Veja "Se o Mais Detect parar".
+- **9 regras novas (43 a 51)** contra quem tenta ficar na máquina ou se esconder: inicialização, tarefas, WMI, tela de login, acesso remoto novo, exclusão no antivírus, programas do Windows usados por vírus, documento que abre o prompt e registro de eventos parado.
+- **Recomendações.** O Mais Detect aprende o normal de cada máquina por 14 dias e sugere ajustes nas regras. Nada muda sem você aplicar.
+- **Implantação em rede.** No controlador de domínio, instala o Mais Detect nas outras máquinas do domínio. **Ainda não testada num domínio de verdade: comece por um grupo piloto.**
+- **O instalador pergunta "Ligar todos os módulos?"** quando instala por cima e encontra algum desligado. Rede liberada, máquinas essenciais e estágios das regras são mantidos nos dois casos.
+
+Na 0.24.0: **layout novo na janela.** Moldura azul da Mais Dados, folha arredondada, painéis com título e um menu que pode ser recolhido (a escolha fica guardada). A Visão geral ganhou o gráfico de achados por situação, os últimos eventos, os IPs bloqueados e o valor de cada ponto do gráfico ao passar o mouse. As 15 telas têm os mesmos dados e botões de antes, no tema claro e no escuro. O painel no navegador e o PDF não mudaram.
+
+Na 0.23.0: **11 regras para ambientes de cloud com várias máquinas.** Roubo das credenciais da máquina na cloud, leitura de chaves, agente de cloud ou de backup parado, porta de administração aberta para a internet, invasão pelo site, PowerShell escondido, login certo depois de várias senhas erradas e envio grande de dados. Com a Central, as máquinas do mesmo cliente se ajudam: o IP que ataca uma é bloqueado em todas, e há aviso quando a mesma conta entra em várias máquinas ou quando uma máquina para de responder. São as regras 32 a 42, em "Regras".
+
+Na 0.22.0: **menu Regras, tela Logs e falso positivo.** As 31 regras de detecção ficam numa tela só, cada uma em Ativado, Observar ou Desligado. As novas cobrem os ataques mais comuns do MITRE ATT&CK: máquina da rede interna testando senhas, execução remota, pivô, roubo de senhas e defesas desligadas. A tela Logs guarda 90 dias de tudo o que foi visto e feito. Veja "Regras", "Logs" e "Falso positivo". As telas agora são 15.
+
+Na 0.21.0: **bloqueio por má reputação, já na primeira tentativa.** A aba Bloqueio traz listas prontas ligadas: a lista de atacantes da Mais Dados, AbuseIPDB, IPsum e a de redes sequestradas. Lista com até 10 mil redes vira regra de firewall (o IP nem chega na máquina); lista maior fica na memória do monitor, e o IP é bloqueado quando abre a tela da Área de Trabalho Remota ou erra a primeira senha. IP de fora que erra a senha e não está em nenhuma lista é consultado no AbuseIPDB (bloqueia com nota 80 ou mais) e no VirusTotal (5 ou mais antivírus acusando). As consultas dividem o limite diário das contas entre todas as máquinas com a mesma chave; quando acaba, as listas continuam valendo. IP que acessa de fora e é confiável deve estar na rede liberada.
+
+Na 0.20.5: **"Descobrir IPs" bem mais rápido.** As leituras (conexões, logons, área de trabalho remota e senhas erradas) correm ao mesmo tempo, sem montar o texto de cada evento, e a busca não espera o monitor terminar outra tarefa. A leitura dos registros para em 8 segundos: se o registro do Windows for grande demais, a lista vem com os mais recentes e um aviso diz até que dia ela leu.
+
+Na 0.20.3: **o painel responde mesmo durante uma consulta demorada.** Em servidores maiores, uma consulta longa fazia a janela dizer que o Mais Detect estava parado. Agora a janela mostra "ocupado" com o nome da tarefa, as consultas pesadas rodam à parte e o que passar de 10 segundos fica registrado como `[Demora]` em `C:\ProgramData\MaisDetect\maisdetect.log`.
+
+Na 0.20.2: **visual revisado.** Modo escuro ainda mais claro e botão "Usar tema claro / escuro" no menu da janela (a escolha fica guardada). Campos, listas e botões de ligar redesenhados. Em Alertas, cada canal só mostra os campos quando está ligado. Na instalação da proteção, o identificador é preenchido sozinho pelo nome do cliente.
+
+Na 0.20.1: **modo escuro mais claro**, com mais contraste nos textos, na janela, no painel do navegador e no PDF.
+
+Na 0.20.0: **janela própria, sem navegador.** O atalho "Mais Detect" abre um programa do Windows com as mesmas 13 telas e os mesmos botões do painel, inclusive **Exportar PDF**. Funciona com o navegador quebrado ou sem nenhum navegador instalado, do Server 2012 ao Windows 11, usando só o que já vem no Windows (.NET). Se o Mais Detect parar, a janela avisa e mostra o último resultado. Se a janela não puder abrir, o painel abre no navegador e o motivo fica em `%LOCALAPPDATA%\MaisDetect\janela.log`.
+
+Na 0.19.1: **o instalador confere se o painel abriu.** Ele só termina depois que um navegador carregou a página; se não carregar, tenta outros caminhos, mostra o endereço e deixa a janela aberta. Qualquer falha grava `MaisDetect-erro.txt` na Área de Trabalho. Também avisa quando o zip não foi extraído e funciona a partir de pasta de rede.
+
+Na 0.19.0: **vigia de mineração mais inteligente.** Ele não depende mais da CPU: a cada minuto examina por dentro todo programa em execução fora da pasta do Windows, os que serviços, tarefas, inicializações e gatilhos do WMI ligam, as conexões com pools (pelo nome, em qualquer porta) e processos do Windows usados como esconderijo. O limite de CPU caiu de 70% para 30%. A aba **Proteção** mostra o que foi verificado e quando, quem mais usa a CPU, e tem o botão **Testar com minerador falso**, que comprova o funcionamento na própria máquina.
+
+Na 0.18.1: na aba **Sistema**, em Contas locais, cada usuário tem uma caixinha para **desabilitar** (ou habilitar de novo) a conta. Pede a senha de desinstalação, não apaga nada e não deixa desabilitar o único administrador ativo. Em controlador de domínio fica indisponível.
+
+Na 0.18.0: o painel abre sem senha, e **desinstalar pede senha** (no `Desinstalar-MaisDetect.cmd`, em "Remover proteção" no painel e na desinstalação de emergência). A senha não fica escrita em nenhum arquivo, só o hash. Como qualquer programa da máquina alcança o painel, o que enfraquece a proteção também pede essa senha: parar os bloqueios, desligar "Manter a proteção sempre ativa", mudar a configuração da proteção ou do bloqueio, desfazer correções e restaurar arquivos removidos.
 
 **Autoproteção (0.18.0):** se um vírus ou minerador apagar ou desativar as tarefas, trocar o comando delas, parar o Agendador ou o serviço, ou apagar ou alterar os arquivos do Mais Detect, tudo é refeito e religado sozinho, com alerta crítico. Quatro vigias conferem: a Sentinela (a cada minuto), o painel (2 min), a tarefa periódica (5 min) e o serviço do Windows **Mais Detect Reserva** (5 min). Comando para desligar o Mais Detect, ou para reiniciar em modo de segurança, gera alerta na hora; o programa que mandou é fechado e vai para a quarentena se não tiver assinatura válida e estiver fora das pastas do Windows. Se o antivírus apagar algum arquivo, ele é refeito até 5 vezes por hora: crie a exclusão no antivírus. Limite: quem já tem controle total de administrador e conhece a ferramenta ainda consegue derrubar todos os vigias ao mesmo tempo.
 
@@ -16,7 +55,7 @@ Na 0.17.1: se o Agendador de Tarefas do Windows estiver parado ou com defeito, a
 
 Na 0.17.0: roda no Windows Server 2012 e 2012 R2 com o PowerShell que já vem neles (3.0 e 4.0), inclusive o menu Limpeza.
 
-Novo na 0.16.0: menu **Limpeza**, com a ferramenta LimpaMaquina 2.1 embutida (veja "Limpeza de malware").
+Na 0.16.0: menu **Limpeza**, com a ferramenta LimpaMaquina 2.1 embutida (veja "Limpeza de malware").
 
 Na 0.15.0: alerta de CPU e memória no limite, para achar máquinas com pouco recurso (veja "CPU e memória no limite").
 
@@ -30,10 +69,25 @@ Na 0.10.1: visual renovado com as cores da marca Mais Dados (faixa azul-marinho 
 |---|---|
 | `Executar-MaisDetect.cmd` | Inicia o monitor numa janela e abre o painel. Pede o nome do cliente na primeira vez. Feche a janela para parar. |
 | `Instalar-MaisDetect.cmd` | Instala para rodar **sempre em segundo plano**, inclusive após reiniciar (tarefa agendada como SYSTEM). Cria o atalho "Mais Detect" na Área de Trabalho. |
+| `Abrir-MaisDetect.cmd` | Abre a janela do painel, igual ao atalho. O Mais Detect precisa estar instalado ou rodando. Não pede administrador. |
 | `Desinstalar-MaisDetect.cmd` | Pede a senha de desinstalação e remove a instalação em segundo plano, a proteção automática (tarefas, listas, iscas e IPs bloqueados) e o envio para o Central, se houver. Correções aplicadas e portas fechadas continuam valendo; o histórico fica em `C:\ProgramData\MaisDetect`. |
 | `Consolidar.cmd` | Gera um painel geral juntando várias máquinas e clientes. |
 
-Todos pedem permissão de administrador sozinhos.
+Os outros pedem permissão de administrador sozinhos.
+
+## Senha para abrir
+
+A senha é a mesma da desinstalação e não fica escrita em nenhum arquivo, só o hash. Vale enquanto a janela estiver aberta: ao fechar, pede de novo. No navegador ela vale por no máximo 12 horas, ou 10 minutos depois que a página é fechada. Cinco senhas erradas seguidas travam por 1 minuto e geram um aviso. Os bloqueios e alertas funcionam mesmo sem ninguém entrar.
+
+**Ligar ou desligar em cada máquina:** aba **Sistema**, "Pedir a senha para abrir o Mais Detect nesta máquina". Vem ligada. A mudança pede a senha, fica registrada em Logs e é mantida quando você instala uma versão nova por cima. Desligar só libera a abertura: mudar, pausar ou remover a proteção continua pedindo a senha.
+
+## Se o Mais Detect parar
+
+O monitor em segundo plano pergunta a cada 20 segundos se o Mais Detect responde. Se ele foi encerrado, é religado na hora. Se travou e não responde três vezes seguidas, é encerrado e aberto de novo. A tarefa periódica e o serviço **Mais Detect Reserva** fazem a mesma conferência a cada 5 minutos, para o caso de o monitor também ter sido derrubado.
+
+Enquanto isso, a tela de senha avisa que o programa está sendo religado e entra sozinha quando ele volta. O botão **Religar agora** faz isso na hora e pede permissão de administrador do Windows.
+
+Se cair 3 vezes em 1 hora, vem um alerta crítico: algo está derrubando o programa. Rode a Limpeza e confira as exclusões do antivírus. O motivo costuma aparecer em `C:\ProgramData\MaisDetect\maisdetect.log` e `auto.log`.
 
 ## O que ele monitora
 
@@ -90,6 +144,100 @@ Novo na v0.8 (precisa do módulo de proteção v0.7). Junto com a proteção aut
 
 Quem já tem a proteção instalada não precisa fazer nada: ao abrir a versão nova, o Mais Detect atualiza a proteção sozinho (mantendo cliente, rede liberada e opções) e remove as tarefas antigas. O Mais Detect confere a Sentinela a cada 2 minutos e religa se parar. Para testar: `mais-detect-protect\Testar-Sentinela.cmd`. Detalhes no README do módulo.
 
+## Regras
+
+A aba **Regras** lista tudo o que a proteção procura nesta máquina. Cada regra tem três estágios:
+
+- **Ativado:** detecta, avisa e bloqueia onde a regra prevê bloqueio.
+- **Observar:** detecta e avisa, mas nunca bloqueia. É o padrão das regras 9, 10, 12, 17, 18, 19, 33, 34, 35, 39, 40, 42, 43, 44, 47 e 49.
+- **Desligado:** não faz nada.
+
+Diminuir uma regra pede a senha de desinstalação; aumentar não pede. A mudança vale só nesta máquina, em até 30 segundos. O botão **Testar as regras** confere se o monitor enxerga os ataques, com comandos que não fazem nada.
+
+**Máquina da rede interna** que testa várias contas, tenta contas que não existem ou insiste numa conta que nunca usou aqui é bloqueada sozinha, mesmo estando na rede liberada: 1 hora na primeira vez, 24 horas se repetir. Uma senha antiga salva só gera aviso. **Máquinas essenciais** (controlador de domínio, DNS, roteador, Central e as que você marcar) nunca são bloqueadas sozinhas: vem um alerta crítico, e o botão **Bloquear agora** fica na tela Logs.
+
+**Regra 20, força bruta sem IP registrado:** quando o Windows não grava de onde veio a senha errada (aparece como "local"), a proteção cruza o horário dos erros com as conexões da Área de Trabalho Remota, os logs de FTP (FileZilla e IIS) e as conexões abertas. Bloqueia só com certeza; na dúvida, avisa e mostra os suspeitos. Também diz quando a origem é um programa, serviço ou tarefa da própria máquina. O FileZilla Server só ajuda com o registro em arquivo ligado (Settings, Logging), que vem desligado.
+
+As regras de execução remota e de roubo de senhas usam a auditoria de criação de processos do Windows, que a proteção liga sozinha.
+
+**Regras para servidores na cloud (32 a 39):**
+
+- **32, credenciais da máquina:** só avisa de quem não é agente conhecido da Oracle, AWS, Azure ou Google. Pausa o programa apenas quando não há dúvida.
+- **33, chaves de cloud e SSH:** vigia a leitura das pastas `.oci`, `.aws`, `.azure`, `.ssh` e parecidas. Para isso liga a auditoria de arquivos do Windows só nelas; ao desinstalar, a marcação das pastas é retirada.
+- **34, agente parado:** só conta agente que já rodava nesta máquina. Em Ativado, religa o serviço.
+- **35, porta exposta:** avisa quando RDP, SMB, WinRM, SSH ou banco recebe conexão direta da internet. A porta nunca é fechada sozinha.
+- **36, servidor web ou SQL abrindo o prompt**, e **37, PowerShell escondido que baixa e executa:** programa que você conhece pode ser liberado passando a regra para Observar.
+- **38, login certo depois de várias senhas erradas:** bloqueia o IP e avisa na hora que a conta pode estar comprometida. Quem já costuma entrar daquele endereço e errou algumas vezes não conta.
+- **39, envio grande:** mais de 2 GB em 1 hora para fora por um mesmo programa, ou Rclone, Mega e parecidos. Só conta conexões IPv4 que a própria máquina abriu; backup e agentes conhecidos ficam de fora.
+
+**Regras entre as máquinas (40 a 42):** precisam da Central 0.4.0 e do envio configurado em cada máquina (`Configurar-Envio.cmd`). A cada 30 segundos a máquina troca com a Central só os IPs que bloqueou e as entradas vindas de um lugar novo.
+
+- **40, mesma conta em 3 ou mais máquinas em 10 minutos,** vinda de um lugar de onde nunca tinha entrado nelas.
+- **41, IP que atacou uma máquina é bloqueado em todas do mesmo cliente.** Nada passa de um cliente para outro. Máquinas essenciais e as redes liberadas são respeitadas, há limite por hora, e liberar o IP na máquina atacada (ou na página do cliente, na Central) libera em todas.
+- **42, máquina sem contato há mais de 10 minutos:** outra máquina do cliente manda o alerta. Cliente com uma máquina só não tem quem avise: aparece só na Central.
+
+Sem a Central, essas três regras mostram o motivo na própria tela e não fazem nada.
+
+**Invasor tentando ficar na máquina (43 a 47):** o que já existia quando a regra começou não vira alerta, só o que aparecer depois.
+
+- **43, programa suspeito iniciando com o Windows,** e **44, tarefa agendada suspeita:** sem assinatura, em pasta temporária ou com comando escondido. Em Ativado, retira o item, e **Desfazer** o devolve.
+- **45, gatilho escondido no WMI:** comando que o Windows roda sozinho e não aparece na inicialização nem nas tarefas. Só avisa.
+- **46, tela de login adulterada:** Teclas de Aderência e parecidos trocados pelo prompt. Desfaz a troca.
+- **47, acesso remoto novo:** AnyDesk, TeamViewer, RustDesk e parecidos na primeira vez em que são usados. Só avisa.
+
+**Invasor se escondendo (48 a 51):**
+
+- **48, exclusão nova no antivírus:** vale para o Defender. As exclusões do Trellix ficam no console ePO e não são vistas daqui.
+- **49, programa do Windows usado para rodar vírus:** certutil, mshta, rundll32, regsvr32 e outros abrindo arquivo estranho. Em Ativado, pausa o programa.
+- **50, Word, Excel ou PDF abrindo o prompt:** pausa só o prompt aberto, nunca o Word ou o Excel.
+- **51, registro de eventos do Windows parado:** religa o serviço, porque sem ele a proteção não enxerga as senhas erradas.
+
+## Recomendações
+
+O Mais Detect observa por 14 dias o normal desta máquina: programas, horários, contas e quanto cada programa envia. Tudo fica na própria máquina. Depois disso, a aba **Recomendações** mostra sugestões, cada uma com o motivo e o que muda:
+
+- liberar um uso repetido que dispara uma regra, só para aquele comando ou programa exato;
+- aumentar o limite de envio de um programa, só no horário em que ele costuma enviar;
+- passar para Ativado uma regra em Observar que não deu alarme falso;
+- retirar uma liberação que não é mais usada.
+
+**Nada muda sozinho.** Você escolhe **Aplicar**, **Lembrar depois** ou **Ignorar**, e o que foi aplicado tem **Desfazer**. O que diminui a proteção pede a senha. Regra que protege de ataque grave nunca recebe sugestão para afrouxar. Se houve sinal de ataque nos últimos 14 dias, o Mais Detect para de sugerir liberações, para não aprender o ataque como se fosse normal.
+
+## No Gerenciador de Tarefas
+
+| Na aba Processos | Na aba Detalhes | O que é |
+|---|---|---|
+| Mais Detect - motor | `MaisDetect.exe` | Faz as verificações e atende a janela |
+| Mais Detect - proteção em tempo real | `MaisDetect-Protecao.exe` | Vigia força bruta, ransomware e as regras |
+| Mais Detect - janela | `MaisDetect-Janela.exe` | A janela aberta, uma por usuário |
+| MaisDetectReserva | `MaisDetectReserva.exe` | O serviço que religa os outros |
+
+Tarefas curtas, que abrem e fecham sozinhas, e a varredura da Limpeza continuam aparecendo como Windows PowerShell.
+
+Os programas ficam em `C:\Program Files\MaisDetect\programa` e não têm assinatura digital. Se o antivírus barrar um deles, o Mais Detect volta sozinho para o Windows PowerShell, com a mesma proteção; o motivo fica em `C:\ProgramData\MaisDetect\auto.log`. Para manter o nome, libere essa pasta no console do antivírus (Trellix ePO, por exemplo) e rode o instalador de novo. Eles só aceitam rodar o próprio Mais Detect instalado, nenhum outro script.
+
+## Implantação em rede
+
+> **Ainda não testada num domínio de verdade.** A instalação do pacote foi testada em Windows Server real, mas a política de grupo só pode ser conferida num domínio. Comece por 1 a 5 máquinas.
+
+A aba **Implantação em rede** só aparece quando o Mais Detect está instalado num **controlador de domínio**. Ela lista os computadores do domínio e a situação de cada um.
+
+1. **Antes de começar:** se as máquinas usam Trellix, crie a exclusão do Mais Detect no console ePO. O recurso Gerenciamento de Política de Grupo precisa estar instalado no servidor.
+2. Confira **O que vai no pacote**: nome do cliente, redes liberadas e o que mais enviar. Central, alertas e chaves vêm desmarcados, porque um administrador de qualquer máquina do domínio consegue ler o que vai no pacote.
+3. Marque de 1 a 5 máquinas e clique em **Instalar pela política (recomendado)**. Digite um administrador do domínio. A senha é usada só naquela hora e não fica gravada.
+4. **Reinicie as máquinas do piloto.** Elas só passam a receber a política depois disso. Cada uma confere o pacote, instala sozinha e o resultado aparece na tabela.
+5. Quando uma delas der certo, use **Liberar para todas**. As outras máquinas instalam sozinhas em até 2 horas. Os controladores de domínio ficam de fora.
+
+**Instalar agora** usa o PowerShell remoto (WinRM), 5 máquinas por vez. Costuma funcionar em servidores; no Windows 10 e no 11 esse acesso vem desligado, então use a política. **Atualizar** leva a versão deste servidor para as outras e mantém a configuração de cada uma. **Desinstalar** pede também a senha de desinstalação. **Parar** apaga a política: nenhuma máquina nova instala, e quem já tem o Mais Detect continua protegido.
+
+## Logs
+
+Tudo o que o Mais Detect viu e fez, do mais novo para o mais antigo, por 90 dias. Filtra por período, tipo, gravidade, regra e texto, e exporta CSV (até 5.000 linhas) e PDF (até 1.000). Senhas que apareçam em linhas de comando são escondidas. Os arquivos ficam em `C:\ProgramData\MaisDetect` e só administradores leem.
+
+## Falso positivo
+
+Na Visão geral, clique num achado para ver os detalhes. Dentro deles, em **Não é um problema nesta máquina?**, dá para marcá-lo como falso positivo, com senha e motivo. Ele sai da lista, da pontuação e dos avisos só nesta máquina e vai para **Ignorados**, de onde pode voltar. Se a situação mudar (outro programa na porta, conta nova, piora), volta a avisar sozinho. Os bloqueios da proteção continuam funcionando.
+
 ## Bloqueio
 
 A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
@@ -97,7 +245,8 @@ A aba **Bloqueio** junta tudo o que bloqueia ataques no firewall:
 - **Manter a proteção sempre ativa** (ligado por padrão): ao iniciar, e a cada 30 minutos, o Mais Detect confere se a proteção automática está instalada e instala sozinho se não estiver, com o nome do cliente e a rede local liberada. Se você remover a proteção na aba Proteção, esta opção é desligada junto.
 - **Iniciar / Parar bloqueios:** parar desativa as regras de IPs bloqueados (força bruta e listas) sem apagar nada. Os ataques continuam registrados, mas não são bloqueados. Iniciar volta tudo. Portas fechadas, correções e a resposta a ransomware não mudam.
 - **Força bruta:** quantas senhas erradas, em quantos minutos e por quantas horas o IP fica bloqueado (0 = permanente).
-- **Listas de atacantes:** a lista pública (atualizada 1 vez por dia) e **suas próprias listas**: um nome e um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com # ou ; são ignoradas). Os IPs dessas listas ficam bloqueados de tudo, na entrada e na saída, e são atualizados no intervalo escolhido (1 a 24 h). A rede liberada e as redes locais nunca são bloqueadas. Remover uma lista desfaz os bloqueios dela na hora.
+- **Listas de atacantes:** marque as listas prontas que quer usar e adicione **suas próprias listas**, quantas quiser: cole um endereço **https** com um IP ou faixa por linha (ex.: `203.0.113.0/24`; linhas com `#` são ignoradas). O nome é opcional e o endereço da página do GitHub também serve. As listas adicionadas por você bloqueiam entrada e saída.
+- **Consulta de reputação:** liga ou desliga o AbuseIPDB e o VirusTotal e troca as chaves. A chave salva nunca aparece inteira.
 
 ## Remoção automática de ransomware e mineradores (Detect 0.14 / Protect 0.9)
 
@@ -105,7 +254,7 @@ Com a proteção instalada, programa confirmado como minerador ou ransomware é 
 
 **O que conta como confirmado**
 
-- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo com CPU alta (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
+- Minerador: nome conhecido (mais de 80), texto de minerador dentro do arquivo, qualquer que seja a CPU (pega XMRig com nome trocado), linha de comando de pool, ou programa com nome do Windows (svchost, explorer...) rodando fora da pasta do Windows com CPU alta. Serviços e tarefas de mineração são achados mesmo parados (a cada 30 min).
 - Ransomware: programa sem assinatura digital que grava no disco durante uma criptografia em massa ou que mandou apagar todas as cópias de sombra, rodando de pasta de usuário/temporária ou recém-chegado à máquina.
 - Criptografia em massa: além do conteúdo cifrado, agora bastam 3 arquivos renomeados para uma das 868 extensões conhecidas (`contrato.docx.akira`, `.lockbit`, `.play`, `.medusa`...) ou com o e-mail do criminoso no nome.
 
@@ -141,8 +290,8 @@ O menu **Limpeza** procura mineradores, ransomware e outros malwares na máquina
 
 A Sentinela também vigia mineração escondida (cryptojacking). Ela confere cada processo novo (evento 4688) e, a cada minuto, os processos em execução.
 
-- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) ou conexão a porta de pool com CPU alta por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
-- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 70% por 10 minutos rodando de pasta de usuário ou temporária. Nesse caso só alerta, no máximo uma vez a cada 6 h.
+- **Sinal forte:** programa de mineração conhecido (xmrig, nbminer, t-rex, lolminer...), linha de comando de pool (`stratum+tcp://`, `--donate-level`, `-a rx/0`...) conexão a pool conhecido (pelo DNS, em qualquer porta), ou porta de pool com CPU acima de 30% por 2 minutos. Nesse caso fecha e exclui o programa e bloqueia o pool no firewall; suspeita só pela porta, em programa instalado normalmente, apenas suspende.
+- **Sinal fraco:** só conexão a porta de pool, ou CPU acima de 30% por 10 minutos em pasta de usuário ou temporária, programa sem assinatura com CPU alta e internet, ou CPU ocupada que nenhum programa visível explica (possível programa escondido). Nesse caso só alerta, no máximo uma vez a cada 6 h.
 
 Tudo pode ser desfeito na aba Proteção, em "Mineração". Política `Mineracao`: `Ativo`, `SuspenderProcesso`, `BloquearPool`, `CpuLimite`, `CpuMinutos` e `ProcessosPermitidos` (programas que podem usar muita CPU, como render ou compilação). Para desligar: desmarque no painel, ou use `Install-MDProtection -SemMineracao`. Para testar: o `Testar-Sentinela.cmd` roda uma cópia do ping.exe chamada xmrig.exe.
 
@@ -204,7 +353,7 @@ A configuração fica em `C:\ProgramData\MaisDetect\alertas.json`, e cada máqui
 
 ## Exportar PDF
 
-O botão **Exportar PDF** abre a impressão do navegador com o relatório completo (achados, atualizações, softwares, inventário, portas, eventos e correções). Escolha "Salvar como PDF".
+O botão **Exportar PDF** gera o relatório completo (achados, atualizações, softwares, inventário, portas, eventos e correções). Na janela própria, você escolhe onde salvar. No navegador, ele abre a impressão: escolha "Salvar como PDF".
 
 ## Configuração
 
@@ -229,7 +378,7 @@ Para coleta única via RMM/GPO, sem ficar rodando: `MaisDetect.ps1 -UmaVez`.
 ## Suposições
 
 - Windows Server 2012 a 2025 e Windows 10/11, com o PowerShell que já vem no Windows (3.0 ou mais novo).
-- **Server 2012 e 2012 R2:** o painel não abre no Internet Explorer. Instale o Chrome 109, o Edge 109 ou o Firefox ESR 115 (últimas versões para eles). O monitoramento e os bloqueios não dependem do navegador. Nesses Windows não existem winget, Windows Defender nem os reforços do Defender: esses itens aparecem como indisponíveis.
+- **Server 2012 e 2012 R2:** a janela própria funciona sem instalar nada. Só para usar o painel no navegador: ele não abre no Internet Explorer, então instale o Chrome 109, o Edge 109 ou o Firefox ESR 115 (últimas versões para eles). O monitoramento e os bloqueios não dependem do navegador. Nesses Windows não existem winget, Windows Defender nem os reforços do Defender: esses itens aparecem como indisponíveis.
 - O painel só é acessível pela própria máquina (localhost).
 - Instalado como serviço, ele roda como SYSTEM, e aí o winget não funciona. Nesse caso, a checagem de softwares desatualizados aparece como indisponível.
 - Datas de fim de suporte do Windows conferidas em 12/2026.

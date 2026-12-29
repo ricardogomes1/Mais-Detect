@@ -19,8 +19,13 @@ Set-StrictMode -Version 2.0
 $script:MDRuleGroup = 'MaisDetect'
 $script:MDLogonAuditGuid = '{0CCE9215-69AE-11D9-BED3-505054503030}'   # Logon (subcategoria de auditoria)
 $script:MDProcessAuditGuid = '{0CCE922B-69AE-11D9-BED3-505054503030}' # Criação de processo (evento 4688)
+$script:MDTaskAuditGuid = '{0CCE9227-69AE-11D9-BED3-505054503030}'    # Outros eventos de acesso a objeto (4698, tarefa criada)
+$script:MDFileAuditGuid = '{0CCE921D-69AE-11D9-BED3-505054503030}'    # Sistema de arquivos (4663, só nas pastas de chaves)
 $script:MDIpRulePrefix = 'MaisDetect-BloqueioIPs-'   # regras agrupadas de bloqueio de IP
 $script:MDIpRuleChunk = 500
+# Chaves de consulta de reputação já preenchidas para a Mais Dados. No GitHub (público) vão VAZIAS.
+$script:MDChavePadraoAbuseIPDB = ''
+$script:MDChavePadraoVirusTotal = ''
 $script:MDSyncAdiar = 0
 $script:MDSyncPendente = $false
 $script:MDSyncUltimo = [datetime]::MinValue
@@ -155,6 +160,113 @@ if ($PSVersionTable.PSVersion.Major -lt 5) { Set-Alias -Name ConvertTo-Json -Val
 $script:MDServicoNome = 'MaisDetectReserva'
 $script:MDAvisos = @()
 
+# --- Nome dos processos no Gerenciador de Tarefas ----------------------------
+# Três programas pequenos (pasta programa) rodam o console do PowerShell com o nome do Mais Detect. São opcionais: se o
+# antivírus apagar ou barrar, tudo volta para o powershell.exe, com a mesma linha de comando e a mesma proteção.
+$script:MDProgramas = @('MaisDetect', 'MaisDetect-Protecao', 'MaisDetect-Janela')
+$script:MDProcFiltro = "Name='powershell.exe' OR Name='pwsh.exe' OR Name='MaisDetect.exe' OR Name='MaisDetect-Protecao.exe'"
+
+function Get-MDProgramFolder { Join-Path ([string]$env:ProgramFiles) 'MaisDetect\programa' }
+
+function Test-MDOwnProgram([string]$Caminho) {
+    # Um dos três programas, na pasta instalada (só administrador grava lá). O nome sozinho não vale: vírus pode copiar.
+    if (-not $Caminho -or -not $env:ProgramFiles) { return $false }
+    foreach ($n in $script:MDProgramas) { if ($Caminho -eq (Join-Path (Get-MDProgramFolder) "$n.exe")) { return $true } }
+    return $false
+}
+
+function Get-MDProgram([string]$Nome) {
+    # Caminho do programa, ou 'powershell.exe' quando ele não existe ou não roda nesta máquina.
+    try {
+        $f = Join-Path (Get-MDProgramFolder) "$Nome.exe"
+        if ([IO.File]::Exists($f) -and -not [IO.File]::Exists((Join-Path (Get-MDGuardFolder) 'sem-programa.txt'))) { return $f }
+    } catch { }
+    return 'powershell.exe'
+}
+
+function Get-MDTaskProgram([string]$Nome) {
+    if ($Nome -eq 'Mais Detect') { return (Get-MDProgram 'MaisDetect') }
+    if ($Nome -eq $script:MDSentinelTask) { return (Get-MDProgram 'MaisDetect-Protecao') }
+    return 'powershell.exe'
+}
+
+function Set-MDProgramOff([string]$Motivo) {
+    try {
+        $dir = Get-MDGuardFolder
+        if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir); Protect-MDFolder $dir -SoAdmin }
+        [IO.File]::WriteAllText((Join-Path $dir 'sem-programa.txt'), "$((Get-Date).ToString('s')) $Motivo")
+        Write-MDLog "Nome no Gerenciador de Tarefas: $Motivo O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma."
+    } catch { Write-MDLog "Nome no Gerenciador de Tarefas: $($_.Exception.Message)" }
+}
+
+function Test-MDProgram([switch]$Novo) {
+    <#
+    .SYNOPSIS
+        Confere se os três programas rodam nesta máquina. Se um falhar, marca para usar o powershell.exe. Com -Novo (instalador), esquece a marca antiga.
+    #>
+    $marca = Join-Path (Get-MDGuardFolder) 'sem-programa.txt'
+    if ($Novo) { foreach ($a in $marca, (Join-Path (Get-MDGuardFolder) 'falhas-programa.txt')) { try { [IO.File]::Delete($a) } catch { } } }
+    if ([IO.File]::Exists($marca)) { return $false }
+    foreach ($n in $script:MDProgramas) {
+        $f = Join-Path (Get-MDProgramFolder) "$n.exe"
+        $erro = ''
+        if (-not [IO.File]::Exists($f)) { $erro = 'não está na pasta.' }
+        else {
+            $p = $null
+            try {
+                $i = New-Object Diagnostics.ProcessStartInfo($f, '-Teste')
+                $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+                $p = [Diagnostics.Process]::Start($i)
+                if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; $erro = 'não respondeu em 1 minuto.' }
+                elseif ($p.ExitCode -ne 37) { $erro = "não rodou (código $($p.ExitCode))." }
+            } catch { $erro = "foi barrado: $($_.Exception.Message)" }
+            finally { if ($p) { $p.Dispose() } }
+        }
+        if ($erro) { Set-MDProgramOff "o $n.exe $erro"; return $false }
+    }
+    return $true
+}
+
+function Add-MDProgramFail([string]$Nome) {
+    # O vigia vai religar algo que caiu. Se quem caiu usa o nosso programa, confere se ele ainda roda aqui; na terceira
+    # queda em 1 hora, desiste dele: pode ser o antivírus encerrando.
+    if ((Get-MDTaskProgram $Nome) -eq 'powershell.exe') { return }
+    try {
+        if (-not (Test-MDProgram)) { return }
+        $arq = Join-Path (Get-MDGuardFolder) 'falhas-programa.txt'
+        $agora = Get-Date
+        $v = @()
+        if ([IO.File]::Exists($arq)) { $v = @([IO.File]::ReadAllLines($arq) | Where-Object { $_ -match '^\d+$' -and ($agora - (New-Object DateTime ([long]$_))).TotalMinutes -lt 60 }) }
+        $v += [string]$agora.Ticks
+        [IO.File]::WriteAllLines($arq, [string[]]$v)
+        if ($v.Count -ge 3) { Set-MDProgramOff 'o processo caiu 3 vezes em 1 hora.' }
+    } catch { }
+}
+
+function Get-MDTaskExecute($Tarefa) {
+    # Programa registrado de fato na tarefa, ou '' se não deu para ler (ou se é do serviço de reserva).
+    try {
+        if ($Tarefa.Meio -eq 'Agendador') { return ([string]@((Get-ScheduledTask -TaskName $Tarefa.NomeReal -TaskPath $Tarefa.TaskPath -ErrorAction Stop | Select-Object -First 1).Actions)[0].Execute).Trim('"') }
+        if ($Tarefa.Meio -eq 'AgendadorCom') { return ([string](Get-MDTaskCom $Tarefa.TaskPath $Tarefa.NomeReal).Definition.Actions.Item(1).Path).Trim('"') }
+    } catch { }
+    return ''
+}
+
+function Sync-MDTaskProgram([string]$Nome) {
+    # A tarefa usa o programa que vale agora (o nosso ou o powershell.exe)? Se não, registra de novo. Devolve $true se trocou.
+    try {
+        $t = @(Get-MDTask -Nome $Nome)[0]
+        $atual = Get-MDTaskExecute $t
+        if (-not $atual -or $atual -eq (Get-MDTaskProgram $Nome)) { return $false }
+        $g = Read-MDGuardState
+        if (-not $g) { return $false }
+        $i = @($g.Tarefas | Where-Object { $_.Nome -eq $Nome })[0]
+        if (-not $i -or $i.SoServico) { return $false }
+        Register-MDTask -Nome $Nome -Argumentos $i.Argumentos -AoLigar:([bool]$i.AoLigar) -Minutos ([int]$i.Minutos) -LimiteMinutos ([int]$i.LimiteMinutos) -Prioridade ([int]$i.Prioridade) -Descricao ([string]$i.Descricao) | Out-Null
+        return $true
+    } catch { Write-MDLog "Tarefa '$Nome': programa não trocado: $($_.Exception.Message)"; return $false }
+}
+
 function Repair-MDTempFolder {
     # Em servidor de Terminal Server a pasta temporária da sessão (Temp\2) some no logoff. Sem ela falham o compilador e as cópias.
     foreach ($n in 'TEMP', 'TMP') {
@@ -200,7 +312,7 @@ function Get-MDTaskPlace([string]$Nome) {
 }
 
 function New-MDTaskXml {
-    param([string]$Argumentos, [switch]$AoLigar, [int]$Minutos, [int]$LimiteMinutos, [int]$Prioridade = 7, [string]$Descricao)
+    param([string]$Argumentos, [switch]$AoLigar, [int]$Minutos, [int]$LimiteMinutos, [int]$Prioridade = 7, [string]$Descricao, [string]$Programa = 'powershell.exe')
     $gat = ''
     if ($AoLigar) { $gat += '<BootTrigger><Enabled>true</Enabled></BootTrigger>' }
     if ($Minutos -gt 0) {
@@ -213,13 +325,14 @@ function New-MDTaskXml {
     if ($LimiteMinutos -le 0) { $reinicio = '<RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>' }
     $desc = [Security.SecurityElement]::Escape($Descricao)
     $arg = [Security.SecurityElement]::Escape($Argumentos)
+    $prog = [Security.SecurityElement]::Escape($Programa)
     return ('<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">' +
         "<RegistrationInfo><Description>$desc</Description></RegistrationInfo><Triggers>$gat</Triggers>" +
         '<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>' +
         '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>' +
         "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>$reinicio" +
         "<Enabled>true</Enabled><ExecutionTimeLimit>$limite</ExecutionTimeLimit><Priority>$Prioridade</Priority></Settings>" +
-        "<Actions Context=`"Author`"><Exec><Command>powershell.exe</Command><Arguments>$arg</Arguments></Exec></Actions></Task>")
+        "<Actions Context=`"Author`"><Exec><Command>$prog</Command><Arguments>$arg</Arguments></Exec></Actions></Task>")
 }
 
 function Connect-MDTaskService {
@@ -266,6 +379,7 @@ function Register-MDTask {
         [switch]$SoServico
     )
     $erros = @()
+    $programa = Get-MDTaskProgram $Nome   # o serviço de reserva usa sempre o powershell.exe
     # O que a autoproteção usa para refazer a tarefa se ela sumir.
     $ficha = [pscustomobject]@{ Nome = $Nome; Argumentos = $Argumentos; AoLigar = [bool]$AoLigar; Minutos = $Minutos; LimiteMinutos = $LimiteMinutos
         Prioridade = $Prioridade; Descricao = $Descricao; SoServico = $false }
@@ -280,7 +394,7 @@ function Register-MDTask {
             $h = @{ ExecutionTimeLimit = (New-TimeSpan -Minutes $LimiteMinutos); MultipleInstances = 'IgnoreNew'; StartWhenAvailable = $true
                 AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true; Priority = $Prioridade; ErrorAction = 'Stop' }
             if ($LimiteMinutos -le 0) { $h['RestartCount'] = 999; $h['RestartInterval'] = New-TimeSpan -Minutes 1 }
-            $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Argumentos -ErrorAction Stop
+            $acao = New-ScheduledTaskAction -Execute $programa -Argument $Argumentos -ErrorAction Stop
             $conta = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest -ErrorAction Stop
             $conf = New-ScheduledTaskSettingsSet @h
             Register-ScheduledTask -TaskName $l.Nome -TaskPath $l.Pasta -Action $acao -Trigger $gatilhos -Principal $conta -Settings $conf -Description $Descricao -Force -ErrorAction Stop | Out-Null
@@ -289,7 +403,7 @@ function Register-MDTask {
             Add-MDGuardTask $ficha
             return 'Agendador'
         } catch { $erros += "Agendador (PowerShell): $($_.Exception.Message)" }
-        $xml = New-MDTaskXml -Argumentos $Argumentos -AoLigar:$AoLigar -Minutos $Minutos -LimiteMinutos $LimiteMinutos -Prioridade $Prioridade -Descricao $Descricao
+        $xml = New-MDTaskXml -Argumentos $Argumentos -AoLigar:$AoLigar -Minutos $Minutos -LimiteMinutos $LimiteMinutos -Prioridade $Prioridade -Descricao $Descricao -Programa $programa
         foreach ($l in $lugares) {
             try {
                 Register-MDTaskCom $l.Pasta $l.Nome $xml
@@ -706,10 +820,19 @@ function Get-MDDefaultPolicy {
         Reforcos           = @()          # ex.: @('SMBv1Desligado','RdpNla')
         ListasAmeacas      = [pscustomobject]@{
             Ativo          = $true
-            Fontes         = @('spamhaus-drop-v4', 'spamhaus-drop-v6')
+            Fontes         = @('spamhaus-drop-v4', 'spamhaus-drop-v6', 'atacantes-mais-dados', 'abuseipdb', 'ipsum')
+            CatalogoVersao = 2            # listas prontas conhecidas quando a política foi gravada
             IntervaloHoras = 24           # Spamhaus pede no máximo 1 download por dia
             IntervaloPersonalizadasHoras = 6   # listas próprias (FontesPersonalizadas)
             FontesPersonalizadas = @()    # ex.: @(@{Nome='minha-lista'; Url='https://.../lista.txt'}) - uma IP/CIDR por linha
+        }
+        Reputacao          = [pscustomobject]@{   # consulta de IP que errou a senha e não está em nenhuma lista
+            AbuseIPDBAtivo  = $true
+            AbuseIPDBChave  = ''          # vazio = chave padrão do módulo
+            AbuseIPDBMinimo = 80          # nota de abuso (0 a 100) que bloqueia
+            VirusTotalAtivo = $true
+            VirusTotalChave = ''
+            VirusTotalMinimo = 5          # quantos antivírus precisam acusar o IP
         }
         Ransomware         = [pscustomobject]@{
             Ativo                = $true
@@ -729,7 +852,7 @@ function Get-MDDefaultPolicy {
             Ativo               = $true
             SuspenderProcesso   = $true   # sinal forte (minerador conhecido, linha de comando de pool): suspende o processo
             BloquearPool        = $true   # ...e bloqueia a saída do programa e do pool no firewall (reversível)
-            CpuLimite           = 70      # % do total da CPU...
+            CpuLimite           = 30      # % do total da CPU...
             CpuMinutos          = 10      # ...por este tempo, rodando de pasta de usuário/temporária = alerta
             ProcessosPermitidos = @()     # programas que podem usar CPU/portas de pool (ex.: 'render.exe')
         }
@@ -737,6 +860,12 @@ function Get-MDDefaultPolicy {
             Ativo            = $true      # ransomware e minerador confirmados: fecha e exclui sem perguntar
             GuardarCopiaDias = 30         # cópia trancada (não executa) para restaurar alarme falso; 0 = apaga de vez
             Excecoes         = @()        # programas que nunca são removidos (nome ou caminho completo)
+        }
+        Regras             = [pscustomobject]@{
+            Estagios   = [pscustomobject]@{}   # só o que mudou do padrão, ex.: "9": "Ativado" (ver $MDRegras)
+            Essenciais = @()              # máquinas que nunca são bloqueadas sozinhas (as principais são achadas sem precisar listar)
+            Excecoes   = @()              # usos liberados em Recomendações: só o alvo exato, nunca em regra crítica
+            Limites    = @()              # limite de envio próprio de um programa, num horário (regra 39)
         }
     }
 }
@@ -764,7 +893,12 @@ function Import-MDPolicy {
             $raw | Add-Member -NotePropertyName $prop -NotePropertyValue $default.$prop
         }
     }
-    foreach ($grupo in 'BruteForce', 'ListasAmeacas', 'Ransomware', 'Mineracao', 'Remocao') {
+    # Política gravada antes das listas prontas novas: elas entram ligadas (as que o usuário já desligou continuam desligadas).
+    if (($raw.PSObject.Properties.Name -contains 'ListasAmeacas') -and $null -ne $raw.ListasAmeacas -and
+        ($raw.ListasAmeacas.PSObject.Properties.Name -contains 'Fontes') -and -not ($raw.ListasAmeacas.PSObject.Properties.Name -contains 'CatalogoVersao')) {
+        $raw.ListasAmeacas.Fontes = @(@($raw.ListasAmeacas.Fontes) + @('atacantes-mais-dados', 'abuseipdb', 'ipsum') | Where-Object { $_ } | Select-Object -Unique)
+    }
+    foreach ($grupo in 'BruteForce', 'ListasAmeacas', 'Reputacao', 'Ransomware', 'Mineracao', 'Remocao', 'Regras') {
         if (-not ($raw.PSObject.Properties.Name -contains $grupo) -or $null -eq $raw.$grupo) {
             $raw | Add-Member -NotePropertyName $grupo -NotePropertyValue $default.$grupo -Force
             continue
@@ -775,6 +909,10 @@ function Import-MDPolicy {
             }
         }
     }
+    if ($null -eq $raw.Regras.Estagios) { $raw.Regras.Estagios = [pscustomobject]@{} }
+    foreach ($e in @($raw.Regras.Essenciais)) { if ($e -and -not (Test-MDIpSpec $e)) { throw "Regras.Essenciais: '$e' não é um IP ou CIDR válido." } }
+    # 70% era o padrão até a 0.10.0 (nunca houve campo no painel para mudar): passa para o novo.
+    if ([int]$raw.Mineracao.CpuLimite -eq 70) { $raw.Mineracao.CpuLimite = $default.Mineracao.CpuLimite }
     # Loopback sempre na lista de exceção.
     $raw.Allowlist = @(@($raw.Allowlist) + @('127.0.0.1/32', '::1/128') | Select-Object -Unique)
     foreach ($entry in $raw.Allowlist) {
@@ -1004,6 +1142,8 @@ function Add-MDJournalEntry {
         DesfeitoEm = $null
     }
     Invoke-MDJournalLocked { Write-MDJournal (@(Read-MDJournal) + $entry) }
+    # O que é automático já entra nos Logs pelo alerta da regra; aqui entram as ações feitas à mão e na instalação.
+    if (-not ([string]$Motivo).StartsWith('[auto]') -and $Tipo -notin 'ProcessoSuspenso', 'ItemInicializacao' -and -not ([string]$Motivo).StartsWith('Máquina bloqueada pelo painel')) { Write-MDRegistro -Tipo 'Ação' -Acao 'Fez' -Mensagem "$(Get-MDActionTitle $Tipo): $Alvo. $Motivo" -Usuario $entry.Usuario -Referencia $newId }
     return $entry
 }
 
@@ -1463,13 +1603,25 @@ function Invoke-MDBruteForceProtection {
         try { $sen = Get-MDSentinelStatus } catch { }
         if ($sen -and $sen.Rodando) { Write-Verbose 'Sentinela rodando: rodada periódica de força bruta dispensada.'; return }
     }
+    # Sem ninguém para confirmar, valem os estágios da aba Regras (21 força bruta, 22 listas).
+    $r21 = $true; $r22 = $true
+    if ($Automatico) { $r21 = (Get-MDRuleStage -Id 21 -Policy $Policy) -eq 'Ativado'; $r22 = (Get-MDRuleStage -Id 22 -Policy $Policy) -eq 'Ativado' }
+    if (-not $r21 -and -not $r22) { return }
     $rajadaN = [int]$bf.RajadaFalhas
     $rajadaS = [double]$bf.RajadaSegundos
     $minimo  = [int]$bf.LimiteFalhas
+    # Sem a Sentinela, a rodada também confere as listas: IP listado é bloqueado com uma falha só.
+    $indice = $null
+    try { $indice = Import-MDThreatIndex -Policy $Policy } catch { }
+    if ($indice -and @($indice.Listas).Count -gt 0) { $minimo = 1 }
+    $naLista = @{}
     if ($rajadaN -gt 0 -and $rajadaN -lt $minimo) { $minimo = $rajadaN }
     # Suspeito = passou do limite na janela OU teve rajada (ex.: 2 falhas em 3 s).
     $suspects = @(Get-MDFailedLogon -JanelaMinutos $bf.JanelaMinutos -Minimo $minimo -RajadaSegundos $rajadaS | Where-Object {
-        $_.Falhas -ge [int]$bf.LimiteFalhas -or ($rajadaN -gt 0 -and $_.MaxEmRajada -ge $rajadaN)
+        $li = Find-MDThreatList -Indice $indice -Ip $_.Ip
+        if ($li -and -not $r22) { $li = $null }
+        if ($li) { $naLista[$_.Ip] = $li }
+        $li -or ($r21 -and ($_.Falhas -ge [int]$bf.LimiteFalhas -or ($rajadaN -gt 0 -and $_.MaxEmRajada -ge $rajadaN)))
     })
     $max = [int]$bf.MaxBloqueiosPorRodada
     $count = 0
@@ -1491,7 +1643,9 @@ function Invoke-MDBruteForceProtection {
             Write-MDLog "Limite de $max bloqueios por rodada atingido; restantes ficam para a próxima execução."
             break
         }
-        if ($rajadaN -gt 0 -and $s.MaxEmRajada -ge $rajadaN) {
+        if ($naLista.ContainsKey($s.Ip)) {
+            $motivo = "IP na lista '$($naLista[$s.Ip])', com $($s.Falhas) falha(s) de login (usuários: $($s.Usuarios))"
+        } elseif ($rajadaN -gt 0 -and $s.MaxEmRajada -ge $rajadaN) {
             $motivo = "$($s.MaxEmRajada) falhas de login em $rajadaS s ($($s.Falhas) em $($bf.JanelaMinutos) min; usuários: $($s.Usuarios))"
         } else {
             $motivo = "$($s.Falhas) falhas de login em $($bf.JanelaMinutos) min (usuários: $($s.Usuarios))"
@@ -1500,7 +1654,9 @@ function Invoke-MDBruteForceProtection {
             $a = Block-MDRemoteIP -Ip $s.Ip -Motivo "[auto] $motivo" -Policy $Policy -Confirm:$false
             if ($a) {
                 $count++
-                Write-MDAlert -Tipo 'ForcaBruta' -Gravidade 'Alerta' -Mensagem "IP $($s.Ip) bloqueado: $motivo" -Referencia $a.Id | Out-Null
+                $reg = 21
+                if ($naLista.ContainsKey($s.Ip)) { $reg = 22 }
+                Write-MDAlert -Tipo 'ForcaBruta' -Regra $reg -Origem $s.Ip -Acao 'Bloqueou' -Gravidade 'Alerta' -Mensagem "IP $($s.Ip) bloqueado: $motivo" -Referencia $a.Id | Out-Null
                 $a
             }
         } else {
@@ -1532,7 +1688,7 @@ function Invoke-MDPeriodicTask {
     [CmdletBinding()]
     param()
     $passos = @(
-        @('vigia da Sentinela', { Invoke-MDSentinelWatchdog }), @('autoproteção', { Invoke-MDSelfGuard }),
+        @('vigia da Sentinela', { Invoke-MDSentinelWatchdog }), @('autoproteção', { Invoke-MDSelfGuard }), @('vigia do painel', { Invoke-MDPanelWatchdog -Insistir }),
         @('força bruta', { Invoke-MDBruteForceProtection -Automatico }), @('bloqueios vencidos', { Remove-MDExpiredBlock -Confirm:$false }),
         @('regras de IP', { Sync-MDIpBlockRules -Conferir }), @('portas expostas', { Invoke-MDPortWatch }),
         @('listas de atacantes', { Update-MDThreatList -Confirm:$false }), @('arquivos cifrados', { Invoke-MDEncryptedFileScan })
@@ -1625,7 +1781,10 @@ function Remove-MDExpiredBlock {
     if ($ids.Count -eq 0) { return }
     if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Desfazer $($ids.Count) bloqueio(s) de IP vencido(s)")) {
         $n = Remove-MDIpBlockEntry -Ids $ids
-        if ($n -gt 0) { Write-MDLog "$n bloqueio(s) de IP venceram e foram desfeitos." }
+        if ($n -gt 0) {
+            Write-MDLog "$n bloqueio(s) de IP venceram e foram desfeitos."
+            Write-MDRegistro -Tipo 'Ação' -Acao 'Desfez' -Mensagem "$n bloqueio(s) de IP chegaram ao fim do prazo e foram retirados."
+        }
     }
 }
 
@@ -1767,6 +1926,32 @@ $script:MDHardening = [ordered]@{
             & auditpol.exe /backup "/file:$backup" | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
             Set-MDAuditSubcategory -Guid $script:MDProcessAuditGuid -Bits 1
+            @{ Mecanismo = 'Auditoria'; Backup = $backup }
+        }
+    }
+    'AuditoriaTarefas' = @{
+        Titulo    = 'Auditar criação de tarefas agendadas (evento 4698)'
+        Descricao = 'Permite ver quando outra máquina cria uma tarefa aqui, um jeito comum de executar programas a distância.'
+        Testar    = { (Get-MDLogonAuditSetting -Guid $script:MDTaskAuditGuid) -band 1 }
+        Atual     = { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDTaskAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
+        Aplicar   = {
+            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
+            & auditpol.exe /backup "/file:$backup" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
+            Set-MDAuditSubcategory -Guid $script:MDTaskAuditGuid -Bits 1
+            @{ Mecanismo = 'Auditoria'; Backup = $backup }
+        }
+    }
+    'AuditoriaArquivos' = @{
+        Titulo    = 'Auditar a leitura de chaves de cloud e SSH (evento 4663)'
+        Descricao = 'Permite ver qual programa abriu as chaves guardadas nas pastas .oci, .aws, .azure e .ssh. Só essas pastas são vigiadas.'
+        Testar    = { (Get-MDLogonAuditSetting -Guid $script:MDFileAuditGuid) -band 1 }
+        Atual     = { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDFileAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" }
+        Aplicar   = {
+            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
+            & auditpol.exe /backup "/file:$backup" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
+            Set-MDAuditSubcategory -Guid $script:MDFileAuditGuid -Bits 1
             @{ Mecanismo = 'Auditoria'; Backup = $backup }
         }
     }
@@ -2014,6 +2199,7 @@ function Invoke-MDUndoEntry {
             Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'canarios.json') -Force -ErrorAction SilentlyContinue
         }
         'Quarentena' { Restore-MDQuarantine -Dados $u }
+        'ItemInicializacao' { Restore-MDStartItem $u }
         'ProcessoSuspenso' {
             Resume-MDProcessById -ProcessId ([int]$u.Pid) -InicioTicks ([long]$u.InicioTicks)
         }
@@ -2053,6 +2239,7 @@ function Undo-MDAction {
                     }
                     Write-MDJournal $all
                 }
+                Write-MDRegistro -Tipo 'Ação' -Acao 'Desfez' -Mensagem "$(Get-MDActionTitle $t.Tipo) desfeito: $($t.Alvo)." -Usuario "$env:USERDOMAIN\$env:USERNAME" -Referencia $t.Id
             }
         }
         }
@@ -2100,8 +2287,12 @@ function Write-MDAlert {
         [Parameter(Mandatory)][string]$Tipo,
         [ValidateSet('Info', 'Alerta', 'Critico')][string]$Gravidade = 'Alerta',
         [Parameter(Mandatory)][string]$Mensagem,
-        [string]$Referencia
+        [string]$Referencia,
+        [int]$Regra = 0,          # número da regra (aba Regras)
+        [string]$Acao = 'Avisou', # o que foi feito, para a tela Logs
+        [string]$Origem = '', [string]$Usuario = '', [string]$Alvo = ''
     )
+    $Mensagem = Hide-MDSecret $Mensagem
     $policy = $null
     try { $policy = Import-MDPolicy } catch { $policy = Get-MDDefaultPolicy }
     $agora = (Get-Date).ToString('o')
@@ -2115,7 +2306,11 @@ function Write-MDAlert {
         Gravidade  = $Gravidade
         Mensagem   = $Mensagem
         Referencia = $Referencia
+        Regra      = $Regra
+        Acao       = $Acao
+        Origem     = $Origem
     }
+    Write-MDRegistro -Id $novoId -Quando $agora -Tipo (Get-MDRegistroTipo $Tipo) -Gravidade $Gravidade -Regra $Regra -Acao $Acao -Mensagem $Mensagem -Origem $Origem -Usuario $Usuario -Referencia $Referencia -Alvo $Alvo
     $linha = $alerta | ConvertTo-Json -Compress -Depth 4
     $arq = Join-Path (Get-MDDataPath) 'protect-alertas.jsonl'
     try { Invoke-MDJournalLocked { Limit-MDFile $arq; Add-Content -LiteralPath $arq -Value $linha -Encoding UTF8 -ErrorAction Stop } }
@@ -2167,14 +2362,29 @@ function Get-MDProtectAlert {
 
 # ---------------------------------------------------------------------------
 # 4) Listas públicas de atacantes (bloqueio preventivo)
-# Padrão: Spamhaus DROP (IPv4 e IPv6), de uso livre, inclusive comercial, com crédito à Spamhaus e
+# Spamhaus DROP (IPv4 e IPv6): de uso livre, inclusive comercial, com crédito à Spamhaus e
 # sem usar o nome Spamhaus em material de venda. Baixar no máximo 1 vez por dia.
 # ---------------------------------------------------------------------------
 
+# Credito: aviso de origem. SoEntrada: não bloqueia a saída (a lista tem faixas grandes de provedores, onde também há sites comuns).
 $script:MDThreatSources = @{
-    'spamhaus-drop-v4' = @{ Url = 'https://www.spamhaus.org/drop/drop_v4.json'; Formato = 'ndjson'; Credito = 'The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)' }
-    'spamhaus-drop-v6' = @{ Url = 'https://www.spamhaus.org/drop/drop_v6.json'; Formato = 'ndjson'; Credito = 'The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)' }
+    'spamhaus-drop-v4' = @{ Url = 'https://www.spamhaus.org/drop/drop_v4.json'; Formato = 'ndjson'; SoEntrada = $false; Horas = 24; Credito = 'The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)' }
+    'spamhaus-drop-v6' = @{ Url = 'https://www.spamhaus.org/drop/drop_v6.json'; Formato = 'ndjson'; SoEntrada = $false; Horas = 24; Credito = 'The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)' }
+    'atacantes-mais-dados' = @{ Url = 'https://raw.githubusercontent.com/ricardogomes1/Atacantes---Simples/main/Atacantes'; Formato = 'texto'; SoEntrada = $true; Horas = 6; Credito = 'Mais Dados' }
+    'abuseipdb' = @{ Url = 'https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4'; Formato = 'texto'; SoEntrada = $true; Horas = 24; Credito = 'AbuseIPDB (https://www.abuseipdb.com), reunida por github.com/borestad/blocklist-abuseipdb' }
+    'ipsum' = @{ Url = 'https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt'; Formato = 'texto'; SoEntrada = $true; Horas = 24; Credito = 'IPsum (https://github.com/stamparm/ipsum)' }
 }
+# O que aparece no painel: cada item liga ou desliga uma ou mais fontes.
+$script:MDThreatCatalog = @(
+    @{ Id = 'atacantes-mais-dados'; Titulo = 'Lista de atacantes da Mais Dados'; Descricao = 'Redes que já atacaram os clientes, mantidas por você no GitHub. Atualizada a cada 6 horas.'; Fontes = @('atacantes-mais-dados') }
+    @{ Id = 'abuseipdb'; Titulo = 'AbuseIPDB'; Descricao = 'IPs denunciados nos últimos 7 dias, com nota de abuso perto de 100%. Atualizada 1 vez por dia.'; Fontes = @('abuseipdb') }
+    @{ Id = 'ipsum'; Titulo = 'IPsum'; Descricao = 'IPs que aparecem em 3 ou mais listas públicas ao mesmo tempo (junta mais de 30 listas). Atualizada 1 vez por dia.'; Fontes = @('ipsum') }
+    @{ Id = 'redes-sequestradas'; Titulo = 'Redes sequestradas por criminosos'; Descricao = 'Redes inteiras tomadas ou controladas por criminosos. Atualizada 1 vez por dia.'; Fontes = @('spamhaus-drop-v4', 'spamhaus-drop-v6') }
+)
+# Até este tamanho a lista vira regra de firewall (o IP nem chega na máquina). Acima, o firewall do Windows ficaria pesado:
+# a lista fica na memória da Sentinela e o IP é bloqueado na primeira tentativa de acesso.
+$script:MDThreatFirewallMax = 10000
+$script:MDThreatListMax = 1000000
 
 # Faixas que nunca entram no bloqueio (rede local, loopback, reservadas).
 $script:MDNeverBlock = @('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
@@ -2196,22 +2406,155 @@ function ConvertFrom-MDThreatFeed {
     param([string]$Conteudo, [string]$Formato)
     $lista = New-Object System.Collections.Generic.List[string]
     $meta = ''
+    if ($Formato -ne 'ndjson') {
+        # Listas grandes (mais de 100 mil linhas): uma expressão só, em vez de dividir linha por linha.
+        $m = [regex]::Match($Conteudo, '(?m)^[ \t]*[#;][^\r\n]*')
+        if ($m.Success) { $meta = $m.Value.Trim() }
+        foreach ($m in [regex]::Matches($Conteudo, '(?m)^[ \t]*([^\s;#,]+)')) { $lista.Add($m.Groups[1].Value) }
+        return [pscustomobject]@{ Cidrs = $lista.ToArray(); Meta = $meta }
+    }
     foreach ($linha in ($Conteudo -split "`r?`n")) {
         $l = $linha.Trim()
         if (-not $l) { continue }
-        if ($Formato -eq 'ndjson') {
-            $obj = $null
-            try { $obj = $l | ConvertFrom-Json } catch { continue }
-            $nomes = @($obj.PSObject.Properties.Name)
-            if ($nomes -contains 'cidr') { $lista.Add([string]$obj.cidr) }
-            elseif ($nomes -contains 'copyright') { $meta = "$($obj.copyright) (timestamp $($obj.timestamp))" }
-        } else {
-            if ($l.StartsWith('#') -or $l.StartsWith(';')) { if (-not $meta) { $meta = $l }; continue }
-            $campo = ($l -split '[\s;#,]+')[0]
-            if ($campo) { $lista.Add($campo) }
-        }
+        $obj = $null
+        try { $obj = $l | ConvertFrom-Json } catch { continue }
+        $nomes = @($obj.PSObject.Properties.Name)
+        if ($nomes -contains 'cidr') { $lista.Add([string]$obj.cidr) }
+        elseif ($nomes -contains 'copyright') { $meta = "$($obj.copyright) (timestamp $($obj.timestamp))" }
     }
     return [pscustomobject]@{ Cidrs = $lista.ToArray(); Meta = $meta }
+}
+
+function ConvertTo-MDIPv4Range([string]$Spec) {
+    # @(início, fim) de um IPv4/CIDR como número, ou $null.
+    $m = [regex]::Match($Spec, '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2}))?$')
+    if (-not $m.Success) { return $null }
+    [long]$n = 0
+    for ($i = 1; $i -le 4; $i++) { $o = [int]$m.Groups[$i].Value; if ($o -gt 255) { return $null }; $n = $n * 256 + $o }
+    $bits = 32
+    if ($m.Groups[5].Success) { $bits = [int]$m.Groups[5].Value; if ($bits -gt 32) { return $null } }
+    [long]$tam = [math]::Pow(2, 32 - $bits)
+    $ini = $n - ($n % $tam)
+    return @($ini, ($ini + $tam - 1))
+}
+
+function ConvertTo-MDNetworkText([string]$Ip, [int]$Bits) {
+    # Endereço de rede no formato usado nas buscas: "1.2.3.0/24", "2001:db8::/32".
+    $b = ([System.Net.IPAddress]::Parse($Ip)).GetAddressBytes()
+    for ($i = 0; $i -lt $b.Length; $i++) {
+        $resta = $Bits - ($i * 8)
+        if ($resta -ge 8) { continue }
+        if ($resta -le 0) { $b[$i] = 0 } else { $b[$i] = [byte]($b[$i] -band ((0xFF -shl (8 - $resta)) -band 0xFF)) }
+    }
+    return ((New-Object System.Net.IPAddress(, $b)).ToString() + "/$Bits")
+}
+
+function Select-MDThreatCidr {
+    <#
+        Limpa a lista baixada: tira o que não é IP, as redes locais e a rede liberada, e as repetidas.
+        IP único sai sem "/32"; rede sai com o endereço de rede certo (1.2.3.4/24 vira 1.2.3.0/24).
+        Faixa liberada só é conferida até o limite do firewall: nas listas maiores o bloqueio é por IP e a conferência é na hora.
+    #>
+    param([string[]]$Cidrs, [string[]]$Excluir)
+    $validos = New-Object System.Collections.Generic.List[string]
+    $vistos = New-Object 'System.Collections.Generic.HashSet[string]'
+    $ex4 = New-Object System.Collections.Generic.List[object]
+    foreach ($x in $Excluir) { $f = ConvertTo-MDIPv4Range $x; if ($f) { $ex4.Add($f) } }
+    $ignoradas = 0
+    $grande = $Cidrs.Count -gt $script:MDThreatFirewallMax
+    $reIp = New-Object regex('^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$', [Text.RegularExpressions.RegexOptions]::Compiled)
+    foreach ($c in $Cidrs) {
+        if ($grande -and $reIp.IsMatch($c)) { if ($vistos.Add($c)) { $validos.Add($c) }; continue }
+        $faixa = ConvertTo-MDIPv4Range $c
+        if ($faixa) {
+            $bate = $false
+            foreach ($f in $ex4) { if ($faixa[0] -le $f[1] -and $f[0] -le $faixa[1]) { $bate = $true; break } }
+            if ($bate) { $ignoradas++; continue }
+            $p = $c -split '/'
+            $txt = $p[0]
+            if ($p.Count -eq 2 -and [int]$p[1] -lt 32) { $txt = ConvertTo-MDNetworkText $p[0] ([int]$p[1]) }
+        } else {
+            if (-not $c.Contains(':') -or -not (Test-MDIpSpec $c)) { $ignoradas++; continue }
+            $bate = $false
+            foreach ($x in $Excluir) { if ($x.Contains(':') -and (Test-MDRangeOverlap -A $c -B $x)) { $bate = $true; break } }
+            if ($bate) { $ignoradas++; continue }
+            $p = $c -split '/'
+            $bits = 128
+            if ($p.Count -eq 2) { $bits = [int]$p[1] }
+            $txt = ConvertTo-MDNetworkText $p[0] $bits
+            if ($bits -eq 128) { $txt = $txt -replace '/128$', '' }
+        }
+        if ($vistos.Add($txt)) { $validos.Add($txt) }
+    }
+    return [pscustomobject]@{ Validos = $validos.ToArray(); Ignoradas = $ignoradas }
+}
+
+function Get-MDThreatIndexPath([string]$Nome) { Join-Path (Join-Path (Get-MDDataPath) 'listas') "$Nome.ips" }
+
+function Save-MDThreatIndexFile([string]$Nome, [string[]]$Cidrs) {
+    # Um IP ou rede por linha, já conferidos: é o que a Sentinela carrega na memória.
+    $arq = Get-MDThreatIndexPath $Nome
+    [IO.File]::WriteAllLines("$arq.novo", $Cidrs)
+    Move-MDFileInto "$arq.novo" $arq
+}
+
+function Get-MDThreatIndexMark([object]$Policy) {
+    # Muda quando uma lista é atualizada, ligada ou desligada.
+    $partes = @()
+    if ([bool]$Policy.ListasAmeacas.Ativo) {
+        foreach ($f in @(Get-MDThreatSourceList -Policy $Policy)) {
+            $fi = New-Object IO.FileInfo(Get-MDThreatIndexPath $f.Nome)
+            if ($fi.Exists) { $partes += "$($f.Nome)|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)" }
+        }
+    }
+    return ($partes -join ';')
+}
+
+function Import-MDThreatIndex {
+    # Carrega as listas ligadas na memória para saber, em menos de 1 ms, se um IP está em alguma.
+    param([object]$Policy)
+    $marca = Get-MDThreatIndexMark $Policy
+    $listas = New-Object System.Collections.Generic.List[object]
+    if ([bool]$Policy.ListasAmeacas.Ativo) {
+        foreach ($f in @(Get-MDThreatSourceList -Policy $Policy)) {
+            $arq = Get-MDThreatIndexPath $f.Nome
+            if (-not (Test-Path -LiteralPath $arq)) { continue }
+            $linhas = [IO.File]::ReadAllLines($arq)
+            $conj = New-Object 'System.Collections.Generic.HashSet[string]' (, [string[]]$linhas)
+            $tam4 = @{}; $tam6 = @{}
+            foreach ($l in $linhas) {
+                $b = $l.IndexOf('/')
+                if ($b -lt 0) { continue }
+                if ($l.IndexOf(':') -ge 0) { $tam6[[int]$l.Substring($b + 1)] = $true } else { $tam4[[int]$l.Substring($b + 1)] = $true }
+            }
+            $listas.Add([pscustomobject]@{ Nome = $f.Nome; Titulo = $f.Titulo; Conjunto = $conj; Tamanhos4 = @($tam4.Keys); Tamanhos6 = @($tam6.Keys) })
+        }
+    }
+    return [pscustomobject]@{ Marca = $marca; Listas = $listas.ToArray() }
+}
+
+function Find-MDThreatList {
+    # Nome da lista em que o IP está, ou $null. IP de rede local nunca conta.
+    param([object]$Indice, [string]$Ip)
+    if ($null -eq $Indice -or @($Indice.Listas).Count -eq 0) { return $null }
+    $v6 = $Ip.Contains(':')
+    $redes = @{}
+    foreach ($l in $Indice.Listas) {
+        $achou = $l.Conjunto.Contains($Ip)
+        if (-not $achou) {
+            $tams = $l.Tamanhos4
+            if ($v6) { $tams = $l.Tamanhos6 }
+            foreach ($b in $tams) {
+                if (-not $redes.ContainsKey($b)) { $redes[$b] = ConvertTo-MDNetworkText $Ip $b }
+                if ($l.Conjunto.Contains($redes[$b])) { $achou = $true; break }
+            }
+        }
+        if ($achou) {
+            foreach ($x in $script:MDNeverBlock) { if (Test-MDIpInRange -IpAddress $Ip -Range $x) { return $null } }
+            return [string]$l.Titulo
+        }
+    }
+    return $null
 }
 
 function Get-MDThreatListState {
@@ -2234,11 +2577,21 @@ function Save-MDThreatListState {
 function Get-MDThreatSourceList {
     param([object]$Policy)
     $fontes = New-Object System.Collections.Generic.List[object]
+    # Lista pronta que o usuário já tinha cadastrado à mão (mesmo endereço ou nome): vale a dele, sem repetir.
+    $jaTem = @{}
+    foreach ($f in @($Policy.ListasAmeacas.FontesPersonalizadas)) {
+        if ($null -eq $f) { continue }
+        foreach ($c in 'Nome', 'Url') { if ($f.PSObject.Properties.Name -contains $c) { $jaTem[([string]$f.$c).ToLower()] = $true } }
+    }
     foreach ($nome in @($Policy.ListasAmeacas.Fontes)) {
         if (-not $nome) { continue }
+        if ($jaTem.ContainsKey(([string]$nome).ToLower())) { continue }
         if (-not $script:MDThreatSources.ContainsKey([string]$nome)) { Write-Warning "Fonte desconhecida: $nome"; continue }
         $def = $script:MDThreatSources[[string]$nome]
-        $fontes.Add([pscustomobject]@{ Nome = [string]$nome; Url = $def.Url; Formato = $def.Formato; Credito = $def.Credito; Personalizada = $false })
+        if ($jaTem.ContainsKey($def.Url.ToLower())) { continue }
+        $titulo = [string]$nome
+        foreach ($c in $script:MDThreatCatalog) { if ($c.Fontes -contains [string]$nome) { $titulo = $c.Titulo } }
+        $fontes.Add([pscustomobject]@{ Nome = [string]$nome; Titulo = $titulo; Url = $def.Url; Formato = $def.Formato; Credito = $def.Credito; Personalizada = $false; SoEntrada = $def.SoEntrada; Horas = $def.Horas })
     }
     foreach ($f in @($Policy.ListasAmeacas.FontesPersonalizadas)) {
         if ($null -eq $f) { continue }
@@ -2247,7 +2600,8 @@ function Get-MDThreatSourceList {
         if ([string]$f.Nome -notmatch '^[A-Za-z0-9_.-]{1,40}$') { Write-Warning "Nome de lista inválido: $($f.Nome)"; continue }
         if (-not ([string]$f.Url).StartsWith('https://')) { Write-Warning "Lista $($f.Nome): só https é aceito."; continue }
         $credito = 'Lista personalizada (' + [string]$f.Url + ')'
-        $fontes.Add([pscustomobject]@{ Nome = [string]$f.Nome; Url = [string]$f.Url; Formato = 'texto'; Credito = $credito; Personalizada = $true })
+        $horas = [math]::Max(1, [int]$Policy.ListasAmeacas.IntervaloPersonalizadasHoras)
+        $fontes.Add([pscustomobject]@{ Nome = [string]$f.Nome; Titulo = [string]$f.Nome; Url = [string]$f.Url; Formato = 'texto'; Credito = $credito; Personalizada = $true; SoEntrada = $false; Horas = $horas })
     }
     return $fontes.ToArray()
 }
@@ -2267,11 +2621,12 @@ function Update-MDThreatList {
     $cfg = $Policy.ListasAmeacas
     if (-not [bool]$cfg.Ativo) { Write-Verbose 'Listas de atacantes desligadas na política.'; return }
     if ((Test-MDPaused $Policy) -and -not $Forcar) { Write-Verbose 'Bloqueios pausados: listas não atualizadas.'; return (Get-MDThreatListStatus -Policy $Policy) }
-    $intervalo = [math]::Max(1, [int]$cfg.IntervaloHoras)
+    $ProgressPreference = 'SilentlyContinue'   # a barra de progresso do PS 5.1 deixa download grande muito lento
     $estado = Get-MDThreatListState
     $pasta = Join-Path (Get-MDDataPath) 'listas'
     if (-not (Test-Path -LiteralPath $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Out-Null }
     $excluir = @($script:MDNeverBlock) + @($Policy.Allowlist)
+    $liberada = @($Policy.Allowlist | Sort-Object) -join ','
 
     # PS 5.1 usa TLS 1.0 por padrão; os sites exigem TLS 1.2.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -2279,46 +2634,59 @@ function Update-MDThreatList {
     foreach ($fonte in @(Get-MDThreatSourceList -Policy $Policy)) {
         $ant = $null
         if ($estado.ContainsKey($fonte.Nome)) { $ant = $estado[$fonte.Nome] }
-        if (-not $Forcar -and $ant -and $ant.SucessoEm) {
+        # A rede liberada mudou: refaz as regras com a cópia já baixada, para o IP liberado voltar a entrar sem esperar a próxima baixa.
+        $copia = Join-Path $pasta "$($fonte.Nome).txt"
+        $soRefazer = $false
+        if (-not $Forcar -and $ant -and $ant.SucessoEm -and ($ant.PSObject.Properties.Name -contains 'Liberada') -and [string]$ant.Liberada -ne $liberada -and [string]$ant.Modo -ne 'Tentativa' -and (Test-Path -LiteralPath $copia)) { $soRefazer = $true }
+        if (-not $soRefazer -and -not $Forcar -and $ant -and $ant.SucessoEm) {
             $ultimo = [datetime]::Parse([string]$ant.SucessoEm, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-            $intervaloFonte = $intervalo
-            if ($fonte.Personalizada) { $intervaloFonte = [math]::Max(1, [int]$cfg.IntervaloPersonalizadasHoras) }
-            if (((Get-Date) - $ultimo).TotalHours -lt $intervaloFonte) { continue }
+            if (((Get-Date) - $ultimo).TotalHours -lt $fonte.Horas) { continue }
         }
         # Falhou há menos de 1 hora (servidor sem internet): espera, em vez de tentar e avisar a cada rodada.
-        if (-not $Forcar -and $ant -and $ant.Erro -and $ant.TentativaEm) {
+        if (-not $soRefazer -and -not $Forcar -and $ant -and $ant.Erro -and $ant.TentativaEm) {
             $tent = [datetime]::Parse([string]$ant.TentativaEm, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
             if (((Get-Date) - $tent).TotalMinutes -lt 60) { continue }
         }
         if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Atualizar lista de atacantes '$($fonte.Nome)' e as regras de firewall")) { continue }
 
         $agora = (Get-Date).ToString('o')
-        $novo = @{ Nome = $fonte.Nome; Credito = $fonte.Credito; Url = $fonte.Url; TentativaEm = $agora; SucessoEm = $null; Entradas = 0; Ignoradas = 0; Meta = ''; Erro = $null }
-        if ($ant) { $novo.SucessoEm = $ant.SucessoEm; $novo.Entradas = $ant.Entradas; $novo.Meta = $ant.Meta }
+        $novo = @{ Nome = $fonte.Nome; Credito = $fonte.Credito; Url = $fonte.Url; TentativaEm = $agora; SucessoEm = $null; Entradas = 0; Ignoradas = 0; Meta = ''; Erro = $null; Liberada = $liberada; Modo = '' }
+        if ($ant) { $novo.SucessoEm = $ant.SucessoEm; $novo.Entradas = $ant.Entradas; $novo.Meta = $ant.Meta; foreach ($c in 'Ignoradas', 'Modo') { if ($ant.PSObject.Properties.Name -contains $c) { $novo[$c] = $ant.$c } } }
         try {
-            $resp = Invoke-WebRequest -Uri $fonte.Url -UseBasicParsing -TimeoutSec 60 -UserAgent 'MaisDetect-Protect/1.0' -ErrorAction Stop
-            $conteudo = [string]$resp.Content
-            if ($resp.Content -is [byte[]]) { $conteudo = [Text.Encoding]::UTF8.GetString($resp.Content) }
-            $parse = ConvertFrom-MDThreatFeed -Conteudo $conteudo -Formato $fonte.Formato
-            $validos = New-Object System.Collections.Generic.List[string]
-            $ignoradas = 0
-            foreach ($c in $parse.Cidrs) {
-                if (-not (Test-MDIpSpec $c)) { $ignoradas++; continue }
-                $bate = $false
-                foreach ($x in $excluir) { if (Test-MDRangeOverlap -A $c -B $x) { $bate = $true; break } }
-                if ($bate) { $ignoradas++; continue }
-                if (-not $validos.Contains($c)) { $validos.Add($c) }
+            if ($soRefazer) {
+                $conteudo = [IO.File]::ReadAllText($copia)
+            } else {
+                $resp = Invoke-WebRequest -Uri $fonte.Url -UseBasicParsing -TimeoutSec 60 -UserAgent 'MaisDetect-Protect/1.0' -ErrorAction Stop
+                $conteudo = $resp.Content
+                if ($conteudo -is [byte[]]) { $conteudo = [Text.Encoding]::UTF8.GetString($conteudo) }
+                $conteudo = [string]$conteudo
             }
+            $parse = ConvertFrom-MDThreatFeed -Conteudo $conteudo -Formato $fonte.Formato
+            if (@($parse.Cidrs).Count -gt $script:MDThreatListMax) { throw "A lista tem mais de $($script:MDThreatListMax) endereços, grande demais; regras anteriores mantidas." }
+            $sel = Select-MDThreatCidr -Cidrs $parse.Cidrs -Excluir $excluir
+            $validos = [string[]]$sel.Validos
+            $ignoradas = $sel.Ignoradas
             if ($validos.Count -eq 0) { throw 'A lista veio vazia ou sem nenhum endereço válido; regras anteriores mantidas.' }
             # Guarda a cópia baixada (com o aviso de copyright da fonte, como a Spamhaus pede).
-            Set-Content -LiteralPath (Join-Path $pasta "$($fonte.Nome).txt") -Value $conteudo -Encoding UTF8
+            if (-not $soRefazer) { [IO.File]::WriteAllText($copia, $conteudo, (New-Object Text.UTF8Encoding($true))) }
 
-            Set-MDThreatListRules -Fonte $fonte -Cidrs $validos.ToArray() -Policy $Policy
-            $novo.SucessoEm = $agora
+            # Regra 22 fora de "Ativado": nada no firewall; a Sentinela só confere e avisa.
+            if ($validos.Count -le $script:MDThreatFirewallMax -and (Get-MDRuleStage -Id 22 -Policy $Policy) -eq 'Ativado') {
+                Set-MDThreatListRules -Fonte $fonte -Cidrs $validos -Policy $Policy
+                $novo.Modo = 'Firewall'
+                $como = 'redes bloqueadas no firewall'
+            } else {
+                # Lista grande demais para o firewall: fica só na memória da Sentinela (bloqueio na 1ª tentativa).
+                foreach ($x in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ListaAmeaca' -and $_.Alvo -eq $fonte.Nome })) { Undo-MDAction -Id $x.Id -Confirm:$false }
+                $novo.Modo = 'Tentativa'
+                $como = 'endereços bloqueados na primeira tentativa'
+            }
+            Save-MDThreatIndexFile $fonte.Nome $validos
+            if (-not $soRefazer) { $novo.SucessoEm = $agora }
             $novo.Entradas = $validos.Count
             $novo.Ignoradas = $ignoradas
             $novo.Meta = $parse.Meta
-            Write-MDLog "Lista $($fonte.Nome) atualizada: $($validos.Count) redes bloqueadas ($ignoradas ignoradas pela lista liberada/redes locais)."
+            Write-MDLog "Lista $($fonte.Nome) atualizada: $($validos.Count) $como ($ignoradas ignoradas: inválidas, rede liberada ou local)."
         } catch {
             $novo.Erro = $_.Exception.Message
             Write-MDAlert -Tipo 'ListaAmeaca' -Gravidade 'Info' -Mensagem "Falha ao atualizar a lista $($fonte.Nome): $($_.Exception.Message)" | Out-Null
@@ -2333,13 +2701,15 @@ function Set-MDThreatListRules {
     # Troca as regras de uma fonte: cria as novas antes de apagar as antigas (sem janela desprotegida).
     param([object]$Fonte, [string[]]$Cidrs, [object]$Policy)
     $tamanhoBloco = 1000
+    $direcoes = @('Inbound', 'Outbound')
+    if ($Fonte.SoEntrada) { $direcoes = @('Inbound') }
     $novas = New-Object System.Collections.Generic.List[string]
     try {
         for ($i = 0; $i -lt $Cidrs.Count; $i += $tamanhoBloco) {
             $fim = [math]::Min($i + $tamanhoBloco, $Cidrs.Count) - 1
             $bloco = $Cidrs[$i..$fim]
             $n = [int]($i / $tamanhoBloco) + 1
-            foreach ($dir in 'Inbound', 'Outbound') {
+            foreach ($dir in $direcoes) {
                 $nome = New-MDRuleName -ClientId $Policy.ClientId -Kind "Lista-$($Fonte.Nome)-$dir-$n"
                 New-NetFirewallRule -Name $nome -DisplayName "Mais Detect: lista $($Fonte.Nome) ($dir $n)" -Group $script:MDRuleGroup `
                     -Description "Cliente=$($Policy.ClientId); Fonte=$($Fonte.Credito)" `
@@ -2384,15 +2754,17 @@ function Get-MDThreatListStatus {
     foreach ($f in @(Get-MDThreatSourceList -Policy $Policy)) {
         $e = $null
         if ($estado.ContainsKey($f.Nome)) { $e = $estado[$f.Nome] }
-        $entradas = 0; $suc = $null; $tent = $null; $erro = $null; $meta = ''; $ignoradas = 0
+        $entradas = 0; $suc = $null; $tent = $null; $erro = $null; $meta = ''; $ignoradas = 0; $modo = ''
         if ($e) {
             $entradas = [int]$e.Entradas; $suc = ConvertTo-MDIsoText $e.SucessoEm; $tent = ConvertTo-MDIsoText $e.TentativaEm
             $erro = $e.Erro; $meta = [string]$e.Meta
             if ($e.PSObject.Properties.Name -contains 'Ignoradas') { $ignoradas = [int]$e.Ignoradas }
+            if ($e.PSObject.Properties.Name -contains 'Modo') { $modo = [string]$e.Modo }
         }
         $ativa = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ListaAmeaca' -and $_.Alvo -eq $f.Nome }).Count -gt 0
+        if ($modo -eq 'Tentativa') { $ativa = (Test-Path -LiteralPath (Get-MDThreatIndexPath $f.Nome)) }
         if ($ativa) { $total += $entradas }
-        $fontes.Add([pscustomobject]@{ Nome = $f.Nome; Credito = $f.Credito; Personalizada = $f.Personalizada; Entradas = $entradas; Ignoradas = $ignoradas; RegrasAtivas = $ativa; AtualizadoEm = $suc; UltimaTentativa = $tent; Erro = $erro; Meta = $meta })
+        $fontes.Add([pscustomobject]@{ Nome = $f.Nome; Titulo = $f.Titulo; Modo = $modo; Credito = $f.Credito; Personalizada = $f.Personalizada; Entradas = $entradas; Ignoradas = $ignoradas; RegrasAtivas = $ativa; AtualizadoEm = $suc; UltimaTentativa = $tent; Erro = $erro; Meta = $meta })
     }
     $ativo = [bool]$Policy.ListasAmeacas.Ativo
     $intervalo = [int]$Policy.ListasAmeacas.IntervaloHoras
@@ -2405,10 +2777,219 @@ function Get-MDThreatListStatus {
         $pers.Add([pscustomobject]@{ Nome = [string]$fp.Nome; Url = [string]$fp.Url })
     }
     $persArr = $pers.ToArray()
+    $ligadas = @($Policy.ListasAmeacas.Fontes)
+    $cat = New-Object System.Collections.Generic.List[object]
+    foreach ($c in $script:MDThreatCatalog) {
+        $on = @($c.Fontes | Where-Object { $ligadas -contains $_ }).Count -gt 0
+        $cat.Add([pscustomobject]@{ Id = $c.Id; Titulo = $c.Titulo; Descricao = $c.Descricao; Ativa = $on })
+    }
+    $catArr = $cat.ToArray()
+    $rep = Get-MDReputationStatus -Policy $Policy
     return [pscustomobject]@{
         Ativo = $ativo; SpamhausAtivo = $spamhaus; IntervaloHoras = $intervalo; IntervaloPersonalizadasHoras = $intervaloPers
-        FontesPersonalizadas = $persArr; RedesBloqueadas = $total; Fontes = $arr
+        FontesPersonalizadas = $persArr; RedesBloqueadas = $total; Fontes = $arr; Catalogo = $catArr; Reputacao = $rep
     }
+}
+
+# ---------------------------------------------------------------------------
+# 4b) Consulta de reputação: IP de fora que errou a senha e não está em nenhuma lista é perguntado ao AbuseIPDB e,
+# se ele não acusar, ao VirusTotal. Nota ruim = bloqueio na hora. As consultas correm em paralelo (a Sentinela não espera)
+# e a resposta fica guardada, porque as contas gratuitas têm limite por dia, dividido entre todas as máquinas.
+# ---------------------------------------------------------------------------
+
+$script:MDReputationHours = 72
+
+function Get-MDReputationKey {
+    param([object]$Policy, [string]$Servico)
+    $r = $Policy.Reputacao
+    if (-not [bool]$r."${Servico}Ativo") { return '' }
+    $k = [string]$r."${Servico}Chave"
+    if ($k) { return $k }
+    if ($Servico -eq 'AbuseIPDB') { return $script:MDChavePadraoAbuseIPDB }
+    return $script:MDChavePadraoVirusTotal
+}
+
+function Get-MDReputationPath { Join-Path (Get-MDDataPath) 'reputacao.json' }
+
+function New-MDReputationState {
+    # Lê o que já foi consultado (sobrevive ao reinício da Sentinela).
+    $e = @{ Cache = @{}; Mudou = $false; Http = $null; Canais = @{} }
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') {
+        $e.Canais[$s] = @{ Nome = $s; Fila = (New-Object System.Collections.Generic.Queue[string]); Tarefa = $null; Pedido = $null; Ip = ''; PausaAte = [datetime]::MinValue; ProximaEm = [datetime]::MinValue
+            Erro = ''; Dia = ''; Hoje = 0; UltimaEm = '' }
+    }
+    $arq = Get-MDReputationPath
+    if (Test-Path -LiteralPath $arq) {
+        try {
+            $j = Get-Content -LiteralPath $arq -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($i in @($j.Ips)) { if ($i) { $e.Cache[[string]$i.Ip] = @{ Em = [datetime]::Parse((ConvertTo-MDIsoText $i.Em), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind); Motivo = [string]$i.Motivo } } }
+            foreach ($c in @($j.Canais)) {
+                if (-not $c) { continue }
+                $d = $e.Canais[[string]$c.Nome]
+                if ($null -eq $d) { continue }
+                $d.Dia = [string]$c.Dia; $d.Hoje = [int]$c.Hoje; $d.Erro = [string]$c.Erro; $d.UltimaEm = ConvertTo-MDIsoText $c.UltimaEm
+            }
+        } catch { Write-MDLog "Reputação: histórico de consultas ilegível, começando outro: $($_.Exception.Message)" }
+    }
+    return $e
+}
+
+function Save-MDReputationState([hashtable]$Estado) {
+    if (-not $Estado.Mudou) { return }
+    $lim = (Get-Date).AddHours(-$script:MDReputationHours)
+    foreach ($k in @($Estado.Cache.Keys)) { if ($Estado.Cache[$k].Em -lt $lim) { $Estado.Cache.Remove($k) } }
+    $ips = New-Object System.Collections.Generic.List[object]
+    foreach ($k in @($Estado.Cache.Keys)) { $ips.Add([pscustomobject]@{ Ip = $k; Em = $Estado.Cache[$k].Em.ToString('o'); Motivo = $Estado.Cache[$k].Motivo }) }
+    $can = New-Object System.Collections.Generic.List[object]
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') { $c = $Estado.Canais[$s]; $can.Add([pscustomobject]@{ Nome = $s; Dia = $c.Dia; Hoje = $c.Hoje; Erro = $c.Erro; UltimaEm = $c.UltimaEm }) }
+    $o = [pscustomobject]@{ Ips = $ips.ToArray(); Canais = $can.ToArray() }
+    try { $o | ConvertTo-Json -Compress -Depth 4 | Set-Content -LiteralPath (Get-MDReputationPath) -Encoding UTF8 -ErrorAction Stop; $Estado.Mudou = $false }
+    catch { Write-MDLog "Reputação: não gravou o histórico: $($_.Exception.Message)" }
+}
+
+function Add-MDReputationQuery {
+    # Põe o IP na fila. Se já foi consultado há pouco e era ruim, devolve o motivo na hora.
+    param([hashtable]$Estado, [string]$Ip, [object]$Policy)
+    if ($Estado.Cache.ContainsKey($Ip) -and ((Get-Date) - $Estado.Cache[$Ip].Em).TotalHours -lt $script:MDReputationHours) {
+        if ($Estado.Cache[$Ip].Motivo) { return $Estado.Cache[$Ip].Motivo }
+        return $null
+    }
+    # Rede local e rede liberada nunca saem daqui para um site de fora.
+    if (Test-MDAllowlisted -IpAddress $Ip -Allowlist (@($script:MDNeverBlock) + @($Policy.Allowlist))) { return $null }
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') { $c = $Estado.Canais[$s]; if ($c.Ip -eq $Ip -or $c.Fila.Contains($Ip)) { return $null } }
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') {
+        $c = $Estado.Canais[$s]
+        if (-not (Get-MDReputationKey $Policy $s) -or $c.PausaAte -gt (Get-Date)) { continue }
+        if ($c.Fila.Count -lt 200) { $c.Fila.Enqueue($Ip) }
+        break
+    }
+    return $null
+}
+
+function Start-MDReputationRequest {
+    # Dispara o pedido sem esperar a resposta. Devolve a Task do .NET.
+    param([hashtable]$Estado, [string]$Servico, [string]$Ip, [string]$Chave)
+    if ($null -eq $Estado.Http) {
+        Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $Estado.Http = New-Object System.Net.Http.HttpClient
+        $Estado.Http.Timeout = [TimeSpan]::FromSeconds(20)
+    }
+    $ipUrl = [Uri]::EscapeDataString($Ip)
+    if ($Servico -eq 'AbuseIPDB') { $url = "https://api.abuseipdb.com/api/v2/check?ipAddress=$ipUrl&maxAgeInDays=90"; $cab = 'Key' }
+    else { $url = "https://www.virustotal.com/api/v3/ip_addresses/$ipUrl"; $cab = 'x-apikey' }
+    $msg = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $url)
+    [void]$msg.Headers.TryAddWithoutValidation($cab, $Chave)
+    [void]$msg.Headers.TryAddWithoutValidation('Accept', 'application/json')
+    return $Estado.Http.SendAsync($msg)
+}
+
+function Read-MDReputationAnswer {
+    # Devolve o motivo do bloqueio, ou '' se o IP não tem nota ruim.
+    param([string]$Servico, [string]$Json, [object]$Policy)
+    $d = ($Json | ConvertFrom-Json).data
+    if ($Servico -eq 'AbuseIPDB') {
+        $nota = [int]$d.abuseConfidenceScore
+        $boa = ($d.PSObject.Properties.Name -contains 'isWhitelisted') -and [bool]$d.isWhitelisted
+        if (-not $boa -and $nota -ge [int]$Policy.Reputacao.AbuseIPDBMinimo) { return "AbuseIPDB: nota de abuso $nota de 100, $([int]$d.totalReports) denúncias" }
+        return ''
+    }
+    $n = [int]$d.attributes.last_analysis_stats.malicious
+    if ($n -ge [int]$Policy.Reputacao.VirusTotalMinimo) { return "VirusTotal: $n antivírus acusam este IP" }
+    return ''
+}
+
+function Step-MDReputation {
+    <#
+        Um passo das consultas, chamado a cada volta da Sentinela: recolhe a resposta pronta e dispara a próxima.
+        Devolve @{ Ip; Motivo } dos IPs com nota ruim.
+    #>
+    param([hashtable]$Estado, [object]$Policy)
+    $achados = @()
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') {
+        $c = $Estado.Canais[$s]
+        $agora = Get-Date
+        if ($c.Tarefa) {
+            if (-not $c.Tarefa.IsCompleted) { continue }
+            $t = $c.Tarefa; $ip = $c.Ip
+            $c.Tarefa = $null; $c.Ip = ''
+            $c.UltimaEm = $agora.ToString('o'); $Estado.Mudou = $true
+            $motivo = $null
+            try {
+                if ($t.IsFaulted -or $t.IsCanceled) { throw 'Sem resposta do site (internet, proxy ou firewall).' }
+                $resp = $t.Result
+                $cod = [int]$resp.StatusCode
+                if ($cod -eq 200) {
+                    $motivo = [string](Read-MDReputationAnswer -Servico $s -Json ($resp.Content.ReadAsStringAsync().Result) -Policy $Policy)
+                    $c.Erro = ''
+                } elseif ($cod -eq 429) {
+                    $c.Erro = 'Limite de consultas da conta atingido. Volta sozinho em até 1 hora.'
+                    $c.PausaAte = $agora.AddHours(1)
+                } elseif ($cod -eq 401 -or $cod -eq 403) {
+                    $c.Erro = "Chave recusada pelo site ($cod). Confira a chave."
+                    $c.PausaAte = $agora.AddHours(6)
+                } elseif ($cod -eq 404 -or $cod -eq 422 -or $cod -eq 400) {
+                    $motivo = ''   # o site não conhece o IP
+                } else { throw "O site respondeu com erro $cod." }
+                $resp.Dispose()
+            } catch {
+                $c.Erro = $_.Exception.Message
+                $c.PausaAte = $agora.AddMinutes(10)
+            }
+            if ($motivo) {
+                $Estado.Cache[$ip] = @{ Em = $agora; Motivo = $motivo }
+                $achados += [pscustomobject]@{ Ip = $ip; Motivo = $motivo }
+            } elseif ($s -eq 'AbuseIPDB' -and (Get-MDReputationKey $Policy 'VirusTotal') -and $Estado.Canais.VirusTotal.PausaAte -lt $agora) {
+                if ($Estado.Canais.VirusTotal.Fila.Count -lt 200) { $Estado.Canais.VirusTotal.Fila.Enqueue($ip) }
+            } elseif ($null -ne $motivo) {
+                $Estado.Cache[$ip] = @{ Em = $agora; Motivo = '' }
+            }
+        }
+        if ($c.PausaAte -gt $agora) { $c.Fila.Clear(); continue }
+        if ($c.Fila.Count -eq 0 -or $c.ProximaEm -gt $agora) { continue }
+        $chave = Get-MDReputationKey $Policy $s
+        if (-not $chave) { $c.Fila.Clear(); continue }
+        $dia = $agora.ToUniversalTime().ToString('yyyy-MM-dd')
+        if ($c.Dia -ne $dia) { $c.Dia = $dia; $c.Hoje = 0 }
+        $c.Ip = $c.Fila.Dequeue()
+        # Conta gratuita do VirusTotal: 4 consultas por minuto.
+        $c.ProximaEm = $agora.AddSeconds(1)
+        if ($s -eq 'VirusTotal') { $c.ProximaEm = $agora.AddSeconds(16) }
+        $c.Hoje++
+        try { $c.Tarefa = Start-MDReputationRequest -Estado $Estado -Servico $s -Ip $c.Ip -Chave $chave }
+        catch { $c.Ip = ''; $c.Erro = $_.Exception.Message; $c.PausaAte = $agora.AddMinutes(10); $Estado.Mudou = $true }
+    }
+    return $achados
+}
+
+function Get-MDReputationStatus {
+    # Para o painel. A chave nunca sai inteira: só os 4 últimos caracteres.
+    param([object]$Policy)
+    $salvo = $null
+    $arq = Get-MDReputationPath
+    if (Test-Path -LiteralPath $arq) { try { $salvo = Get-Content -LiteralPath $arq -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $salvo = $null } }
+    $hojeUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+    $saida = New-Object System.Collections.Generic.List[object]
+    foreach ($s in 'AbuseIPDB', 'VirusTotal') {
+        $ativo = [bool]$Policy.Reputacao."${s}Ativo"
+        $propria = [string]$Policy.Reputacao."${s}Chave"
+        $k = $propria
+        if (-not $k) { if ($s -eq 'AbuseIPDB') { $k = $script:MDChavePadraoAbuseIPDB } else { $k = $script:MDChavePadraoVirusTotal } }
+        $final = ''
+        if ($k.Length -gt 8) { $final = $k.Substring($k.Length - 4) }
+        $hoje = 0; $erro = ''; $em = $null
+        if ($salvo) {
+            foreach ($c in @($salvo.Canais)) {
+                if (-not $c -or $c.Nome -ne $s) { continue }
+                if ([string]$c.Dia -eq $hojeUtc) { $hoje = [int]$c.Hoje }
+                $erro = [string]$c.Erro; $em = ConvertTo-MDIsoText $c.UltimaEm
+            }
+        }
+        $temChave = [bool]$k
+        $ehPropria = [bool]$propria
+        $saida.Add([pscustomobject]@{ Nome = $s; Ativo = $ativo; TemChave = $temChave; ChavePropria = $ehPropria; ChaveFinal = $final; ConsultasHoje = $hoje; UltimaEm = $em; Erro = $erro })
+    }
+    return $saida.ToArray()
 }
 
 # ---------------------------------------------------------------------------
@@ -2501,7 +3082,7 @@ function Get-MDTopWriterProcess {
         $base = [IO.Path]::GetFileNameWithoutExtension([string]$p.Name)
         $exe = [string]$p.ExecutablePath
         if ($script:MDProtectedProcesses -contains $base -and (-not $exe -or (Test-MDSystemPath $exe))) { continue }
-        if ($base -in 'powershell', 'pwsh' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|\\limpeza\\LimpaMaquina\.ps1') { continue }
+        if ((Test-MDOwnProgram $exe) -or ($base -in 'powershell', 'pwsh' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|\\limpeza\\LimpaMaquina\.ps1')) { continue }
         $lista.Add([pscustomobject]@{ ProcessId = $id; Nome = $p.Name; BytesGravados = $delta; Caminho = $exe; Inicio = $p.CreationDate })
     }
     return @($lista.ToArray() | Sort-Object BytesGravados -Descending | Select-Object -First $Maximo)
@@ -2516,11 +3097,14 @@ function Invoke-MDRansomwareResponse {
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][string]$Motivo, [int[]]$ProcessId = @(), [object]$Policy,
-        [ValidateSet('Fraca', 'Cifra', 'Sombra')][string]$Evidencia = 'Fraca', [string]$CaminhoSuspeito)
+        [ValidateSet('Fraca', 'Cifra', 'Sombra')][string]$Evidencia = 'Fraca', [string]$CaminhoSuspeito, [int]$Regra = 24)
     if (-not $Policy) { $Policy = Import-MDPolicy }
     $rw = $Policy.Ransomware
+    $estagio = Get-MDRuleStage -Id $Regra -Policy $Policy
+    if ($estagio -eq 'Desligado') { return }
+    if ($estagio -eq 'Observar') { Write-MDAlert -Tipo 'Ransomware' -Regra $Regra -Gravidade 'Critico' -Acao 'Só observou' -Mensagem "$Motivo. Regra em Observar: nada foi isolado nem fechado, confira a máquina agora." | Out-Null; return }
     # Aviso e isolamento não podem impedir a parte principal (parar o programa), logo abaixo.
-    try { Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem $Motivo | Out-Null } catch { Write-MDLog "Ransomware: $Motivo (alerta não gravado: $($_.Exception.Message))" }
+    try { Write-MDAlert -Tipo 'Ransomware' -Regra $Regra -Gravidade 'Critico' -Mensagem $Motivo | Out-Null } catch { Write-MDLog "Ransomware: $Motivo (alerta não gravado: $($_.Exception.Message))" }
 
     if ([bool]$rw.IsolarSMB) { try {
         $jaIsolado = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'IsolamentoRansomware' }).Count -gt 0
@@ -2571,7 +3155,7 @@ function Invoke-MDRansomwareResponse {
                 if (-not $dec.Remover) { Write-MDLog "Ransomware: $($x.Caminho) não foi excluído ($($dec.Motivo))."; continue }
                 $res = Invoke-MDThreatRemoval -ProcessId $x.Pid -Nome $x.Nome -Caminho $x.Caminho -Tipo 'Ransomware' -Motivo $Motivo -Policy $Policy -Confirm:$false
                 if ($res -and $res.Fez) {
-                    Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Programa suspeito removido automaticamente: $($x.Caminho) - $($res.Texto)." -Referencia $res.Id | Out-Null
+                    Write-MDAlert -Tipo 'Ransomware' -Regra $Regra -Acao 'Removeu o programa' -Gravidade 'Critico' -Mensagem "Programa suspeito removido automaticamente: $($x.Caminho) - $($res.Texto)." -Referencia $res.Id | Out-Null
                     # Só dá baixa na suspensão se o processo fechou mesmo.
                     foreach ($sp in @($suspensos.Keys)) {
                         if (-not (Get-Process -Id $sp -ErrorAction SilentlyContinue)) { Set-MDActionStatus -Ids @([string]$suspensos[$sp].Id) -Status 'Desfeita'; $suspensos.Remove($sp) }
@@ -2581,7 +3165,7 @@ function Invoke-MDRansomwareResponse {
         }
     }
     foreach ($a in $suspensos.Values) {
-        Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "Processo suspenso: $($a.Alvo). Para retomar: Undo-MDAction -Id $($a.Id)" -Referencia $a.Id | Out-Null
+        Write-MDAlert -Tipo 'Ransomware' -Regra $Regra -Acao 'Pausou o programa' -Gravidade 'Critico' -Mensagem "Processo suspenso: $($a.Alvo). Para retomar: Undo-MDAction -Id $($a.Id)" -Referencia $a.Id | Out-Null
     }
 }
 
@@ -2800,7 +3384,7 @@ function Start-MDRansomwareWatch {
                             $achado = Test-MDShadowDeleteEvent -Xml ([xml]$rec.ToXml())
                             if ($achado) {
                                 $pids = @(@($achado.CriadorPid, $achado.NovoPid) | Where-Object { $_ -gt 4 })
-                                Invoke-MDRansomwareResponse -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Regra 26 -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Confirm:$false
                             }
                         }
                     }
@@ -2935,6 +3519,12 @@ namespace MaisDetect
     {
         public ConcurrentQueue<string[]> Arquivos = new ConcurrentQueue<string[]>();
         public ConcurrentQueue<string[]> Eventos = new ConcurrentQueue<string[]>();
+        // Logons com sucesso vindos da rede: { ip, usuário, tipo, ticks }
+        public ConcurrentQueue<string[]> Logons = new ConcurrentQueue<string[]>();
+        private Dictionary<string, string[]> origem = new Dictionary<string, string[]>();
+        private Queue<string> ordem = new Queue<string>();
+        private Dictionary<string, long> visto = new Dictionary<string, long>();
+        private List<string[]> recentes = new List<string[]>();
         public List<SentinelaFonte> Fontes = new List<SentinelaFonte>();
         public long Descartados;
         public long Estouros;
@@ -3029,6 +3619,161 @@ namespace MaisDetect
             }
             catch (Exception ex) { f.Ok = false; f.Erro = ex.Message; }
             return f;
+        }
+
+        // Evento 4624: guarda de qual máquina veio cada sessão. Só lê os campos usados (o volume é alto em controlador de domínio).
+        public SentinelaFonte VigiarLogon(string nome, string xpath)
+        {
+            SentinelaFonte f = new SentinelaFonte();
+            f.Nome = nome;
+            f.Alvo = "Security";
+            lock (Fontes) { Fontes.Add(f); }
+            try
+            {
+                EventLogPropertySelector sel = new EventLogPropertySelector(new string[] {
+                    "Event/EventData/Data[@Name='IpAddress']", "Event/EventData/Data[@Name='TargetUserName']",
+                    "Event/EventData/Data[@Name='LogonType']", "Event/EventData/Data[@Name='TargetLogonId']" });
+                EventLogWatcher w = new EventLogWatcher(new EventLogQuery("Security", PathType.LogName, xpath));
+                w.EventRecordWritten += delegate(object s, EventRecordWrittenEventArgs e)
+                {
+                    if (e.EventRecord == null)
+                    {
+                        if (e.EventException != null) { f.Erro = e.EventException.Message; }
+                        return;
+                    }
+                    try
+                    {
+                        Interlocked.Increment(ref f.Recebidos);
+                        IList<object> v = ((EventLogRecord)e.EventRecord).GetPropertyValues(sel);
+                        GuardarLogon(Convert.ToString(v[0]), Convert.ToString(v[1]), Convert.ToString(v[2]), Hexa(v[3]));
+                    }
+                    catch (Exception ex) { f.Erro = ex.Message; }
+                    finally { e.EventRecord.Dispose(); }
+                };
+                w.Enabled = true;
+                logs.Add(w);
+                f.Ok = true;
+            }
+            catch (Exception ex) { f.Ok = false; f.Erro = ex.Message; }
+            return f;
+        }
+
+        // Evento 4663: leitura de arquivo vigiado. O filtro por nome é feito aqui, porque a auditoria de arquivos pode ter volume alto.
+        public SentinelaFonte VigiarLeitura(string nome, string xpath, string filtro)
+        {
+            SentinelaFonte f = new SentinelaFonte();
+            f.Nome = nome;
+            f.Alvo = "Security";
+            lock (Fontes) { Fontes.Add(f); }
+            try
+            {
+                Regex rx = new Regex(filtro, RegexOptions.Compiled);
+                EventLogPropertySelector sel = new EventLogPropertySelector(new string[] {
+                    "Event/EventData/Data[@Name='ObjectName']", "Event/EventData/Data[@Name='ProcessName']",
+                    "Event/EventData/Data[@Name='SubjectDomainName']", "Event/EventData/Data[@Name='SubjectUserName']" });
+                Dictionary<string, long> ja = new Dictionary<string, long>();
+                EventLogWatcher w = new EventLogWatcher(new EventLogQuery("Security", PathType.LogName, xpath));
+                w.EventRecordWritten += delegate(object s, EventRecordWrittenEventArgs e)
+                {
+                    if (e.EventRecord == null)
+                    {
+                        if (e.EventException != null) { f.Erro = e.EventException.Message; }
+                        return;
+                    }
+                    try
+                    {
+                        IList<object> v = ((EventLogRecord)e.EventRecord).GetPropertyValues(sel);
+                        string arq = Convert.ToString(v[0]);
+                        if (!rx.IsMatch(arq)) return;
+                        Interlocked.Increment(ref f.Recebidos);
+                        string prog = Convert.ToString(v[1]);
+                        string usu = Convert.ToString(v[2]) + "\\" + Convert.ToString(v[3]);
+                        long agora = DateTime.Now.Ticks;
+                        lock (ja)
+                        {
+                            string k = arq + "|" + prog + "|" + usu;
+                            long ultimo;
+                            if (ja.TryGetValue(k, out ultimo) && agora - ultimo < 600 * TimeSpan.TicksPerSecond) return;
+                            if (ja.Count > 5000) ja.Clear();
+                            ja[k] = agora;
+                        }
+                        if (Eventos.Count < MaxFila) Eventos.Enqueue(new string[] { nome, arq, prog, usu });
+                    }
+                    catch (Exception ex) { f.Erro = ex.Message; }
+                    finally { e.EventRecord.Dispose(); }
+                };
+                w.Enabled = true;
+                logs.Add(w);
+                f.Ok = true;
+            }
+            catch (Exception ex) { f.Ok = false; f.Erro = ex.Message; }
+            return f;
+        }
+
+        private static string Hexa(object v)
+        {
+            if (v == null) return "";
+            string s = v as string;
+            if (s != null) return s.ToLowerInvariant();
+            try { return "0x" + Convert.ToUInt64(v).ToString("x"); } catch { return ""; }
+        }
+
+        public void GuardarLogon(string ip, string usuario, string tipo, string logonId)
+        {
+            if (String.IsNullOrEmpty(ip) || ip == "-" || ip == "127.0.0.1" || ip == "::1") return;
+            long agora = DateTime.Now.Ticks;
+            string[] r = new string[] { ip, usuario, tipo, agora.ToString() };
+            lock (origem)
+            {
+                if (logonId.Length > 0)
+                {
+                    if (!origem.ContainsKey(logonId)) { ordem.Enqueue(logonId); }
+                    origem[logonId] = r;
+                    while (ordem.Count > 20000) { origem.Remove(ordem.Dequeue()); }
+                }
+                long corte = agora - 60 * TimeSpan.TicksPerSecond;
+                recentes.RemoveAll(delegate(string[] x) { return Int64.Parse(x[3]) < corte; });
+                if (recentes.Count < 2000) recentes.Add(r);
+                // Para o histórico basta uma vez a cada 10 minutos por máquina e conta.
+                string k = ip + "|" + usuario;
+                long ultimo;
+                if (visto.TryGetValue(k, out ultimo) && agora - ultimo < 600 * TimeSpan.TicksPerSecond) return;
+                if (visto.Count > 20000) visto.Clear();
+                visto[k] = agora;
+            }
+            if (Logons.Count < MaxFila) Logons.Enqueue(r);
+        }
+
+        // { ip, usuário, tipo, ticks } da sessão, ou null
+        public string[] OrigemLogon(string logonId)
+        {
+            string[] r;
+            lock (origem) { if (logonId != null && origem.TryGetValue(logonId.ToLowerInvariant(), out r)) return r; }
+            return null;
+        }
+
+        // A única máquina que entrou nos últimos segundos. Com mais de uma, devolve vazio: não chuta.
+        public string UltimaOrigem(int segundos)
+        {
+            long corte = DateTime.Now.Ticks - segundos * TimeSpan.TicksPerSecond;
+            string achado = "";
+            lock (origem)
+            {
+                foreach (string[] x in recentes)
+                {
+                    if (Int64.Parse(x[3]) < corte) continue;
+                    if (achado.Length > 0 && achado != x[0]) return "";
+                    achado = x[0];
+                }
+            }
+            return achado;
+        }
+
+        public string[] ProximoLogon()
+        {
+            string[] r;
+            if (Logons.TryDequeue(out r)) return r;
+            return null;
         }
 
         public string[] ProximoArquivo()
@@ -3145,6 +3890,305 @@ $script:MDNativoFalhou = $false
 $script:MDSentinelModo = ''
 $script:MDSentinelEtapa = ''
 
+$script:MDRedeCs = @'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace MaisDetect
+{
+    // Olha a tabela de conexões do Windows: quem fala com o serviço de metadados da cloud (4 vezes por segundo),
+    // quem chega da internet nas portas de administração (1 vez por segundo) e quanto cada programa envia para fora (a cada 5 s).
+    public class VigiaRede : IDisposable
+    {
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr tabela, ref int tam, bool ordem, int familia, int classe, uint res);
+        [DllImport("iphlpapi.dll")] static extern uint SetPerTcpConnectionEStats(ref LinhaTcp linha, int tipo, byte[] rw, uint verRw, uint tamRw, uint pos);
+        [DllImport("iphlpapi.dll")] static extern uint GetPerTcpConnectionEStats(ref LinhaTcp linha, int tipo, IntPtr rw, uint verRw, uint tamRw, IntPtr ros, uint verRos, uint tamRos, byte[] rod, uint verRod, uint tamRod);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LinhaTcp { public uint Estado, IpLocal, PortaLocal, IpRemoto, PortaRemota; }
+
+        class Cx { public LinhaTcp L; public int Pid; }
+        class Medida { public long Total; public int Visto; }
+        class Envio { public string Caminho; public int Pid; public Queue<object[]> Partes = new Queue<object[]>(); public DateTime AvisadoEm = DateTime.MinValue; }
+
+        const uint Metadados = 0xFEA9FEA9;   // 169.254.169.254 na ordem da rede
+        public ConcurrentQueue<string[]> Achados = new ConcurrentQueue<string[]>();
+        public volatile string Erro = "";
+        public volatile bool Mede = true;
+        // Bytes enviados por programa desde a última leitura (aprendizado) e limites próprios de alguns programas (chave em minúsculas).
+        readonly ConcurrentDictionary<string, long> uso = new ConcurrentDictionary<string, long>();
+        public readonly ConcurrentDictionary<string, long> Limites = new ConcurrentDictionary<string, long>();
+        readonly HashSet<int> portas;
+        readonly long limite;
+        readonly bool verMeta, verPortas, verEnvio;
+        readonly Dictionary<string, DateTime> vistos = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, Medida> medidas = new Dictionary<string, Medida>();
+        readonly Dictionary<string, Envio> envios = new Dictionary<string, Envio>();
+        Thread fio;
+        volatile bool parar;
+        IntPtr mem = IntPtr.Zero;
+        int memTam = 0;
+        int volta = 0;
+
+        public VigiaRede(int[] portasAdmin, long limiteBytes, bool metadados, bool porta, bool envio)
+        {
+            portas = new HashSet<int>(portasAdmin);
+            limite = limiteBytes; verMeta = metadados; verPortas = porta; verEnvio = envio;
+        }
+
+        public void Iniciar()
+        {
+            fio = new Thread(Laco);
+            fio.IsBackground = true;
+            fio.Name = "MaisDetect-Rede";
+            fio.Start();
+        }
+
+        static int Porta(uint p) { return (int)(((p & 0xFF) << 8) | ((p >> 8) & 0xFF)); }
+        static string Texto(uint ip) { return (ip & 0xFF) + "." + ((ip >> 8) & 0xFF) + "." + ((ip >> 16) & 0xFF) + "." + (ip >> 24); }
+
+        public static bool DeFora(uint ip)
+        {
+            uint a = ip & 0xFF, b = (ip >> 8) & 0xFF;
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+            if (a == 172 && b >= 16 && b <= 31) return false;
+            if (a == 192 && b == 168) return false;
+            if (a == 169 && b == 254) return false;
+            if (a == 100 && b >= 64 && b <= 127) return false;
+            return true;
+        }
+
+        List<Cx> Ler()
+        {
+            List<Cx> l = new List<Cx>();
+            for (int t = 0; t < 4; t++)
+            {
+                int tam = memTam;
+                uint r = GetExtendedTcpTable(mem, ref tam, false, 2, 5, 0);
+                if (r == 0)
+                {
+                    int n = Marshal.ReadInt32(mem);
+                    for (int i = 0; i < n; i++)
+                    {
+                        int p = 4 + i * 24;
+                        Cx c = new Cx();
+                        c.L.Estado = (uint)Marshal.ReadInt32(mem, p);
+                        c.L.IpLocal = (uint)Marshal.ReadInt32(mem, p + 4);
+                        c.L.PortaLocal = (uint)Marshal.ReadInt32(mem, p + 8);
+                        c.L.IpRemoto = (uint)Marshal.ReadInt32(mem, p + 12);
+                        c.L.PortaRemota = (uint)Marshal.ReadInt32(mem, p + 16);
+                        c.Pid = Marshal.ReadInt32(mem, p + 20);
+                        l.Add(c);
+                    }
+                    return l;
+                }
+                if (r != 122 && r != 87) { Erro = "GetExtendedTcpTable " + r; return l; }
+                if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem);
+                memTam = Math.Max(tam + 16384, 65536);
+                mem = Marshal.AllocHGlobal(memTam);
+            }
+            return l;
+        }
+
+        static string Caminho(int pid)
+        {
+            try { using (Process p = Process.GetProcessById(pid)) { try { return p.MainModule.FileName; } catch { return p.ProcessName; } } }
+            catch { return ""; }
+        }
+
+        bool Novo(string chave, int minutos)
+        {
+            DateTime d;
+            DateTime agora = DateTime.UtcNow;
+            if (vistos.TryGetValue(chave, out d) && d > agora) return false;
+            if (vistos.Count > 20000) vistos.Clear();
+            vistos[chave] = agora.AddMinutes(minutos);
+            return true;
+        }
+
+        void Laco()
+        {
+            while (!parar)
+            {
+                try
+                {
+                    volta++;
+                    bool umSeg = volta % 4 == 0;
+                    if (verMeta || (umSeg && (verPortas || (verEnvio && volta % 20 == 0))))
+                    {
+                        List<Cx> l = Ler();
+                        if (verMeta) VerMetadados(l);
+                        if (verPortas && umSeg) VerPortas(l);
+                        if (verEnvio && volta % 20 == 0) VerEnvio(l);
+                    }
+                }
+                catch (Exception ex) { Erro = ex.Message; }
+                Thread.Sleep(250);
+            }
+            if (mem != IntPtr.Zero) { Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; memTam = 0; }
+        }
+
+        void VerMetadados(List<Cx> l)
+        {
+            foreach (Cx c in l)
+            {
+                if (c.L.IpRemoto != Metadados || c.Pid <= 4 || Porta(c.L.PortaRemota) != 80) continue;
+                if (!Novo("m" + c.Pid, 10)) continue;
+                Achados.Enqueue(new string[] { "meta", c.Pid.ToString(), Caminho(c.Pid) });
+            }
+        }
+
+        void VerPortas(List<Cx> l)
+        {
+            foreach (Cx c in l)
+            {
+                if (c.L.Estado != 5 || !DeFora(c.L.IpRemoto)) continue;
+                int p = Porta(c.L.PortaLocal);
+                if (!portas.Contains(p) || !Novo("p" + p + "|" + c.L.IpRemoto, 60)) continue;
+                Achados.Enqueue(new string[] { "porta", p.ToString(), Texto(c.L.IpRemoto) });
+            }
+        }
+
+        void VerEnvio(List<Cx> l)
+        {
+            HashSet<int> escuta = new HashSet<int>();
+            foreach (Cx c in l) if (c.L.Estado == 2) escuta.Add(Porta(c.L.PortaLocal));
+            byte[] rod = new byte[96];
+            foreach (Cx c in l)
+            {
+                // Só conexão que saiu daqui: resposta a visitante de site ou cliente do SQL não é envio.
+                if (c.L.Estado != 5 || c.Pid <= 4 || !DeFora(c.L.IpRemoto) || escuta.Contains(Porta(c.L.PortaLocal))) continue;
+                string k = c.Pid + "|" + c.L.PortaLocal + "|" + c.L.IpRemoto + "|" + c.L.PortaRemota;
+                Medida m;
+                if (!medidas.TryGetValue(k, out m))
+                {
+                    uint r = SetPerTcpConnectionEStats(ref c.L, 1, new byte[] { 1 }, 0, 1, 0);
+                    if (r != 0 && r != 1168) { Mede = false; Erro = "SetPerTcpConnectionEStats " + r; }
+                    m = new Medida();
+                    m.Visto = volta;
+                    medidas[k] = m;
+                    continue;
+                }
+                m.Visto = volta;
+                if (GetPerTcpConnectionEStats(ref c.L, 1, IntPtr.Zero, 0, 0, IntPtr.Zero, 0, 0, rod, 0, 96) != 0) continue;
+                Mede = true;
+                long total = BitConverter.ToInt64(rod, 0);
+                long mais = total - m.Total;
+                m.Total = total;
+                if (mais > 0) Somar(c.Pid, Texto(c.L.IpRemoto), mais);
+            }
+            List<string> velhas = new List<string>();
+            foreach (KeyValuePair<string, Medida> x in medidas) if (x.Value.Visto != volta) velhas.Add(x.Key);
+            foreach (string x in velhas) medidas.Remove(x);
+        }
+
+        readonly Dictionary<int, string> caminhos = new Dictionary<int, string>();
+        public void Somar(int pid, string ip, long bytes)
+        {
+            string cam;
+            if (!caminhos.TryGetValue(pid, out cam)) { if (caminhos.Count > 2000) caminhos.Clear(); cam = Caminho(pid); caminhos[pid] = cam; }
+            if (cam.Length == 0) return;
+            if (uso.Count < 2000 || uso.ContainsKey(cam)) uso.AddOrUpdate(cam, bytes, delegate(string k, long v) { return v + bytes; });
+            Envio e;
+            if (!envios.TryGetValue(cam, out e)) { if (envios.Count > 2000) envios.Clear(); e = new Envio(); e.Caminho = cam; envios[cam] = e; }
+            e.Pid = pid;
+            DateTime agora = DateTime.UtcNow;
+            e.Partes.Enqueue(new object[] { agora, ip, bytes });
+            while (e.Partes.Count > 0 && (agora - (DateTime)e.Partes.Peek()[0]).TotalMinutes > 60) e.Partes.Dequeue();
+            long soma = 0;
+            Dictionary<string, long> por = new Dictionary<string, long>();
+            foreach (object[] x in e.Partes) { long b = (long)x[2]; soma += b; long v; por.TryGetValue((string)x[1], out v); por[(string)x[1]] = v + b; }
+            long lim;
+            if (!Limites.TryGetValue(cam.ToLowerInvariant(), out lim)) lim = limite;
+            if (soma < lim || (agora - e.AvisadoEm).TotalMinutes < 60) return;
+            e.AvisadoEm = agora;
+            string maior = ""; long mv = -1;
+            foreach (KeyValuePair<string, long> x in por) if (x.Value > mv) { mv = x.Value; maior = x.Key; }
+            Achados.Enqueue(new string[] { "envio", pid.ToString(), cam, maior, soma.ToString(), por.Count.ToString() });
+        }
+
+        public string[] ProximoUso()
+        {
+            foreach (KeyValuePair<string, long> x in uso)
+            {
+                long b;
+                if (uso.TryRemove(x.Key, out b)) return new string[] { x.Key, b.ToString() };
+            }
+            return null;
+        }
+
+        public string[] Proximo()
+        {
+            string[] r;
+            if (Achados.TryDequeue(out r)) return r;
+            return null;
+        }
+
+        public void Dispose() { parar = true; }
+    }
+
+    // Conversa curta com a Central, sem prender a Sentinela. Com certificado próprio, só aceita a impressão digital combinada.
+    public static class CentralHttp
+    {
+        public static Task<string[]> Enviar(string url, string token, string pin, string corpo)
+        {
+            return Task.Factory.StartNew<string[]>(delegate { return Pedir(url, token, pin, corpo); });
+        }
+
+        static string[] Pedir(string url, string token, string pin, string corpo)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+                r.Method = "POST";
+                r.ContentType = "application/json; charset=utf-8";
+                r.Timeout = 20000;
+                r.ReadWriteTimeout = 20000;
+                r.AllowAutoRedirect = false;
+                r.UserAgent = "MaisDetect-Sentinela";
+                r.Headers["Authorization"] = "Bearer " + token;
+                string alvo = (pin ?? "").Replace(":", "").Replace(" ", "").ToUpperInvariant();
+                if (alvo.Length > 0)
+                {
+                    r.ServerCertificateValidationCallback = delegate(object s, X509Certificate cert, X509Chain chain, SslPolicyErrors erros)
+                    {
+                        if (cert == null) return false;
+                        using (SHA256 sha = SHA256.Create()) { return BitConverter.ToString(sha.ComputeHash(cert.GetRawCertData())).Replace("-", "") == alvo; }
+                    };
+                }
+                byte[] b = Encoding.UTF8.GetBytes(corpo);
+                r.ContentLength = b.Length;
+                using (Stream s = r.GetRequestStream()) { s.Write(b, 0, b.Length); }
+                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    return new string[] { ((int)resp.StatusCode).ToString(), sr.ReadToEnd() };
+                }
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse resp = ex.Response as HttpWebResponse;
+                if (resp != null) { int c = (int)resp.StatusCode; resp.Close(); return new string[] { c.ToString(), ex.Message }; }
+                return new string[] { "0", ex.Message };
+            }
+            catch (Exception ex) { return new string[] { "0", ex.Message }; }
+        }
+    }
+}
+'@
+
 $script:MDProcCtlCs = @'
 namespace MaisDetect
 {
@@ -3162,7 +4206,7 @@ function Get-MDNativeSource {
     # Um fonte só: usings no topo, depois os namespaces da Sentinela, da auditoria e do controle de processos.
     $usings = New-Object System.Collections.Generic.List[string]
     $corpo = New-Object System.Text.StringBuilder
-    foreach ($fonte in @($script:MDSentinelCs, $script:MDAuditCs, $script:MDProcCtlCs)) {
+    foreach ($fonte in @($script:MDSentinelCs, $script:MDAuditCs, $script:MDProcCtlCs, $script:MDRedeCs)) {
         foreach ($linha in ($fonte -split "`r?`n")) {
             if ($linha -match '^\s*using\s+[\w.]+\s*;\s*$') { $u = $linha.Trim(); if (-not $usings.Contains($u)) { $usings.Add($u) } }
             else { [void]$corpo.AppendLine($linha) }
@@ -3185,7 +4229,7 @@ function Import-MDNative {
         Devolve $true se os tipos MaisDetect.* estão prontos.
     #>
     param([int]$TempoLimite = 90, [switch]$SemCompilar, [switch]$Forcar)
-    if (('MaisDetect.Sentinela' -as [type]) -and ('MaisDetect.Auditoria' -as [type]) -and ('MaisDetect.ProcCtl' -as [type])) { return $true }
+    if (('MaisDetect.Sentinela' -as [type]) -and ('MaisDetect.Auditoria' -as [type]) -and ('MaisDetect.ProcCtl' -as [type]) -and ('MaisDetect.VigiaRede' -as [type])) { return $true }
     $dll = Get-MDNativePath
     if (Test-Path -LiteralPath $dll) {
         try { Add-Type -Path $dll -ErrorAction Stop; return $true }
@@ -3389,6 +4433,7 @@ $script:MDLoginSources = @(
     @{ Nome = 'Logon do Windows (4625)'; Log = 'Security'; XPath = '*[System[(EventID=4625)]]' }
     @{ Nome = 'Kerberos (4771)'; Log = 'Security'; XPath = "*[System[(EventID=4771)] and EventData[Data[@Name='Status']='0x18']]" }
     @{ Nome = 'RDP (140)'; Log = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational'; XPath = '*[System[(EventID=140)]]' }
+    @{ Nome = 'RDP conexão (131)'; Log = 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational'; XPath = '*[System[(EventID=131)]]' }   # alguém abriu a tela de logon: só confere as listas
     @{ Nome = 'SMB (551)'; Log = 'Microsoft-Windows-SMBServer/Security'; XPath = '*[System[(EventID=551)]]' }
     @{ Nome = 'SSH (OpenSSH)'; Log = 'OpenSSH/Operational'; XPath = '*[System[(EventID=4)]]' }
     @{ Nome = 'SQL Server (18456)'; Log = 'Application'; XPath = '*[System[(EventID=18456)]]' }
@@ -3527,10 +4572,21 @@ function ConvertFrom-MDLoginEvent {
     }
     $ip = $null
     $usuario = ''
+    $codigo = ''
+    $inexistente = $false
     switch -Wildcard ($Fonte) {
-        'Logon do Windows*' { $ip = ConvertTo-MDCleanIp ([string]$dados['IpAddress']); $usuario = [string]$dados['TargetUserName'] }
+        'Logon do Windows*' {
+            $ip = ConvertTo-MDCleanIp ([string]$dados['IpAddress']); $usuario = [string]$dados['TargetUserName']
+            $codigo = ([string]$dados['SubStatus']).ToLower()
+            if (-not $codigo -or $codigo -eq '0x0') { $codigo = ([string]$dados['Status']).ToLower() }
+            $inexistente = ($codigo -eq '0xc0000064')
+        }
         'Kerberos*'         { $ip = ConvertTo-MDCleanIp ([string]$dados['IpAddress']); $usuario = [string]$dados['TargetUserName'] }
-        'RDP*' {
+        'RDP conex*' {
+            # ClientIP vem com a porta: 1.2.3.4:50123 ou [2001:db8::1]:50123
+            $ip = ConvertTo-MDCleanIp (([string]$dados['ClientIP']) -replace ':\d+$', '')
+        }
+        'RDP (*' {
             $ip = ConvertTo-MDCleanIp ([string]$dados['IPString'])
             if (-not $ip -and $tudo -match '(\d{1,3}(\.\d{1,3}){3})') { $ip = ConvertTo-MDCleanIp $Matches[1] }
         }
@@ -3544,6 +4600,7 @@ function ConvertFrom-MDLoginEvent {
             if ($tudo -match 'Failed (password|keyboard-interactive\S*) for (invalid user )?(?<u>\S+) from (?<ip>\S+) port') {
                 $ip = ConvertTo-MDCleanIp $Matches['ip']
                 $usuario = $Matches['u']
+                $inexistente = ($tudo -match 'for invalid user ')
             }
         }
         'SQL Server*' {
@@ -3554,7 +4611,7 @@ function ConvertFrom-MDLoginEvent {
     }
     if (-not $ip) { return $null }
     if ($usuario -eq '-') { $usuario = '' }
-    return [pscustomobject]@{ Ip = $ip; Usuario = $usuario; Quando = $quando; Fonte = $Fonte }
+    return [pscustomobject]@{ Ip = $ip; Usuario = $usuario; Quando = $quando; Fonte = $Fonte; Codigo = $codigo; Inexistente = $inexistente }
 }
 
 function New-MDBruteForceState {
@@ -3615,6 +4672,16 @@ function Test-MDLoginFailure {
     return [pscustomobject]@{ Ip = $ip; Fonte = [string]$Falha.Fonte; Motivo = $motivo }
 }
 
+function Test-MDThreatAttempt {
+    # IP de uma lista de má reputação: a primeira tentativa já basta.
+    param([object]$Falha, [object]$Indice, [hashtable]$Estado)
+    $ip = [string]$Falha.Ip
+    if ($Estado.Bloqueados.ContainsKey($ip) -or $Estado.Avisados.ContainsKey($ip)) { return $null }
+    $lista = Find-MDThreatList -Indice $Indice -Ip $ip
+    if (-not $lista) { return $null }
+    return [pscustomobject]@{ Ip = $ip; Fonte = [string]$Falha.Fonte; Motivo = "IP na lista '$lista', bloqueado na 1ª tentativa (via $($Falha.Fonte))"; DeLista = $true; Regra = 22 }
+}
+
 function Clear-MDBruteForceState {
     # Esquece falhas antigas e IPs bloqueados há mais de 10 min (se ainda atacarem, o bloqueio já existe).
     param([hashtable]$Estado, [object]$Policy)
@@ -3636,6 +4703,10 @@ function Invoke-MDSentinelBlock {
     param([object]$Decisao, [object]$Policy, [hashtable]$Estado, [hashtable]$Contadores)
     $ip = $Decisao.Ip
     $agora = Get-Date
+    $regra = 21
+    if ($Decisao.PSObject.Properties['Regra'] -and $Decisao.Regra) { $regra = [int]$Decisao.Regra }
+    $estagio = Get-MDRuleStage -Id $regra -Policy $Policy
+    if ($estagio -eq 'Desligado') { return }
     if ($Estado.ContainsKey('Locais') -and @($Estado.Locais) -contains $ip) {
         if (-not $Estado.Avisados.ContainsKey($ip)) {
             $Estado.Avisados[$ip] = $agora
@@ -3650,18 +4721,29 @@ function Invoke-MDSentinelBlock {
         }
         return
     }
+    if ($estagio -eq 'Observar') {
+        $k = "obs|$regra|$ip"
+        if (-not $Estado.Avisados.ContainsKey($k)) {
+            $Estado.Avisados[$k] = $agora
+            Write-MDAlert -Tipo 'ForcaBruta' -Regra $regra -Gravidade 'Alerta' -Origem $ip -Acao 'Só observou' -Mensagem "O IP $ip não foi bloqueado, porque a regra está em Observar: $($Decisao.Motivo)" | Out-Null
+        }
+        return
+    }
     if (Test-MDPaused $Policy) {
         $Estado.Bloqueados[$ip] = $agora
+        Write-MDRegistro -Tipo 'Força bruta' -Gravidade 'Alerta' -Regra $regra -Acao 'Só registrou' -Origem $ip -Mensagem "O IP $ip não foi bloqueado, porque os bloqueios estão parados: $($Decisao.Motivo)"
         Write-MDLog "Sentinela PAUSADO (não bloqueado): $ip - $($Decisao.Motivo)"
         return
     }
     if (-not [bool]$Policy.BruteForce.Automatico) {
         $Estado.Bloqueados[$ip] = $agora
-        Write-MDAlert -Tipo 'ForcaBruta' -Gravidade 'Alerta' -Mensagem "Força bruta de $ip (não bloqueado: modo automático desligado). $($Decisao.Motivo)" | Out-Null
+        Write-MDAlert -Tipo 'ForcaBruta' -Regra $regra -Origem $ip -Gravidade 'Alerta' -Mensagem "Força bruta de $ip (não bloqueado: modo automático desligado). $($Decisao.Motivo)" | Out-Null
         return
     }
     if (($agora - $Estado.Minuto).TotalSeconds -ge 60) { $Estado.Minuto = $agora; $Estado.BloqueiosNoMinuto = 0 }
     $max = [int]$Policy.BruteForce.MaxBloqueiosPorRodada
+    # IP de lista ou com nota ruim é certeza: o freio por minuto (feito para erro de contagem) fica 10 vezes mais folgado.
+    if (($Decisao.PSObject.Properties.Name -contains 'DeLista') -and $Decisao.DeLista) { $max = $max * 10 }
     if ($max -gt 0 -and $Estado.BloqueiosNoMinuto -ge $max) {
         Write-MDLog "Sentinela: limite de $max bloqueios por minuto atingido; $ip fica para o próximo minuto."
         return
@@ -3671,7 +4753,9 @@ function Invoke-MDSentinelBlock {
     if ($a) {
         $Estado.BloqueiosNoMinuto++
         $Contadores.IpsBloqueados++
-        Write-MDAlert -Tipo 'ForcaBruta' -Gravidade 'Alerta' -Mensagem "IP $ip bloqueado: $($Decisao.Motivo)" -Referencia $a.Id | Out-Null
+        # IP de lista já está nas outras máquinas; as outras máquinas do cliente ficam sabendo de quem atacou esta.
+        if ($regra -in 20, 21, 23) { Add-MDCentralAttack -Ip $ip -Regra $regra -Motivo $Decisao.Motivo -AcaoId $a.Id -Policy $Policy }
+        Write-MDAlert -Tipo 'ForcaBruta' -Regra $regra -Origem $ip -Acao 'Bloqueou' -Gravidade 'Alerta' -Mensagem "IP $ip bloqueado: $($Decisao.Motivo)" -Referencia $a.Id | Out-Null
         # Ataque por SMB pode continuar na mesma sessão já aberta: derruba as sessões desse IP.
         if ($Decisao.Fonte -like 'SMB*') {
             try { Get-SmbSession -ErrorAction Stop | Where-Object { $_.ClientComputerName -eq $ip } | Close-SmbSession -Force -ErrorAction SilentlyContinue } catch { }
@@ -3949,7 +5033,7 @@ function Invoke-MDRansomwareNetworkResponse {
     #>
     param([string[]]$Caminhos, [string]$Motivo, [object]$Policy)
     # Devolve quantos computadores bloqueou.
-    if (-not [bool]$Policy.Ransomware.BloquearOrigemRede) { return 0 }
+    if (-not [bool]$Policy.Ransomware.BloquearOrigemRede -or (Get-MDRuleStage -Id 24 -Policy $Policy) -ne 'Ativado') { return 0 }
     $abertos = @()
     try { $abertos = @(Get-SmbOpenFile -ErrorAction Stop) } catch { return 0 }
     if ($abertos.Count -eq 0) { return 0 }
@@ -3985,7 +5069,7 @@ function Invoke-MDRansomwareNetworkResponse {
             try { Get-SmbSession -ErrorAction Stop | Where-Object { $_.ClientComputerName -eq $k } | Close-SmbSession -Force -ErrorAction SilentlyContinue } catch { }
             $ref = $null
             if ($a) { $ref = $a.Id }
-            Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "O computador $ip estava cifrando arquivos da pasta compartilhada: bloqueado e desconectado. Confira esse computador antes de desbloquear." -Referencia $ref | Out-Null
+            Write-MDAlert -Tipo 'Ransomware' -Regra 24 -Origem $ip -Acao 'Bloqueou' -Gravidade 'Critico' -Mensagem "O computador $ip estava cifrando arquivos da pasta compartilhada: bloqueado e desconectado. Confira esse computador antes de desbloquear." -Referencia $ref | Out-Null
         } catch { Write-MDLog "Sentinela: falha ao bloquear origem de rede ${ip}: $($_.Exception.Message)" }
     }
     return $bloqueados
@@ -4067,9 +5151,13 @@ function Start-MDSentinel {
     $erroGeral = ''
     $fim = $false
     $logArq = Join-Path (Get-MDDataPath) 'auto.log'
+    $minEstado = New-MDMiningState
 
     while (-not $fim) {
         $sent = $null
+        $repEstado = $null
+        $regEstado = $null
+        $rede = $null
         try {
             # Sinal de vida já na partida: se travar aqui, o painel e o vigia veem em que etapa.
             Set-MDSentinelEtapa 'iniciando: política'
@@ -4093,11 +5181,34 @@ function Start-MDSentinel {
                 $sent = New-MDSentinelPS -Ignorar $script:MDSentinelIgnore
             }
             foreach ($f in $script:MDLoginSources) { [void]$sent.VigiarLog($f.Nome, $f.Log, $f.XPath) }
+            $regEstado = New-MDRuleState
+            if (Test-MDRulesWanted $Policy (@(1..13) + @(38, 40))) {
+                # Quem entra com senha certa: diz a origem das sessões e quais contas cada máquina já usa.
+                if ($script:MDSentinelModo -eq 'nativo') {
+                    $semLocal = "Data[@Name='IpAddress']!='-' and Data[@Name='IpAddress']!='127.0.0.1' and Data[@Name='IpAddress']!='::1'"
+                    [void]$sent.VigiarLogon('Logon com sucesso (4624)', "*[System[(EventID=4624)]] and *[EventData[(Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10') and $semLocal]]")
+                }
+            }
+            if (Test-MDRulesWanted $Policy (6, 10)) { [void]$sent.VigiarLog('Serviço novo (7045)', 'System', '*[System[(EventID=7045)]]') }
+            if (Test-MDRulesWanted $Policy (9, 44)) {
+                try { Enable-MDTaskAudit $Policy } catch { Write-MDLog "Regra 9: auditoria de tarefas não foi ligada: $($_.Exception.Message)" }
+                [void]$sent.VigiarLog('Tarefa nova (4698)', 'Security', '*[System[(EventID=4698)]]')
+            }
+            if ((Get-MDRuleStage -Id 17 -Policy $Policy) -eq 'Ativado') { [void]$sent.VigiarLog('Defender (5001)', 'Microsoft-Windows-Windows Defender/Operational', '*[System[(EventID=5001)]]') }
+            if ($script:MDSentinelModo -eq 'nativo') {
+                if (Test-MDRulesWanted $Policy (, 33)) { [void]$sent.VigiarLeitura('Arquivo de chave (4663)', "*[System[(EventID=4663)]] and *[EventData[Data[@Name='ObjectType']='File']]", $script:MDChaveLinha) }
+                $q32 = Test-MDRulesWanted $Policy (, 32); $q35 = Test-MDRulesWanted $Policy (, 35); $q39 = Test-MDRulesWanted $Policy (, 39)
+                if ($q32 -or $q35 -or $q39) {
+                    try { $rede = New-Object MaisDetect.VigiaRede -ArgumentList ([int[]]@(Get-MDWatchedAdminPort)), ([long]$script:MDEnvioLimite), $q32, $q35, $q39; $rede.Iniciar() }
+                    catch { Write-MDLog "Sentinela: vigia de rede não iniciou: $($_.Exception.Message)" }
+                }
+            }
             $rwAtivo = [bool]$Policy.Ransomware.Ativo
             $minAtivo = [bool]$Policy.Mineracao.Ativo
-            $minEstado = New-MDMiningState
             $pastas = @()
-            if ($rwAtivo -or $minAtivo) { [void]$sent.VigiarLog('Processos (4688)', 'Security', '*[System[(EventID=4688)]]') }
+            $procAtivo = $rwAtivo -or $minAtivo -or (Test-MDRulesWanted $Policy (@(6, 7, 8, 11, 12, 32, 33, 34, 36, 37, 39, 47, 48, 49, 50, 51) + (14..19)))
+            $assinatura = Get-MDRuleSignature $Policy
+            if ($procAtivo) { [void]$sent.VigiarLog('Processos (4688)', 'Security', '*[System[(EventID=4688)]]') }
             if ($rwAtivo) {
                 Set-MDSentinelEtapa 'iniciando: pastas vigiadas'
                 $pastas = @(Get-MDSentinelFolder -Policy $Policy)
@@ -4106,6 +5217,10 @@ function Start-MDSentinel {
             $iscas = @(Get-MDCanaryList | ForEach-Object { ([string]$_.Caminho).ToLower() })
             $bfEstado = New-MDBruteForceState
             $rwEstado = New-MDRansomwareState
+            Set-MDSentinelEtapa 'iniciando: listas de IPs'
+            $indice = $null
+            try { $indice = Import-MDThreatIndex -Policy $Policy } catch { Write-MDLog "Sentinela: listas de IPs não carregadas: $($_.Exception.Message)" }
+            $repEstado = New-MDReputationState
             Set-MDSentinelEtapa 'iniciando: cópias de sombra'
             $sombras = Get-MDShadowCopyCount
             $erroGeral = ''
@@ -4113,12 +5228,15 @@ function Start-MDSentinel {
             Write-MDLog "Sentinela v$versao iniciada (modo $script:MDSentinelModo): $fontesOk fontes ativas; pastas vigiadas: $($pastas -join ', ')."
             $proxPulso = Get-Date
             $proxPolitica = (Get-Date).AddSeconds(30)
-            $proxMinuto = (Get-Date).AddSeconds(60)
+            $proxMinuto = (Get-Date).AddSeconds(15)   # a 1a verificação de mineração vem logo
             $proxGuarda = (Get-Date).AddSeconds(45)
+            $proxPainel = (Get-Date).AddSeconds(90)
             $reiniciarEm = (Get-Date).AddHours(6)   # pega discos e pastas compartilhadas novos
 
+            $script:MDRefazerFontes = $false
             while ($true) {
                 $agora = Get-Date
+                if ($script:MDRefazerFontes) { Write-MDLog 'Sentinela: registro de eventos voltou, refazendo a escuta.'; break }
                 if ($DuracaoSegundos -gt 0 -and ($agora - $inicio).TotalSeconds -ge $DuracaoSegundos) { $fim = $true; break }
                 if ($agora -ge $reiniciarEm) { break }
                 $trabalho = 0
@@ -4151,26 +5269,89 @@ function Start-MDSentinel {
                                     }
                                 }
                             }
+                            $fz = ''
+                            if (-not $sab) { $fz = Invoke-MDProcessRule -Processo $pe -Policy $Policy -Estado $regEstado -Sentinela $sent }
+                            if ($fz) { $ultimaDeteccao = "Regra: $($pe.Nome) ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                             if (-not $rwAtivo) { continue }
                             $achado = Test-MDShadowDeleteEvent -Xml $xmlEv
                             if ($achado) {
                                 $pids = @(@($achado.CriadorPid, $achado.NovoPid) | Where-Object { $_ -gt 4 })
                                 $ultimaDeteccao = $achado.Motivo; $ultimaDeteccaoEm = (Get-Date).ToString('o')
                                 $cont.RespostasRansomware++
-                                Invoke-MDRansomwareResponse -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Evidencia $achado.Evidencia -CaminhoSuspeito $achado.PaiCaminho -Confirm:$false
+                                Invoke-MDRansomwareResponse -Regra 26 -Motivo $achado.Motivo -ProcessId $pids -Policy $Policy -Evidencia $achado.Evidencia -CaminhoSuspeito $achado.PaiCaminho -Confirm:$false
                             }
                             continue
                         }
-                        $falha = ConvertFrom-MDLoginEvent -Fonte $ev[0] -XmlTexto $ev[1]
-                        if (-not $falha) { continue }
-                        $cont.FalhasLogin++
-                        $dec = Test-MDLoginFailure -Estado $bfEstado -Falha $falha -Policy $Policy
-                        if ($dec) {
-                            $ultimaDeteccao = "Força bruta de $($dec.Ip): $($dec.Motivo)"; $ultimaDeteccaoEm = (Get-Date).ToString('o')
-                            Invoke-MDSentinelBlock -Decisao $dec -Policy $Policy -Estado $bfEstado -Contadores $cont
+                        if ($ev[0] -like 'Serviço novo*' -or $ev[0] -like 'Tarefa nova*' -or $ev[0] -like 'Defender*') {
+                            $fz = Invoke-MDEventRule -Fonte $ev[0] -XmlTexto $ev[1] -Policy $Policy -Estado $regEstado -Sentinela $sent
+                            if ($fz) { $ultimaDeteccao = "$($ev[0]): $fz"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                            continue
                         }
+                        if ($ev[0] -like 'Arquivo de chave*') {
+                            $fz = Invoke-MDKeyFileRead -Evento $ev -Policy $Policy -Estado $regEstado
+                            if ($fz) { $ultimaDeteccao = "Chave de acesso lida: $($ev[1]) ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                            continue
+                        }
+                        $falha = ConvertFrom-MDLoginEvent -Fonte $ev[0] -XmlTexto $ev[1]
+                        if (-not $falha) {
+                            if ($ev[0] -like 'Logon do Windows*') {
+                                $sf = ConvertFrom-MDNoIpFailure $ev[1]
+                                if ($sf) { $cont.FalhasLogin++; if ($regEstado.SemIp.Falhas.Count -lt 5000) { $regEstado.SemIp.Falhas.Add($sf) }; Add-MDLogonError -Estado $regEstado -Usuario $sf.Conta -Quando $sf.Quando -Fonte 'sem IP' }
+                            }
+                            continue
+                        }
+                        $txt = Invoke-MDLoginRule -Falha $falha -Policy $Policy -Regras $regEstado -ForcaBruta $bfEstado -Reputacao $repEstado -Indice $indice -Contadores $cont
+                        if ($txt) { $ultimaDeteccao = $txt; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                     } catch { Write-MDLog "Sentinela: erro ao tratar evento de $($ev[0]): $($_.Exception.Message)" }
                 }
+
+                # 1a) Logons com sucesso, senhas recusadas no FTP, senha errada sem IP e varredura da rede
+                Set-MDSentinelEtapa 'regras'
+                try {
+                    if ($script:MDSentinelModo -eq 'nativo') {
+                        for ($i = 0; $i -lt 5000; $i++) {
+                            $lg = $sent.ProximoLogon()
+                            if ($null -eq $lg) { break }
+                            $fz = Invoke-MDLogonRule -Logon $lg -Policy $Policy -Estado $regEstado
+                            if ($fz) { $ultimaDeteccao = "Login de $($lg[0]) depois de várias senhas erradas ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                        }
+                    }
+                    foreach ($falha in @(Step-MDFtpLog -SemIp $regEstado.SemIp)) {
+                        if ($null -eq $falha) { continue }
+                        $trabalho++
+                        $regEstado.SemIp.FtpFalhas.Add([datetime]$falha.Quando)
+                        $txt = Invoke-MDLoginRule -Falha $falha -Policy $Policy -Regras $regEstado -ForcaBruta $bfEstado -Reputacao $repEstado -Indice $indice -Contadores $cont
+                        if ($txt) { $ultimaDeteccao = $txt; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                    }
+                    Step-MDRemoteSample -SemIp $regEstado.SemIp
+                    foreach ($dec in @(Step-MDNoIpDecision -SemIp $regEstado.SemIp -Estado $regEstado -Policy $Policy)) {
+                        if ($null -eq $dec) { continue }
+                        $ultimaDeteccao = "IP $($dec.Ip): $($dec.Motivo)"; $ultimaDeteccaoEm = (Get-Date).ToString('o')
+                        if (Test-MDInternalIp $dec.Ip $Policy) { [void](Invoke-MDInternalBlock -Decisao $dec -Policy $Policy -Estado $regEstado) }
+                        else { Invoke-MDSentinelBlock -Decisao $dec -Policy $Policy -Estado $bfEstado -Contadores $cont }
+                        $regEstado.SemIp.Conexoes.Remove($dec.Ip)
+                    }
+                    [void](Invoke-MDScanCheck -Policy $Policy -Estado $regEstado)
+                    if ($rede) {
+                        for ($i = 0; $i -lt 200; $i++) {
+                            $ar = $rede.Proximo()
+                            if ($null -eq $ar) { break }
+                            $fz = Invoke-MDNetworkFinding -Achado $ar -Policy $Policy -Estado $regEstado
+                            if ($fz) { $ultimaDeteccao = "Rede: $($ar[2]) ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                        }
+                    }
+                    Step-MDCentral -Estado $regEstado -Policy $Policy
+                } catch { Write-MDLog "Sentinela: erro nas regras: $($_.Exception.Message)" }
+
+                # 1b) Respostas do AbuseIPDB e do VirusTotal
+                try {
+                    foreach ($rp in @(Step-MDReputation -Estado $repEstado -Policy $Policy)) {
+                        if ($null -eq $rp) { continue }
+                        $dec = [pscustomobject]@{ Ip = $rp.Ip; Fonte = 'Reputação'; Motivo = "$($rp.Motivo); bloqueado na 1ª senha errada"; DeLista = $true; Regra = 23 }
+                        $ultimaDeteccao = "IP $($rp.Ip): $($rp.Motivo)"; $ultimaDeteccaoEm = (Get-Date).ToString('o')
+                        Invoke-MDSentinelBlock -Decisao $dec -Policy $Policy -Estado $bfEstado -Contadores $cont
+                    }
+                } catch { Write-MDLog "Sentinela: erro na consulta de reputação: $($_.Exception.Message)" }
 
                 # 2) Arquivos
                 if ($rwAtivo) {
@@ -4186,7 +5367,7 @@ function Start-MDSentinel {
                                 $rwEstado.SilencioAte = (Get-Date).AddMinutes(2)
                                 $ultimaDeteccao = $motivo; $ultimaDeteccaoEm = (Get-Date).ToString('o')
                                 $cont.RespostasRansomware++
-                                Invoke-MDRansomwareResponse -Motivo $motivo -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Regra 25 -Motivo $motivo -Policy $Policy -Confirm:$false
                             }
                         } catch { Write-MDLog "Sentinela: erro ao tratar arquivo $($fe[1]): $($_.Exception.Message)" }
                     }
@@ -4215,7 +5396,7 @@ function Start-MDSentinel {
                             } elseif ($agora -gt $rwEstado.AlertaAte -and $agora -gt $rwEstado.SilencioAte) {
                                 $rwEstado.AlertaAte = $agora.AddMinutes(5)
                                 $ultimaDeteccao = $dec.Motivo; $ultimaDeteccaoEm = $agora.ToString('o')
-                                Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Critico' -Mensagem "$($dec.Motivo). Só alerta: confira a máquina." | Out-Null
+                                if ((Get-MDRuleStage -Id 24 -Policy $Policy) -ne 'Desligado') { Write-MDAlert -Tipo 'Ransomware' -Regra 24 -Gravidade 'Critico' -Mensagem "$($dec.Motivo). Só alerta: confira a máquina." | Out-Null }
                             }
                         }
                         # Renomeação em massa genérica (pode ser o usuário): só alerta, como antes.
@@ -4229,8 +5410,8 @@ function Start-MDSentinel {
                                 $rwEstado.SilencioAte = (Get-Date).AddMinutes(2)
                                 $cont.RespostasRansomware++
                                 Invoke-MDRansomwareResponse -Motivo $msg -Policy $Policy -Confirm:$false
-                            } else {
-                                Write-MDAlert -Tipo 'Ransomware' -Gravidade 'Alerta' -Mensagem "$msg (só alerta; confira se é o usuário renomeando arquivos)" | Out-Null
+                            } elseif ((Get-MDRuleStage -Id 24 -Policy $Policy) -ne 'Desligado') {
+                                Write-MDAlert -Tipo 'Ransomware' -Regra 24 -Gravidade 'Alerta' -Mensagem "$msg (só alerta; confira se é o usuário renomeando arquivos)" | Out-Null
                             }
                         }
                     } catch { Write-MDLog "Sentinela: erro na análise de arquivos: $($_.Exception.Message)" }
@@ -4239,7 +5420,10 @@ function Start-MDSentinel {
                 # 3) A cada minuto: iscas, cópias de sombra, limpeza da memória
                 if ((Get-Date) -ge $proxMinuto) {
                     $proxMinuto = (Get-Date).AddSeconds(60)
-                    if ($minAtivo) {
+                    Set-MDSentinelEtapa 'regras (conferência por minuto)'
+                    try { Invoke-MDRuleMinute -Policy $Policy -Estado $regEstado -Sentinela $sent } catch { Write-MDLog "Sentinela: erro na conferência das regras: $($_.Exception.Message)" }
+                    try { Sync-MDNetworkLearning -Rede $rede -Policy $Policy } catch { Write-MDLog "Aprendizado: rede: $($_.Exception.Message)" }
+                    if ($minAtivo -and (Get-MDRuleStage -Id 27 -Policy $Policy) -ne 'Desligado') {
                         Set-MDSentinelEtapa 'mineração (processos e conexões)'
                         try {
                             foreach ($det in @(Get-MDMiningScan -Estado $minEstado -Policy $Policy)) {
@@ -4251,6 +5435,7 @@ function Start-MDSentinel {
                         } catch { Write-MDLog "Sentinela: erro na checagem de mineração: $($_.Exception.Message)" }
                     }
                     Set-MDSentinelEtapa 'checagem por minuto (iscas, cópias de sombra)'
+                    Save-MDReputationState $repEstado
                     try {
                         Clear-MDBruteForceState -Estado $bfEstado -Policy $Policy
                         Clear-MDRansomwareState -Estado $rwEstado
@@ -4261,14 +5446,14 @@ function Start-MDSentinel {
                                 $m = "Arquivos-isca alterados: $($ruins -join '; ')"
                                 $ultimaDeteccao = $m; $ultimaDeteccaoEm = (Get-Date).ToString('o')
                                 $cont.RespostasRansomware++
-                                Invoke-MDRansomwareResponse -Motivo $m -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Regra 25 -Motivo $m -Policy $Policy -Confirm:$false
                             }
                             $agoraSombras = Get-MDShadowCopyCount
                             if ($sombras -ge 2 -and $agoraSombras -ge 0 -and ($agoraSombras -eq 0 -or ($sombras - $agoraSombras) -ge 2)) {
                                 $m = "Cópias de sombra sumiram: eram $sombras, agora $agoraSombras."
                                 $ultimaDeteccao = $m; $ultimaDeteccaoEm = (Get-Date).ToString('o')
                                 $cont.RespostasRansomware++
-                                Invoke-MDRansomwareResponse -Motivo $m -Policy $Policy -Confirm:$false
+                                Invoke-MDRansomwareResponse -Regra 26 -Motivo $m -Policy $Policy -Confirm:$false
                             }
                             if ($agoraSombras -ge 0) { $sombras = $agoraSombras }
                         }
@@ -4282,6 +5467,13 @@ function Start-MDSentinel {
                     if (@(Invoke-MDSelfGuard).Count -gt 0) { $ultimaDeteccao = 'Autoproteção: algo foi desativado e refeito'; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                 }
 
+                # 3c) O motor do Mais Detect (painel, senha e verificações) caiu ou travou: religa
+                if ((Get-Date) -ge $proxPainel) {
+                    $proxPainel = (Get-Date).AddSeconds(20)
+                    Set-MDSentinelEtapa 'vigia do painel'
+                    if (Invoke-MDPanelWatchdog) { $ultimaDeteccao = 'Autoproteção: o Mais Detect tinha parado e foi religado'; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                }
+
                 # 4) Política mudou (painel): relê; ligar/desligar ransomware reinicia a vigia
                 if ((Get-Date) -ge $proxPolitica) {
                     $proxPolitica = (Get-Date).AddSeconds(30)
@@ -4291,13 +5483,16 @@ function Start-MDSentinel {
                         $polData = $d
                         try {
                             $nova = Import-MDPolicy
-                            $mudouRw = ([bool]$nova.Ransomware.Ativo -ne $rwAtivo) -or ([bool]$nova.Mineracao.Ativo -ne $minAtivo)
+                            $mudouRw = ([bool]$nova.Ransomware.Ativo -ne $rwAtivo) -or ([bool]$nova.Mineracao.Ativo -ne $minAtivo) -or ((Get-MDRuleSignature $nova) -ne $assinatura)
                             $Policy = $nova
                             Write-MDLog 'Sentinela: política relida.'
                             if ($mudouRw) { break }
                         } catch { Write-MDLog "Sentinela: política inválida, mantendo a anterior: $($_.Exception.Message)" }
                     }
                     $iscas = @(Get-MDCanaryList | ForEach-Object { ([string]$_.Caminho).ToLower() })
+                    # Lista baixada, ligada ou desligada desde a última volta: carrega de novo.
+                    try { if ($null -eq $indice -or $indice.Marca -ne (Get-MDThreatIndexMark $Policy)) { $indice = Import-MDThreatIndex -Policy $Policy } }
+                    catch { Write-MDLog "Sentinela: listas de IPs não recarregadas: $($_.Exception.Message)" }
                 }
 
                 # 4b) Bloqueios novos: o firewall é atualizado de uma vez, no máximo a cada 10 s.
@@ -4330,6 +5525,10 @@ function Start-MDSentinel {
             if ($DuracaoSegundos -gt 0) { $fim = $true } else { Start-Sleep -Seconds 30 }
         } finally {
             if ($sent) { $sent.Dispose() }
+            if ($rede) { $rede.Dispose() }
+            try { Save-MDBehaviorProfile -Agora } catch { }
+            try { if ($regEstado) { $regEstado.HistoricoMudou = $true; Save-MDKnownLogon $regEstado } } catch { }
+            try { if ($repEstado) { Save-MDReputationState $repEstado; if ($repEstado.Http) { $repEstado.Http.Dispose() } } } catch { }
             if ($script:MDSyncPendente) { try { Sync-MDIpBlockRules | Out-Null } catch { } }
         }
     }
@@ -4471,7 +5670,7 @@ function Stop-MDSentinelProcess {
     $n = 0
     $achados = @()
     try {
-        $achados = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -OperationTimeoutSec 20 -ErrorAction Stop |
+        $achados = @(Get-CimInstance Win32_Process -Filter $script:MDProcFiltro -OperationTimeoutSec 20 -ErrorAction Stop |
             Where-Object { $_.ProcessId -ne $PID -and ([string]$_.CommandLine) -like '*Start-MDSentinel*' } | ForEach-Object { [int]$_.ProcessId })
     } catch {
         # WMI sem resposta: usa o PID gravado no sinal de vida.
@@ -4480,7 +5679,7 @@ function Stop-MDSentinelProcess {
     }
     foreach ($id in $achados) {
         $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if (-not $p -or $p.ProcessName -notin 'powershell', 'pwsh') { continue }
+        if (-not $p -or $p.ProcessName -notin 'powershell', 'pwsh', 'MaisDetect-Protecao') { continue }
         try { Stop-Process -Id $id -Force -ErrorAction Stop; $n++ } catch { }
     }
     if ($n -gt 0) { Start-Sleep -Milliseconds 800 }
@@ -4643,7 +5842,7 @@ function Get-MDGuardArgs {
     # O serviço usa o módulo instalado ou, se ele foi estragado, a cópia guardada (mesmo nome de arquivo do original).
     $mod = Join-Path (Get-MDDataPath) 'modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'
     $cop = Join-Path (Get-MDGuardFolder) 'copia-modulo-MaisDetect.Protect.psm1'
-    return "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"foreach (`$m in '$mod', '$cop') { try { Import-Module `$m -ErrorAction Stop; Invoke-MDSelfGuard; break } catch { } }`""
+    return "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"foreach (`$m in '$mod', '$cop') { try { Import-Module `$m -ErrorAction Stop; Invoke-MDSelfGuard; Invoke-MDPanelWatchdog -Insistir; break } catch { } }`""
 }
 
 function Install-MDGuardService {
@@ -4713,6 +5912,12 @@ function Repair-MDGuardTask($Item) {
     elseif (-not $script:MDGuardArgsOk.ContainsKey($nome)) {
         $a = Get-MDTaskArguments $t
         if ($a -and $a.Trim() -ne ([string]$Item.Argumentos).Trim()) { $que = 'alterada' }
+        $exe = Get-MDTaskExecute $t
+        if (-not $que -and $exe -and $exe -ne (Get-MDTaskProgram $nome)) {
+            # Trocar entre o nosso programa e o powershell.exe é normal. Qualquer outro foi alguém de fora.
+            if ($exe -eq 'powershell.exe' -or (Test-MDOwnProgram $exe)) { [void](Sync-MDTaskProgram $nome); return '' }
+            $que = 'alterada'
+        }
     }
     if (-not $que -or -not (Test-MDGuardLimit "tarefa $nome")) { return '' }
     Register-MDTask -Nome $nome -Argumentos $Item.Argumentos -AoLigar:([bool]$Item.AoLigar) -Minutos ([int]$Item.Minutos) -LimiteMinutos ([int]$Item.LimiteMinutos) `
@@ -4783,6 +5988,143 @@ function Invoke-MDSelfGuard {
     return $feitos.ToArray()
 }
 
+# --- Vigia do motor: o processo que mostra o painel, confere a senha e faz as verificações ---------------
+# O Agendador só repara em quem sumiu, a cada 5 minutos, e não percebe quem travou. Aqui a pergunta é se ele responde.
+$script:MDPainelSemResposta = 0
+$script:MDPainelReligado = @()
+$script:MDPainelAvisado = [datetime]::MinValue
+$script:MDPainelVivoEm = [datetime]::MinValue
+
+function Get-MDPanelPort {
+    try {
+        $c = [IO.File]::ReadAllText((Join-Path (Get-MDDataPath) 'config.json')) | ConvertFrom-Json
+        if ([int]$c.Porta -gt 0) { return [int]$c.Porta }
+    } catch { }
+    return 8787
+}
+
+function Get-MDPanelState([int]$Porta, [int]$EsperaMs = 4000) {
+    # Vivo, Travado (não responde a tempo ou o laço parou), Parado (ninguém atende) ou Outro (outro programa na porta).
+    $r = $null
+    try {
+        $q = [Net.HttpWebRequest][Net.WebRequest]::Create("http://127.0.0.1:$Porta/api/pulso")
+        $q.Host = "localhost:$Porta"; $q.Proxy = $null; $q.Timeout = $EsperaMs; $q.ReadWriteTimeout = $EsperaMs; $q.KeepAlive = $false
+        $r = $q.GetResponse()
+        if (-not $r.Headers['X-MaisDetect-Versao']) { return 'Outro' }
+        $l = New-Object IO.StreamReader($r.GetResponseStream())
+        $t = $l.ReadToEnd()
+        # Uma correção demorada pode segurar o laço por alguns minutos; meia hora é travamento
+        if ($t -match '"Laco":(\d+)' -and [int]$Matches[1] -gt 1800) { return 'Travado' }
+        return 'Vivo'
+    } catch {
+        $e = $_.Exception
+        while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
+        if (-not $e) { return 'Parado' }
+        if ($e.Response) {
+            $h = $e.Response.Headers
+            $nosso = [bool]$h['X-MaisDetect-Versao']; $srv = [string]$h['Server']
+            $e.Response.Close()
+            if ($nosso) { return 'Vivo' }                                  # versão que ainda não tem esta rota
+            if ($srv -like 'Microsoft-HTTPAPI*') { return 'Parado' }       # o Windows atende, mas não há ninguém atrás
+            return 'Outro'
+        }
+        if ([string]$e.Status -in 'Timeout', 'ReceiveFailure', 'KeepAliveFailure', 'ConnectionClosed') { return 'Travado' }
+        return 'Parado'
+    } finally { if ($r) { $r.Close() } }
+}
+
+function Get-MDPanelProcess {
+    # Processos do motor instalado (não os abertos à mão, a instalação nem o cliente de análise).
+    $f = { [string]$_.CommandLine -match 'MaisDetect\.ps1' -and [string]$_.CommandLine -match '\s-Servico\b' }
+    try { return @(Get-CimInstance Win32_Process -Filter $script:MDProcFiltro -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object $f) } catch { return @() }
+}
+
+function Set-MDPanelPause([switch]$Fim) {
+    # O instalador para o motor de propósito: por até 15 minutos o vigia não o religa.
+    $arq = Join-Path (Get-MDGuardFolder) 'pausa.txt'
+    try {
+        if ($Fim) { [IO.File]::Delete($arq) }
+        else {
+            if (-not [IO.Directory]::Exists((Get-MDGuardFolder))) { [void][IO.Directory]::CreateDirectory((Get-MDGuardFolder)); Protect-MDFolder (Get-MDGuardFolder) -SoAdmin }
+            [IO.File]::WriteAllText($arq, (Get-Date).ToString('o'))
+        }
+    } catch { }
+}
+
+function Restart-MDPanel {
+    # Encerra o motor que sobrou e religa. Usado pelo vigia e pelo botão "Religar agora" da janela.
+    [CmdletBinding()]
+    param()
+    [void](Start-MDScheduler)
+    $velhos = @(Get-MDPanelProcess)
+    $t = @(Get-MDTask -Nome 'Mais Detect')[0]
+    if ($velhos.Count -gt 0 -or ($t -and [string]$t.State -eq 'Running')) {
+        Stop-MDTask 'Mais Detect'
+        foreach ($v in $velhos) { try { Stop-Process -Id ([int]$v.ProcessId) -Force -ErrorAction Stop } catch { } }
+        for ($i = 0; $i -lt 10; $i++) {
+            $t = @(Get-MDTask -Nome 'Mais Detect')[0]
+            if (-not $t -or [string]$t.State -ne 'Running') { break }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Add-MDProgramFail 'Mais Detect'
+    [void](Sync-MDTaskProgram 'Mais Detect')
+    Start-MDTask 'Mais Detect'
+}
+
+function Invoke-MDPanelWatchdog {
+    <#
+    .SYNOPSIS
+        Religa o motor do Mais Detect quando ele foi encerrado ou travou. Devolve o que fez, ou ''.
+        A Sentinela chama a cada 20 s; a tarefa periódica e o serviço, com -Insistir (conferem de novo na mesma hora).
+    #>
+    [CmdletBinding()]
+    param([switch]$Insistir)
+    try {
+        # Só o motor instalado, com a autoproteção ligada: durante a desinstalação e a instalação não mexe.
+        $g = Read-MDGuardState
+        if (-not $g -or -not $g.Ativa -or @($g.Tarefas | Where-Object { $_.Nome -eq 'Mais Detect' }).Count -eq 0) { return '' }
+        $pausa = Join-Path (Get-MDGuardFolder) 'pausa.txt'
+        if ([IO.File]::Exists($pausa) -and ((Get-Date) - [IO.File]::GetLastWriteTime($pausa)).TotalMinutes -lt 15) { return '' }
+        $porta = Get-MDPanelPort
+        $sit = Get-MDPanelState $porta
+        if ($sit -eq 'Vivo') { $script:MDPainelSemResposta = 0; $script:MDPainelVivoEm = Get-Date; return '' }
+        $script:MDPainelSemResposta++
+        if ($Insistir) {
+            for ($i = 0; $i -lt 2; $i++) { Start-Sleep -Seconds 10; $sit = Get-MDPanelState $porta 8000; if ($sit -eq 'Vivo') { return '' }; $script:MDPainelSemResposta++ }
+        }
+        $agora = Get-Date
+        if ($sit -eq 'Outro') {
+            if (($agora - $script:MDPainelAvisado).TotalHours -ge 24) {
+                $script:MDPainelAvisado = $agora
+                Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Critico' -Mensagem "Outro programa está usando a porta $porta, e o painel do Mais Detect não consegue abrir. Veja qual é na tela Portas ou mude a porta do Mais Detect. A proteção continua funcionando." | Out-Null
+            }
+            return ''
+        }
+        $proc = @(Get-MDPanelProcess)
+        if ($proc.Count -gt 0) {
+            # Partindo agora: numa máquina lenta leva alguns minutos até atender. Quem já atendeu e parou não está partindo.
+            $novo = @($proc | Where-Object { $_.CreationDate -and [datetime]$_.CreationDate -gt $script:MDPainelVivoEm -and ($agora - [datetime]$_.CreationDate).TotalMinutes -lt 5 }).Count -gt 0
+            if ($novo -or $script:MDPainelSemResposta -lt 3) { return '' }
+        }
+        # Vários seguidos: algo está derrubando o motor. Continua religando, mas sem gastar a máquina.
+        $rec = @($script:MDPainelReligado | Where-Object { ($agora - $_).TotalMinutes -lt 60 })
+        $esperar = 45
+        if ($rec.Count -ge 5) { $esperar = 300 }
+        if ($rec.Count -gt 0 -and ($agora - $rec[-1]).TotalSeconds -lt $esperar) { return '' }
+        $script:MDPainelReligado = @($rec + $agora)
+        $script:MDPainelSemResposta = 0
+        Restart-MDPanel
+        $que = 'tinha sido encerrado'
+        if ($proc.Count -gt 0) { $que = 'estava travado, sem responder' }
+        $vezes = $rec.Count + 1
+        if ($vezes -lt 3) { Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Alerta' -Mensagem "O Mais Detect $que e foi religado. A proteção em segundo plano não parou." -Acao 'Religou' | Out-Null }
+        elseif ($vezes -eq 3) { Write-MDAlert -Tipo 'Autoprotecao' -Gravidade 'Critico' -Mensagem "O Mais Detect parou 3 vezes em menos de 1 hora. Pode ser um vírus ou o antivírus encerrando o programa. Ele continua sendo religado. Rode a Limpeza nesta máquina e confira as exclusões do antivírus." -Acao 'Religou' | Out-Null }
+        else { Write-MDLog "Vigia do painel: o Mais Detect $que e foi religado ($vezes vezes em 1 hora)." }
+        return $que
+    } catch { Write-MDLog "Vigia do painel: $($_.Exception.Message)"; return '' }
+}
+
 function Test-MDTamperCommand([string]$Nome, [string]$Linha) {
     # Comando para desligar o Mais Detect, ou para reiniciar em modo de segurança (onde ele não roda). '' = não é.
     if (-not $Linha -or $script:MDTamperTools -notcontains $Nome) { return '' }
@@ -4806,6 +6148,7 @@ function Invoke-MDTamperResponse {
         # O próprio Mais Detect usa sc.exe ao instalar e ao sair.
         try {
             $p = Get-CimInstance Win32_Process -Filter "ProcessId=$pai" -OperationTimeoutSec 10 -ErrorAction Stop
+            if ($p -and (Test-MDOwnProgram ([string]$p.ExecutablePath))) { return '' }
             if ($p -and ([string]$p.Name) -match '^(powershell|pwsh)\.exe$' -and ([string]$p.CommandLine) -match 'MaisDetect(\.Protect)?\.(ps1|psd1)|Desinstalar-Protect-Emergencia\.ps1') { return '' }
         } catch { }
         try { $cadeia = @(Get-MDProcessChain -ProcessId @($pai)) } catch { $cadeia = @() }
@@ -4869,6 +6212,8 @@ function Invoke-MDSentinelWatchdog {
         if (-not $t -or [string]$t.State -ne 'Running') { break }
         Start-Sleep -Milliseconds 500
     }
+    Add-MDProgramFail $script:MDSentinelTask
+    [void](Sync-MDTaskProgram $script:MDSentinelTask)
     Start-MDTask $script:MDSentinelTask
     $txtEtapa = ''
     if ($etapa) { $txtEtapa = " na etapa '$etapa'" }
@@ -4914,106 +6259,226 @@ function Test-MDPrivateIp {
     return $false
 }
 
+# Lê eventos do mais novo para o mais antigo, sem montar o texto de cada mensagem (é isso que deixa o Get-WinEvent lento),
+# e para no prazo. Vai agrupando em $S.Grupos, então o que já leu vale mesmo se o prazo acabar.
+$script:MDLeitorEventos = {
+    param($S)
+    # O segundo filtro só entra se este Windows recusar o primeiro (que já pula os logons sem IP dentro do serviço de eventos)
+    foreach ($filtro in @(@($S.XPath, $S.XPathReserva) | Where-Object { $_ })) {
+    $S.Erro = ''
+    $leitor = $null
+    try {
+        $cons = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($S.Log, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $filtro)
+        $cons.ReverseDirection = $true
+        $leitor = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($cons)
+        $leitor.BatchSize = 32
+        $seletor = $null
+        if ($S.Campos) { $seletor = New-Object System.Diagnostics.Eventing.Reader.EventLogPropertySelector(, [string[]]$S.Campos) }
+        while (-not $S.Parar) {
+            $resta = $S.Prazo - (Get-Date)
+            if ($resta.TotalMilliseconds -le 0) { $S.Tempo = $true; break }
+            $ev = $null
+            try { $ev = $leitor.ReadEvent($resta) } catch {
+                if ((Get-Date) -ge $S.Prazo.AddMilliseconds(-200)) { $S.Tempo = $true; break }
+                throw
+            }
+            if ($null -eq $ev) { if ((Get-Date) -ge $S.Prazo) { $S.Tempo = $true }; break }
+            try {
+                $usuario = ''; $tipo = ''; $ip = ''; $quando = $null
+                $lido = $false
+                if ($seletor) {
+                    try {
+                        $v = $ev.GetPropertyValues($seletor)
+                        $quando = $v[0]; $ip = [string]$v[1]; $usuario = [string]$v[2]; $tipo = [string]$v[3]
+                        $lido = $true
+                    } catch { $seletor = $null }
+                }
+                if (-not $lido) {
+                    $quando = $ev.TimeCreated
+                    $props = $ev.Properties
+                    $ip = [string]$props[$S.Pos[0]].Value
+                    $usuario = [string]$props[$S.Pos[1]].Value
+                    if ($S.Pos[2] -ge 0) { $tipo = [string]$props[$S.Pos[2]].Value }
+                }
+                if ($quando) {
+                    $quando = [datetime]$quando
+                    if ($quando.Kind -eq [DateTimeKind]::Utc) { $quando = $quando.ToLocalTime() }
+                    if ($quando -lt $S.Desde) { break }
+                    $S.Ate = $quando
+                }
+                if (-not $ip -or $ip -eq '-' -or $ip -eq '127.0.0.1' -or $ip -eq '::1') { continue }
+                $chave = "$ip|$tipo|$usuario"
+                $g = $S.Grupos[$chave]
+                if ($null -eq $g) { $S.Grupos[$chave] = @{ Ip = $ip; Tipo = $tipo; Usuario = $usuario; Quando = $quando; Total = 1 } } else { $g.Total++ }
+                $S.Lidos++
+                if ($S.Lidos -ge $S.Max) { $S.Cheio = $true; break }
+            } finally { $ev.Dispose() }
+        }
+    } catch { $S.Erro = [string]$_.Exception.GetBaseException().Message }
+    finally { if ($leitor) { try { $leitor.Dispose() } catch { } } }
+    if (-not $S.Erro -or $S.Lidos -gt 0 -or $S.Parar) { break }
+    }
+    $S.Fim = Get-Date
+}
+
+# Nome do programa de cada conexão. O Windows demora para montar esta lista em servidor cheio, então ela é só um complemento.
+$script:MDLeitorConexoes = {
+    param($S)
+    try {
+        $procs = @{}
+        foreach ($p in [System.Diagnostics.Process]::GetProcesses()) { $procs[[int]$p.Id] = $p.ProcessName; $p.Dispose() }
+        foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction Stop)) {
+            $S.Grupos["$($c.LocalPort)|$($c.RemotePort)|$(([string]$c.RemoteAddress).Split('%')[0])"] = [string]$procs[[int]$c.OwningProcess]
+        }
+    } catch { $S.Erro = [string]$_.Exception.Message }
+    $S.Fim = Get-Date
+}
+
+function Start-MDLeitura {
+    param([scriptblock]$Codigo, [hashtable]$Dados)
+    $s = [hashtable]::Synchronized(@{ Parar = $false; Tempo = $false; Cheio = $false; Erro = ''; Fim = $null; Ate = $null; Lidos = 0; Grupos = [hashtable]::Synchronized(@{}) })
+    foreach ($k in $Dados.Keys) { $s[$k] = $Dados[$k] }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Codigo.ToString()).AddArgument($s)
+    return @{ S = $s; PS = $ps; Handle = $ps.BeginInvoke(); Inicio = (Get-Date) }
+}
+
+function Wait-MDLeitura {
+    # Espera até a hora marcada. Se passar, segue com o que já foi lido e larga a leitura para trás.
+    param([hashtable]$Leitura, [datetime]$Ate)
+    $ms = [int][Math]::Max(0, ($Ate - (Get-Date)).TotalMilliseconds)
+    if ($Leitura.Handle.AsyncWaitHandle.WaitOne($ms)) {
+        try { [void]$Leitura.PS.EndInvoke($Leitura.Handle) } catch { if (-not $Leitura.S.Erro) { $Leitura.S.Erro = [string]$_.Exception.Message } }
+        $Leitura.PS.Dispose()
+    } else {
+        $Leitura.S.Parar = $true
+        $Leitura.S.Tempo = $true
+        try { [void]$Leitura.PS.BeginStop($null, $null) } catch { }
+    }
+    return $Leitura.S
+}
+
 function Get-MDConnectedIp {
     <#
     .SYNOPSIS
         IPs que conversam com esta máquina: conexões abertas agora, logons com senha certa (rede e área de trabalho
         remota) e RDP aceito nos últimos dias, gateway e DNS. Marca quem errou senha nas últimas 24 h ou já está
         bloqueado. Devolve uma lista para o painel com Situacao = Recomendado, Neutro ou Suspeito. Só leitura.
+        As leituras correm ao mesmo tempo e param em -Segundos: registro muito grande dá lista parcial, com aviso.
     #>
     [CmdletBinding()]
-    param([ValidateRange(1, 30)][int]$Dias = 7, [int]$MaxEventos = 5000)
+    param([ValidateRange(1, 30)][int]$Dias = 7, [int]$MaxEventos = 50000, [ValidateRange(2, 120)][int]$Segundos = 8)
 
     $mapa = @{}
     $avisos = New-Object System.Collections.Generic.List[string]
-    $locais = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.IPAddress })
-    $inicio = (Get-Date).AddDays(-$Dias)
+    $comeco = Get-Date
+    $prazo = $comeco.AddSeconds($Segundos)
+    $inicio = $comeco.AddDays(-$Dias)
 
-    # 1) Gateway e DNS: infraestrutura da rede
-    foreach ($cfgRede in @(Get-NetIPConfiguration -ErrorAction SilentlyContinue)) {
-        foreach ($g in @($cfgRede.IPv4DefaultGateway)) {
-            if ($g -and $g.NextHop) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$g.NextHop) -Origem 'Gateway' -Detalhe "gateway da placa $($cfgRede.InterfaceAlias)" -Infra }
-        }
-        foreach ($d in @($cfgRede.DNSServer)) {
-            if (-not $d) { continue }
-            foreach ($s in @($d.ServerAddresses)) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$s) -Origem 'DNS' -Detalhe 'servidor DNS' -Infra }
-        }
+    # Começa já o que demora: logons com senha certa (rede = 3, área de trabalho remota = 10), RDP aceito (1149), senhas erradas e programas
+    $quando = 'Event/System/TimeCreated/@SystemTime'
+    $campoIp = "Event/EventData/Data[@Name='IpAddress']"
+    $campoUsr = "Event/EventData/Data[@Name='TargetUserName']"
+    $campoTipo = "Event/EventData/Data[@Name='LogonType']"
+    $comIp = "Data[@Name='IpAddress']!='-' and Data[@Name='IpAddress']!='127.0.0.1' and Data[@Name='IpAddress']!='::1'"
+    $lLogon = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(18, 5, 8)
+        XPath = "*[System[(EventID=4624)]] and *[EventData[(Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10') and $comIp]]"
+        XPathReserva = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+    $lFalha = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $comeco.AddHours(-24); Prazo = $prazo; Max = $MaxEventos; Pos = @(19, 5, 10)
+        XPath = "*[System[(EventID=4625)]] and *[EventData[$comIp]]"; XPathReserva = '*[System[(EventID=4625)]]'; Campos = @($quando, $campoIp, $campoUsr, $campoTipo) }
+    $lRdp = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Desde = $inicio; Prazo = $prazo; Max = $MaxEventos; Pos = @(2, 0, -1)
+        XPath = '*[System[(EventID=1149)]]'; Campos = $null }
+    $lProg = Start-MDLeitura $script:MDLeitorConexoes @{}
+
+    # 1) Endereços desta máquina, gateway e DNS: infraestrutura da rede
+    $locais = @()
+    $infra = @()
+    foreach ($placa in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        try {
+            $ipp = $placa.GetIPProperties()
+            foreach ($u in $ipp.UnicastAddresses) { $locais += ([string]$u.Address).Split('%')[0] }
+            if ([string]$placa.OperationalStatus -ne 'Up') { continue }
+            foreach ($g in $ipp.GatewayAddresses) { $infra += , @([string]$g.Address, 'Gateway', "gateway da placa $($placa.Name)") }
+            foreach ($d in $ipp.DnsAddresses) { if (-not $d.IsIPv6SiteLocal) { $infra += , @([string]$d, 'DNS', 'servidor DNS') } }
+        } catch { }
     }
+    foreach ($i in $infra) { Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $i[0] -Origem $i[1] -Detalhe $i[2] -Infra }
 
     # 2) Conexões abertas agora
+    $rede = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
     $escuta = @{}
-    foreach ($l in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) { $escuta[[int]$l.LocalPort] = $true }
-    $procs = @{}
-    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { $procs[[int]$p.Id] = $p.ProcessName }
-    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
-        $rip = ConvertTo-MDCleanIp ([string]$c.RemoteAddress)
+    foreach ($l in $rede.GetActiveTcpListeners()) { $escuta[[int]$l.Port] = $true }
+    $conexoes = @($rede.GetActiveTcpConnections() | Where-Object { [string]$_.State -eq 'Established' })
+    $programas = (Wait-MDLeitura $lProg $comeco.AddSeconds([Math]::Min(4, $Segundos))).Grupos.Clone()
+    $agora = Get-Date
+    foreach ($c in $conexoes) {
+        $cru = ([string]$c.RemoteEndPoint.Address).Split('%')[0]
+        $rip = ConvertTo-MDCleanIp $cru
         if (-not $rip) { continue }
-        $nomeProc = [string]$procs[[int]$c.OwningProcess]
-        $agora = Get-Date
-        if ($escuta.ContainsKey([int]$c.LocalPort)) {
-            $servico = "porta $($c.LocalPort)"
-            $risco = $script:MDRiskyPorts[[int]$c.LocalPort]
-            if ($risco) { $servico = "$($risco.Servico) (porta $($c.LocalPort))" }
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de entrada' -Detalhe "conectado em $servico ($nomeProc)" -Quando $agora -Conexoes 1
+        $porta = [int]$c.LocalEndPoint.Port
+        $nomeProc = [string]$programas["$porta|$($c.RemoteEndPoint.Port)|$cru"]
+        if ($nomeProc) { $nomeProc = " ($nomeProc)" }
+        if ($escuta.ContainsKey($porta)) {
+            $servico = "porta $porta"
+            $risco = $script:MDRiskyPorts[$porta]
+            if ($risco) { $servico = "$($risco.Servico) (porta $porta)" }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de entrada' -Detalhe "conectado em $servico$nomeProc" -Quando $agora -Conexoes 1
         } elseif (Test-MDPrivateIp $rip) {
             # Saída para a internet (sites, atualizações) não interessa; para a rede local sim (servidor de arquivos, AD...).
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de saída (rede local)' -Detalhe "esta máquina usa a porta $($c.RemotePort) dele ($nomeProc)" -Quando $agora -Conexoes 1
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $rip -Origem 'Conexão de saída (rede local)' -Detalhe "esta máquina usa a porta $($c.RemoteEndPoint.Port) dele$nomeProc" -Quando $agora -Conexoes 1
         }
     }
 
-    # 3) Logons com senha certa (rede = 3, área de trabalho remota = 10)
-    try {
-        # Filtra o tipo de logon na consulta: em servidor há milhares de logons de serviço por hora.
-        $ms = [long]$Dias * 86400000
-        $xp = "*[System[(EventID=4624) and TimeCreated[timediff(@SystemTime) <= $ms]]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"
-        $evs = @(Get-WinEvent -LogName Security -FilterXPath $xp -MaxEvents $MaxEventos -ErrorAction Stop)
-        foreach ($ev in $evs) {
-            $tipo = [string]$ev.Properties[8].Value
-            if ($tipo -ne '3' -and $tipo -ne '10') { continue }
-            $usuario = [string]$ev.Properties[5].Value
-            if ($usuario -like '*$' -or $usuario -eq 'ANONYMOUS LOGON') { $usuario = "$usuario (conta de máquina/anônima)" }
-            $como = 'logon pela rede'
-            if ($tipo -eq '10') { $como = 'área de trabalho remota' }
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[18].Value) -Origem 'Logon com sucesso' -Detalhe "$como como $usuario" -Quando $ev.TimeCreated -Logons 1
+    # 3) e 4) Logons com senha certa e RDP aceito
+    $folga = $prazo.AddMilliseconds(700)
+    foreach ($par in @(@($lLogon, 'Logons (4624)'), @($lRdp, 'RDP (1149)'))) {
+        $r = Wait-MDLeitura $par[0] $folga
+        $grupos = @()
+        try { $grupos = @($r.Grupos.Clone().Values | Sort-Object { $_.Quando } -Descending) } catch { }
+        foreach ($g in $grupos) {
+            $usuario = $g.Usuario
+            if ($par[1] -like 'RDP*') { $origem = 'RDP aceito'; $detalhe = "área de trabalho remota como $usuario" }
+            else {
+                if ($usuario -like '*$' -or $usuario -eq 'ANONYMOUS LOGON') { $usuario = "$usuario (conta de máquina/anônima)" }
+                $como = 'logon pela rede'
+                if ($g.Tipo -eq '10') { $como = 'área de trabalho remota' }
+                $origem = 'Logon com sucesso'
+                $detalhe = "$como como $usuario"
+            }
+            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto $g.Ip -Origem $origem -Detalhe $detalhe -Quando $g.Quando -Logons $g.Total
         }
-        if ($evs.Count -ge $MaxEventos) { $avisos.Add("Logons: lidos só os $MaxEventos mais recentes.") }
-    } catch {
-        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("Logons (4624): $($_.Exception.Message)") }
-    }
-
-    # 4) RDP aceito (1149: usuário e IP autenticados no RDP)
-    try {
-        $filtro = @{ LogName = 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational'; Id = 1149; StartTime = $inicio }
-        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
-            $usuario = [string]$ev.Properties[0].Value
-            Add-MDIpCandidate -Mapa $mapa -Locais $locais -IpTexto ([string]$ev.Properties[2].Value) -Origem 'RDP aceito' -Detalhe "área de trabalho remota como $usuario" -Quando $ev.TimeCreated -Logons 1
+        if ($r.Erro) { $avisos.Add("$($par[1]): $($r.Erro)") }
+        elseif ($r.Tempo -or $r.Cheio) {
+            $ateTxt = 'nenhum foi lido a tempo'
+            if ($r.Ate) { $ateTxt = 'li dos mais recentes até ' + ([datetime]$r.Ate).ToString('dd/MM HH:mm') }
+            $avisos.Add("$($par[1]): o registro é grande e a busca para em $Segundos s; $ateTxt. Quem não aparecer pode ser incluído à mão.")
         }
-    } catch {
-        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $avisos.Add("RDP (1149): $($_.Exception.Message)") }
     }
 
     # 5) Senhas erradas nas últimas 24 h (só para marcar quem já está na lista)
     $falhas = @{}
-    try {
-        $filtro = @{ LogName = 'Security'; Id = 4625; StartTime = (Get-Date).AddHours(-24) }
-        foreach ($ev in @(Get-WinEvent -FilterHashtable $filtro -MaxEvents $MaxEventos -ErrorAction Stop)) {
-            $fip = ConvertTo-MDCleanIp ([string]$ev.Properties[19].Value)
-            if (-not $fip) { continue }
-            if ($falhas.ContainsKey($fip)) { $falhas[$fip]++ } else { $falhas[$fip] = 1 }
-        }
-    } catch { }
+    $r = Wait-MDLeitura $lFalha $folga
+    $grupos = @()
+    try { $grupos = @($r.Grupos.Clone().Values) } catch { }
+    foreach ($g in $grupos) {
+        $fip = ConvertTo-MDCleanIp $g.Ip
+        if (-not $fip) { continue }
+        $falhas[$fip] = [int]$falhas[$fip] + $g.Total
+    }
+    if ($r.Tempo -or $r.Cheio) { $avisos.Add('Senhas erradas (4625): a contagem de 24 h ficou parcial, porque o registro é grande.') }
     foreach ($k in @($falhas.Keys)) {
         if ($mapa.ContainsKey($k)) { $mapa[$k].Falhas += $falhas[$k] }
     }
 
     # 6) Classifica
     $pol = Import-MDPolicy
-    $bloqueados = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'BloqueioIP' } | ForEach-Object { [string]$_.Alvo })
+    $bloqueados = @{}
+    foreach ($a in @(Get-MDAction -Status Ativa)) { if ($a.Tipo -eq 'BloqueioIP') { $bloqueados[[string]$a.Alvo] = $true } }
     $lista = New-Object System.Collections.Generic.List[object]
     foreach ($e in $mapa.Values) {
         $ip = $e.Ip
         $privado = Test-MDPrivateIp $ip
-        $bloq = $bloqueados -contains $ip
+        $bloq = $bloqueados.ContainsKey($ip)
         $liberado = Test-MDAllowlisted -IpAddress $ip -Allowlist $pol.Allowlist
         $motivo = ''
         $situacao = 'Neutro'
@@ -5074,8 +6539,9 @@ function Test-MDMinerCommand {
     param([string]$Nome, [string]$Linha)
     $base = ''
     if ($Nome) { $base = [IO.Path]::GetFileNameWithoutExtension(([string]$Nome).Trim('"')).ToLower() }
-    if ($base -and $script:MDMinerNames -contains $base) { return "programa de mineração conhecido ($base)" }
-    if ($Linha -and $Linha -match $script:MDMinerCmdPattern) {
+    if ($base -and ($script:MDMinerNames -contains $base -or $base -match '^(xmrig|xmr-stak|srbminer|cpuminer|phoenixminer|lolminer|teamredminer|nbminer|nanominer)[-_.\d]')) { return "programa de mineração conhecido ($base)" }
+    $aberta = Expand-MDCommand $Linha
+    if ($aberta -and $aberta -match $script:MDMinerCmdPattern) {
         $t = $Linha
         if ($t.Length -gt 200) { $t = $t.Substring(0, 200) + '...' }
         return "linha de comando de mineração ($($Matches[0])): $t"
@@ -5094,7 +6560,13 @@ function ConvertFrom-MDProcessEvent {
     $caminho = [string]$d['NewProcessName']
     $nome = ''
     if ($caminho) { $nome = Split-Path -Leaf $caminho }
+    $paiPid = 0
+    if ($d['ProcessId']) { try { $paiPid = [Convert]::ToInt32([string]$d['ProcessId'], 16) } catch { $paiPid = 0 } }
+    # Processo aberto em nome de outra sessão (WMI, WinRM): quem manda é a sessão de destino.
+    $logon = [string]$d['SubjectLogonId']; $alvo = ''
+    if ([string]$d['TargetLogonId'] -match '^0x0*[1-9a-fA-F]') { $logon = [string]$d['TargetLogonId']; $alvo = "$($d['TargetDomainName'])\$($d['TargetUserName'])" }
     return [pscustomobject]@{
+        PaiPid = $paiPid; LogonId = $logon; UsuarioAlvo = $alvo
         Pid = $novoPid; Nome = $nome; Caminho = $caminho; Linha = [string]$d['CommandLine']
         Usuario = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"; Pai = [string]$d['ParentProcessName']
     }
@@ -5112,7 +6584,7 @@ function Test-MDUserWritablePath {
 }
 
 function New-MDMiningState {
-    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Conteudo = @{}; ProxPersistencia = [datetime]::MinValue; Ultima = $null }
+    return @{ Cpu = @{}; Tratados = @{}; Silencio = @{}; Conteudo = @{}; ProxPersistencia = [datetime]::MinValue; Ultima = $null; Escondida = 0; FalhasInicio = @(); InicioEm = $null; InicioItens = 0; FalhaLog = $null }
 }
 
 # YARA que vem na aba Limpeza do Mais Detect: usa muita CPU enquanto varre. Só vale para o arquivo exato (SHA-256).
@@ -5127,10 +6599,122 @@ function Test-MDLimpezaYara {
     try { return (Get-MDSha256 $Caminho) -eq $script:MDLimpezaYara[$Base] } catch { return $false }
 }
 
+# Processos do Windows que mineradores usam de esconderijo (o programa verdadeiro é trocado na memória).
+$script:MDHollowHosts = @('svchost', 'conhost', 'notepad', 'dllhost', 'attrib', 'nslookup', 'dialer', 'regasm', 'regsvcs', 'vbc', 'msbuild', 'addinprocess',
+    'systeminfo', 'taskhost', 'taskhostw', 'runtimebroker', 'sihost', 'searchindexer', 'calc', 'mspaint', 'help', 'timeout')
+# Destes, nenhum conversa com a internet sozinho nem usa muita CPU em uso normal.
+$script:MDQuietHosts = @('conhost', 'notepad', 'attrib', 'nslookup', 'dialer', 'regasm', 'regsvcs', 'addinprocess', 'systeminfo', 'calc', 'mspaint', 'help', 'timeout')
+$script:MDPoolDomain = '(?i)(^|\.)((nicehash|minexmr|supportxmr|nanopool|moneroocean|2miners|f2pool|ethermine|unmineable|c3pool|hashvault|minergate|herominers|hashcity|xmrpool|zpool|prohashing|woolypooly|flexpool|hiveon|miningpoolhub|rplant|zergpool|monerohash|gntl|skypool|dwarfpool|crypto-pool|poolin|viabtc|antpool|ravenminer|k1pool|ekapool)\.(com|net|org|io|pro|me|stream|network|eu|xyz|fr|uk|to|co|cz|online)|donate\.(v2\.|ssl\.)?xmrig\.com)$'
+$script:MDDownloadPattern = '(?i)(downloadstring|downloadfile|downloaddata|invoke-webrequest|invoke-restmethod|\biwr\b|start-bitstransfer|certutil.{0,60}urlcache|bitsadmin.{0,60}transfer|mshta(\.exe)?["'']?\s+["'']?https?:)'
+$script:MDMinerTestFolder = 'TesteMaisDetect'
+
+function Expand-MDCommand {
+    # Junta à linha de comando o texto escondido em "powershell -enc <base64>".
+    param([string]$Linha)
+    if (-not $Linha) { return '' }
+    $r = $Linha
+    foreach ($m in [regex]::Matches($Linha, '(?i)\s[-/]e[a-z]*\s+["'']?([A-Za-z0-9+/=]{24,})')) {
+        try { $r += ' ' + [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups[1].Value)) } catch { }
+    }
+    return $r
+}
+
+function Get-MDProcessTable {
+    # Processos com caminho, linha de comando e tempo de CPU (100 ns). Se o WMI falhar, segue sem a linha de comando.
+    param([object]$Falhas)
+    $lista = @()
+    try { $lista = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine, ExecutablePath, KernelModeTime, UserModeTime -OperationTimeoutSec 30 -ErrorAction Stop | Where-Object { $_ }) }
+    catch { [void]$Falhas.Add("lista de processos pelo WMI: $($_.Exception.Message)") }
+    if ($lista.Count -ge 3) { return $lista }
+    if ($Falhas.Count -eq 0) { [void]$Falhas.Add('o WMI não devolveu os processos') }
+    return @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+        $cam = ''; $tmp = 0
+        try { $cam = [string]$_.Path } catch { }
+        try { $tmp = [long]$_.TotalProcessorTime.Ticks } catch { }
+        [pscustomobject]@{ ProcessId = $_.Id; Name = "$($_.ProcessName).exe"; CommandLine = ''; ExecutablePath = $cam; KernelModeTime = $tmp; UserModeTime = 0 }
+    })
+}
+
+function Get-MDOutboundConnection {
+    # Conexões abertas com endereços públicos: Pid, Ip, Porta.
+    param([object]$Falhas)
+    $brutas = @()
+    try {
+        $brutas = @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { [string]$_.State -eq 'Established' -or [string]$_.State -eq 'SynSent' } |
+            ForEach-Object { [pscustomobject]@{ Pid = [int]$_.OwningProcess; Ip = [string]$_.RemoteAddress; Porta = [int]$_.RemotePort } })
+    } catch {
+        # Plano B: netstat. O nome do estado muda com o idioma, então vale a porta remota diferente de 0.
+        try {
+            $brutas = @(& netstat.exe -ano 2>$null | ForEach-Object {
+                if ($_ -match '^\s*TCP\s+\S+\s+\[?([0-9A-Fa-f:.%]+?)\]?:(\d+)\s+\S.*\s(\d+)\s*$' -and [int]$Matches[2] -gt 0) { [pscustomobject]@{ Pid = [int]$Matches[3]; Ip = $Matches[1]; Porta = [int]$Matches[2] } }
+            })
+        } catch { [void]$Falhas.Add("conexões de rede: $($_.Exception.Message)") }
+    }
+    foreach ($b in $brutas) {
+        $ip = ConvertTo-MDCleanIp $b.Ip
+        if (-not $ip -or (Test-MDPrivateIp $ip)) { continue }
+        [pscustomobject]@{ Pid = $b.Pid; Ip = $ip; Porta = $b.Porta }
+    }
+}
+
+function Get-MDPoolAddress {
+    # Endereços de pool de mineração que esta máquina consultou (memória do DNS): IP -> nome. Pega pool na porta 443.
+    $r = @{}
+    if (-not (Test-MDCommand 'Get-DnsClientCache')) { return $r }
+    foreach ($d in @(Get-DnsClientCache -ErrorAction SilentlyContinue)) {
+        if (-not $d) { continue }
+        $n = [string]$d.Entry
+        if ($n -notmatch $script:MDPoolDomain) { continue }
+        $k = [string]$d.Data
+        if (-not $k) { $k = $n }
+        $r[$k] = $n
+    }
+    return $r
+}
+
+function Get-MDFileMark {
+    # Examina o arquivo por dentro, uma vez por versão do arquivo. Devolve Marcas (texto), Quantas e Assinatura.
+    param([string]$Caminho, [hashtable]$Estado)
+    $chave = $Caminho
+    try { $fi = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop; $chave = "$Caminho|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)" } catch { return $null }
+    if ($Estado.Conteudo.ContainsKey($chave)) { return $Estado.Conteudo[$chave] }
+    $m = [string](Test-MDMinerFile $Caminho)
+    $n = 0
+    $sig = ''
+    if ($m) { $n = @($m -split ', ').Count; $sig = Get-MDFileSignature $Caminho }
+    # Programa assinado pode citar mineração (antivírus, por exemplo): não conta.
+    if ($sig -eq 'Valida') { $m = ''; $n = 0 }
+    $r = @{ Marcas = $m; Quantas = $n; Assinatura = $sig }
+    $Estado.Conteudo[$chave] = $r
+    return $r
+}
+
+function Test-MDMinerConfig {
+    # config.json de minerador (XMRig e parecidos) ao lado do programa: pega o arquivo compactado, sem textos dentro.
+    param([string]$Caminho)
+    try {
+        $arq = Join-Path (Split-Path -Parent $Caminho) 'config.json'
+        if (-not [IO.File]::Exists($arq) -or (New-Object IO.FileInfo($arq)).Length -gt 200KB) { return $false }
+        $t = [IO.File]::ReadAllText($arq)
+        return ($t -match '"pools"\s*:' -and $t -match '"(donate-level|randomx|rig-id|algo|coin)"\s*:')
+    } catch { return $false }
+}
+
+function Write-MDMiningReport {
+    # O que foi verificado, para o painel mostrar (mineracao.json).
+    param([object]$Info)
+    $arq = Join-Path (Get-MDDataPath) 'mineracao.json'
+    try {
+        [IO.File]::WriteAllText("$arq.tmp", (ConvertTo-Json -Compress -InputObject $Info -Depth 5), (New-Object Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath "$arq.tmp" -Destination $arq -Force -ErrorAction Stop
+    } catch { Write-MDLog "Mineração: não gravei o resumo da verificação: $($_.Exception.Message)" }
+}
+
 function Get-MDMiningScan {
     <#
         Varredura dos processos em execução (chamada a cada minuto pela Sentinela).
-        Devolve as detecções: Pid, Nome, Caminho, Motivo, Forte, Ips (do pool).
+        Devolve as detecções: Pid, Nome, Caminho, Motivo, Forte, Ips (do pool), Prova.
+        Não depende da CPU: minerador costuma se limitar a 50% ou menos para não ser notado.
     #>
     param([hashtable]$Estado, [object]$Policy)
     $cfg = $Policy.Mineracao
@@ -5138,106 +6722,270 @@ function Get-MDMiningScan {
     $minutos = [int]$cfg.CpuMinutos
     $permitidos = @(@($cfg.ProcessosPermitidos) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension(([string]$_)).ToLower() })
     $agora = Get-Date
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
     $nCpu = [Environment]::ProcessorCount
     if ($nCpu -lt 1) { $nCpu = 1 }
-
-    $pool = @{}
-    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
-        if ($script:MDPoolPorts -notcontains [int]$c.RemotePort) { continue }
-        $ip = ConvertTo-MDCleanIp ([string]$c.RemoteAddress)
-        if (-not $ip -or (Test-MDPrivateIp $ip)) { continue }
-        $k = [int]$c.OwningProcess
-        if (-not $pool.ContainsKey($k)) { $pool[$k] = New-Object System.Collections.Generic.List[string] }
-        $item = "${ip}:$($c.RemotePort)"
-        if (-not $pool[$k].Contains($item)) { $pool[$k].Add($item) }
+    $falhas = New-Object System.Collections.ArrayList
+    $saida = New-Object System.Collections.Generic.List[object]
+    $detectar = {
+        param($id, $nome, $caminho, $motivo, $forte, $ips, $pct, $prova)
+        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = @($ips); Cpu = [int]$pct; Prova = $prova })
     }
 
-    $saida = New-Object System.Collections.Generic.List[object]
-    $vistos = @{}
-    $procs = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine, ExecutablePath, KernelModeTime, UserModeTime -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)
+    # Conexões: porta de pool, ou endereço que o DNS ligou a um pool conhecido (qualquer porta)
+    $dns = @{}
+    try { $dns = Get-MDPoolAddress } catch { [void]$falhas.Add("consultas de DNS: $($_.Exception.Message)") }
+    $porta = @{}; $nomePool = @{}; $externas = @{}; $nCon = 0
+    foreach ($c in @(Get-MDOutboundConnection -Falhas $falhas)) {
+        $nCon++
+        $k = $c.Pid
+        $externas[$k] = 1 + [int]$externas[$k]
+        $item = "$($c.Ip):$($c.Porta)"
+        if ($script:MDPoolPorts -contains $c.Porta) { $porta[$k] = @(@($porta[$k]) + $item | Where-Object { $_ } | Select-Object -Unique) }
+        if ($dns.ContainsKey($c.Ip)) {
+            $nomePool[$k] = @(@($nomePool[$k]) + "$item ($($dns[$c.Ip]))" | Where-Object { $_ } | Select-Object -Unique)
+            if ($c.Porta -ne 443 -and $c.Porta -ne 80) { $porta["dns$k"] = $true }
+        }
+    }
+
+    # 1a passada: uso de CPU de todos os processos desde a última varredura
+    $procs = @(Get-MDProcessTable -Falhas $falhas)
+    $vistos = @{}; $soma = 0.0; $ocioso = -1.0; $temVirtual = $false
+    foreach ($p in $procs) {
+        $id = [int]$p.ProcessId
+        $nome = [string]$p.Name
+        $vistos[$id] = $true
+        if ($nome -ieq 'vmms.exe' -or $nome -ieq 'vmcompute.exe') { $temVirtual = $true }
+        $tempo = [long]$p.KernelModeTime + [long]$p.UserModeTime
+        $pct = 0.0; $altos = 0; $medios = 0
+        $ant = $Estado.Cpu[$id]
+        if ($ant -and $ant.Nome -eq $nome) {
+            $decorrido = ($agora - $ant.Quando).Ticks
+            if ($decorrido -gt 0) { $pct = 100.0 * ($tempo - $ant.Tempo) / ($decorrido * $nCpu) }
+            if ($pct -ge $limite) { $altos = $ant.Altos + 1 }
+            if ($pct -ge 25) { $medios = [int]$ant.Medios + 1 }
+        } elseif ($Estado.Ultima -and $id -gt 4) {
+            $dec = ($agora - $Estado.Ultima).Ticks
+            if ($dec -gt 0) { $soma += [Math]::Min(100.0, 100.0 * $tempo / ($dec * $nCpu)) }
+        }
+        $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = $altos; Medios = $medios; Pct = $pct }
+        if ($id -eq 0) { if ($ant) { $ocioso = $pct } } else { $soma += $pct }
+    }
+
+    # 2a passada: cada processo
+    $exame = New-Object System.Collections.Generic.List[object]
     foreach ($p in $procs) {
         $id = [int]$p.ProcessId
         if ($id -le 4 -or $id -eq $PID) { continue }
-        $vistos[$id] = $true
         $nome = [string]$p.Name
         $base = [IO.Path]::GetFileNameWithoutExtension($nome).ToLower()
         if ($permitidos -contains $base) { continue }
         $caminho = [string]$p.ExecutablePath
         if (Test-MDLimpezaYara $base $caminho) { continue }
-        # Processo do Windows de verdade sai aqui; svchost.exe ou explorer.exe rodando de outra pasta é disfarce.
+        $linha = [string]$p.CommandLine
+        $pct = $Estado.Cpu[$id].Pct; $altosAgora = $Estado.Cpu[$id].Altos; $medios = $Estado.Cpu[$id].Medios
+        $doWindows = ($caminho -and (Test-MDSystemPath $caminho))
+        $ips = @($porta[$id] | Where-Object { $_ })
+        $pools = @($nomePool[$id] | Where-Object { $_ })
+        $motivo = Test-MDMinerCommand -Nome $nome -Linha $linha
+
+        # Processo do Windows, na pasta do Windows: o arquivo é bom, mas a memória pode ter sido trocada por um minerador.
+        if ($doWindows -and ($script:MDHollowHosts -contains $base)) {
+            if ($motivo) { & $detectar $id $nome $caminho "processo do Windows usado como esconderijo: $motivo" $true $ips $pct 'Injetado'; continue }
+            if ($base -eq 'svchost' -and $linha -and $linha -notmatch '(?i)\s-k\s') { & $detectar $id $nome $caminho 'svchost.exe aberto sem os parâmetros normais do Windows: sinal de programa escondido dentro dele. Rode a aba Limpeza' $false $ips $pct ''; continue }
+            if (($script:MDQuietHosts -contains $base) -and [int]$externas[$id] -gt 0 -and $medios -ge 2) { & $detectar $id $nome $caminho "programa do Windows que não usa internet está conectado para fora com CPU em $([int]$pct)%: sinal de minerador escondido dentro dele. Rode a aba Limpeza" $false $ips $pct ''; continue }
+        }
+        # Processo essencial de verdade sai aqui; svchost.exe ou explorer.exe rodando de outra pasta é disfarce.
         $disfarce = $false
         if ($script:MDProtectedProcesses -contains $base) {
-            if (-not $caminho -or (Test-MDSystemPath $caminho)) { continue }
+            if (-not $caminho -or $doWindows) {
+                if ($ips.Count -gt 0 -or $pools.Count -gt 0) { & $detectar $id $nome $caminho "processo do Windows conectado a pool de mineração ($(@($pools + $ips) -join ', ')): rode a aba Limpeza" $false $ips $pct '' }
+                continue
+            }
             $disfarce = $true
         }
 
-        # CPU desde a última varredura (KernelModeTime/UserModeTime em unidades de 100 ns)
-        $tempo = [long]$p.KernelModeTime + [long]$p.UserModeTime
-        $pct = 0.0
-        $ant = $Estado.Cpu[$id]
-        if ($ant -and $ant.Nome -eq $nome) {
-            $decorrido = ($agora - $ant.Quando).Ticks
-            if ($decorrido -gt 0) { $pct = 100.0 * ($tempo - $ant.Tempo) / ($decorrido * $nCpu) }
-            $altos = 0
-            if ($pct -ge $limite) { $altos = $ant.Altos + 1 }
-            $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = $altos }
-        } else {
-            $Estado.Cpu[$id] = @{ Nome = $nome; Tempo = $tempo; Quando = $agora; Altos = 0 }
-        }
-        $altosAgora = $Estado.Cpu[$id].Altos
-        $ips = @()
-        if ($pool.ContainsKey($id)) { $ips = $pool[$id].ToArray() }
-
-        $motivo = Test-MDMinerCommand -Nome $nome -Linha ([string]$p.CommandLine)
         $forte = [bool]$motivo
         $prova = ''
         if ($forte) {
             $prova = 'Linha'
-            if ($script:MDMinerNames -contains $base) { $prova = 'Nome' }
+            if ($motivo -like 'programa de mineração conhecido*') { $prova = 'Nome' }
         }
-        # CPU alta em pasta onde qualquer um grava: olha dentro do arquivo (minerador com nome trocado). Uma vez por arquivo.
-        if (-not $forte -and $altosAgora -ge 2 -and $caminho -and ($disfarce -or $ips.Count -gt 0 -or (Test-MDUserWritablePath $caminho) -or -not (Test-MDSystemPath $caminho)) -and ($script:MDHostPrograms -notcontains $base)) {
-            if (-not $Estado.Conteudo.ContainsKey($caminho)) {
-                $marcas = Test-MDMinerFile $caminho
-                # Programa assinado pode citar mineração (antivírus, por exemplo): não conta.
-                if ($marcas -and (Get-MDFileSignature $caminho) -eq 'Valida') { $marcas = '' }
-                $Estado.Conteudo[$caminho] = $marcas
-            }
-            if ($Estado.Conteudo[$caminho]) {
-                $forte = $true
-                $prova = 'Conteudo'
-                $motivo = "minerador com nome trocado (o arquivo contém: $($Estado.Conteudo[$caminho])), CPU em $([int]$pct)%"
-            }
-        }
+        $navegador = $script:MDBrowsers -contains $base
+        $interpretador = $script:MDHostPrograms -contains $base
         if (-not $forte -and $disfarce -and $altosAgora -ge 2) {
-            $forte = $true
-            $prova = 'Disfarce'
+            $forte = $true; $prova = 'Disfarce'
             $motivo = "programa com nome do Windows rodando fora da pasta do Windows, CPU em $([int]$pct)%"
         }
-        if (-not $motivo -and $disfarce) { $motivo = 'programa com nome do Windows rodando fora da pasta do Windows; confira' }
+        # Conectado a um pool conhecido pelo nome: vale em qualquer porta. Na 443 pede CPU junto (o endereço pode ser compartilhado).
+        if (-not $forte -and $pools.Count -gt 0 -and -not $navegador -and ($medios -ge 2 -or ($porta["dns$id"] -and -not $interpretador))) {
+            $forte = $true; $prova = 'Rede'; $ips = @($ips + @($pools | ForEach-Object { ($_ -split ' ')[0] }) | Select-Object -Unique)
+            $motivo = "conectado a pool de mineração: $($pools -join ', '), CPU em $([int]$pct)%"
+        }
         if (-not $forte -and $ips.Count -gt 0 -and $altosAgora -ge 2) {
-            $forte = $true
-            $prova = 'Rede'
+            $forte = $true; $prova = 'Rede'
             $motivo = "conexão a porta de pool de mineração ($($ips -join ', ')) com CPU em $([int]$pct)%"
         }
+        if (-not $forte -and $caminho -and -not $doWindows -and -not $interpretador -and (Test-MDMinerConfig $caminho)) {
+            if ($medios -ge 2) { $forte = $true; $prova = 'Linha'; $motivo = "arquivo de configuração de minerador (config.json com pools) ao lado do programa, CPU em $([int]$pct)%" }
+            elseif (-not $motivo) { $motivo = 'arquivo de configuração de minerador (config.json com pools) ao lado do programa; confira' }
+        }
+        if (-not $motivo -and $disfarce) { $motivo = 'programa com nome do Windows rodando fora da pasta do Windows; confira' }
+        if (-not $motivo -and $pools.Count -gt 0 -and -not $navegador) { $motivo = "conectado a endereço de pool de mineração ($($pools -join ', ')); confira o programa" }
         if (-not $motivo -and $ips.Count -gt 0) { $motivo = "conexão a porta usada por pools de mineração ($($ips -join ', ')); confira o programa" }
         if (-not $motivo -and $altosAgora -ge $minutos -and (Test-MDUserWritablePath $caminho)) {
             $motivo = "CPU acima de $([int]$limite)% há $altosAgora min, rodando de pasta de usuário/temporária; pode ser mineração escondida"
         }
-        if (-not $motivo) { continue }
-        $saida.Add([pscustomobject]@{ Pid = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Forte = $forte; Ips = $ips; Cpu = [int]$pct; Prova = $prova })
+        if (-not $motivo -and $medios -ge $minutos -and $caminho -and -not $doWindows -and -not $interpretador -and [int]$externas[$id] -gt 0 -and (Get-MDFileSignature $caminho) -eq 'Invalida') {
+            $motivo = "programa sem assinatura usando $([int]$pct)% da CPU há $medios min e conectado à internet; confira se é um sistema seu"
+        }
+        # Ainda não é certeza: o exame do arquivo por dentro decide (abaixo).
+        if (-not $forte -and $caminho -and -not $doWindows -and -not $interpretador) {
+            $peso = $pct
+            if ($disfarce -or $ips.Count -gt 0 -or $pools.Count -gt 0) { $peso += 500 }
+            if (Test-MDUserWritablePath $caminho) { $peso += 200 }
+            $exame.Add([pscustomobject]@{ Peso = $peso; Id = $id; Nome = $nome; Caminho = $caminho; Motivo = $motivo; Ips = $ips; Pct = $pct; Medios = $medios })
+            continue
+        }
+        if ($motivo) { & $detectar $id $nome $caminho $motivo $forte $ips $pct $prova }
     }
+
+    # Exame por dentro de TODO programa fora da pasta do Windows. Cada arquivo é lido uma vez; o que não couber em 10 s fica para o próximo minuto.
+    $fila = 0
+    foreach ($e in @($exame | Sort-Object Peso -Descending)) {
+        $m = $null
+        if ($relogio.Elapsed.TotalSeconds -lt 10) { $m = Get-MDFileMark -Caminho $e.Caminho -Estado $Estado } else { $fila++ }
+        if ($m -and $m.Quantas -ge 3) {
+            # Sem CPU alta pede mais certeza: 4 marcas e nenhuma assinatura.
+            if (($m.Quantas -ge 4 -and $m.Assinatura -eq 'Invalida') -or $e.Medios -ge 2) {
+                & $detectar $e.Id $e.Nome $e.Caminho "minerador com nome trocado (o arquivo contém: $($m.Marcas)), CPU em $([int]$e.Pct)%" $true $e.Ips $e.Pct 'Conteudo'
+                continue
+            }
+            & $detectar $e.Id $e.Nome $e.Caminho "o arquivo tem marcas de minerador ($($m.Marcas)); confira" $false $e.Ips $e.Pct ''
+            continue
+        }
+        if ($e.Motivo) { & $detectar $e.Id $e.Nome $e.Caminho $e.Motivo $false $e.Ips $e.Pct '' }
+    }
+
+    # CPU ocupada que nenhum processo visível explica: minerador escondido por rootkit. Em servidor Hyper-V a conta não vale.
+    $total = -1
+    if ($ocioso -ge 0) {
+        $total = [int][Math]::Max(0.0, [Math]::Min(100.0, 100.0 - $ocioso))
+        if (-not $temVirtual -and $nCpu -lt 64 -and ($total - $soma) -ge 40) { $Estado.Escondida = 1 + [int]$Estado.Escondida } else { $Estado.Escondida = 0 }
+        if ($Estado.Escondida -ge 10) { & $detectar 0 'processo escondido' '' "a CPU está em $total%, mas os programas visíveis somam só $([int]$soma)%: pode haver um programa escondido do Windows. Rode a aba Limpeza" $false @() $total '' }
+    }
+
     # Serviço, tarefa ou inicialização de mineração (mesmo parado): na partida e a cada 30 min.
     if ($agora -ge $Estado.ProxPersistencia) {
         $Estado.ProxPersistencia = $agora.AddMinutes(30)
-        try { foreach ($i in @(Get-MDMinerPersistence -Policy $Policy)) { $saida.Add($i) } }
-        catch { Write-MDLog "Mineração: falha ao conferir serviços e tarefas: $($_.Exception.Message)" }
+        $Estado.FalhasInicio = New-Object System.Collections.ArrayList
+        try { foreach ($i in @(Get-MDMinerPersistence -Policy $Policy -Estado $Estado)) { $saida.Add($i) } }
+        catch {
+            [void]$Estado.FalhasInicio.Add("serviços e tarefas: $($_.Exception.Message)")
+            Write-MDLog "Mineração: falha ao conferir serviços e tarefas: $($_.Exception.Message)"
+        }
+        $Estado.InicioEm = $agora
     }
     foreach ($k in @($Estado.Cpu.Keys)) { if (-not $vistos.ContainsKey($k)) { $Estado.Cpu.Remove($k) } }
     foreach ($k in @($Estado.Silencio.Keys)) { if ($Estado.Silencio[$k] -lt $agora) { $Estado.Silencio.Remove($k) } }
     foreach ($k in @($Estado.Tratados.Keys)) { if ($Estado.Tratados[$k] -lt $agora.AddDays(-1)) { $Estado.Tratados.Remove($k) } }
+    if ($Estado.Conteudo.Count -gt 5000) { $Estado.Conteudo.Clear() }
     $Estado.Ultima = $agora
+
+    # Resumo para o painel
+    $top = New-Object System.Collections.ArrayList
+    foreach ($p in @($procs | Where-Object { [int]$_.ProcessId -gt 0 -and $Estado.Cpu.ContainsKey([int]$_.ProcessId) } | Sort-Object { $Estado.Cpu[[int]$_.ProcessId].Pct } -Descending | Select-Object -First 5)) {
+        $id = [int]$p.ProcessId
+        $t = New-Object System.Collections.Specialized.OrderedDictionary
+        $t.Add('Nome', [string]$p.Name); $t.Add('Pid', $id); $t.Add('Caminho', [string]$p.ExecutablePath)
+        $t.Add('Cpu', [Math]::Round([double]$Estado.Cpu[$id].Pct, 1)); $t.Add('Externas', [int]$externas[$id])
+        [void]$top.Add($t)
+    }
+    $sus = New-Object System.Collections.ArrayList
+    foreach ($s in @($saida | Select-Object -First 10)) { [void]$sus.Add("$($s.Nome) (PID $($s.Pid)): $($s.Motivo)") }
+    foreach ($f in @($Estado.FalhasInicio)) { if ($f) { [void]$falhas.Add($f) } }
+    $inicioEm = ''
+    if ($Estado.InicioEm) { $inicioEm = $Estado.InicioEm.ToString('o') }
+    $r = New-Object System.Collections.Specialized.OrderedDictionary
+    $r.Add('Quando', $agora.ToString('o')); $r.Add('Processos', $procs.Count); $r.Add('Conexoes', $nCon)
+    $r.Add('Examinados', $Estado.Conteudo.Count); $r.Add('NaFila', $fila); $r.Add('Inicializacao', [int]$Estado.InicioItens); $r.Add('InicializacaoEm', $inicioEm)
+    $r.Add('Cpu', $total); $r.Add('Segundos', [Math]::Round($relogio.Elapsed.TotalSeconds, 1)); $r.Add('Top', $top); $r.Add('Suspeitos', $sus); $r.Add('Falhas', $falhas)
+    Write-MDMiningReport $r
+    # Falha não pode passar em silêncio: vai para o registro (1 vez por hora).
+    if ($falhas.Count -gt 0 -and (-not $Estado.FalhaLog -or $agora -ge $Estado.FalhaLog)) { $Estado.FalhaLog = $agora.AddHours(1); Write-MDLog "Mineração: verificação incompleta: $($falhas -join '; ')" }
     return $saida.ToArray()
+}
+
+function Start-MDMinerTest {
+    <#
+    .SYNOPSIS
+        Teste do vigia de mineração com dois programas inofensivos (cópias do cmd.exe paradas, sem usar CPU nem internet):
+        um com nome de minerador e outro com nome comum e textos de minerador dentro do arquivo.
+    #>
+    [CmdletBinding()]
+    param()
+    $pol = Import-MDPolicy
+    if (-not [bool]$pol.Mineracao.Ativo) { throw 'A vigia de mineração está desligada. Ligue em Alterar configuração.' }
+    if (-not [bool]$pol.Remocao.Ativo) { throw 'A remoção automática está desligada na política.' }
+    if (-not (Get-MDSentinelStatus).Rodando) { throw 'O monitor em segundo plano não está rodando. Sem ele nenhum minerador é pego.' }
+    $pasta = Join-Path $env:ProgramData $script:MDMinerTestFolder
+    [void][IO.Directory]::CreateDirectory($pasta)
+    $cmd = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
+    $b = [IO.File]::ReadAllBytes($cmd)
+    $sufixo = (New-MDId).Substring(0, 6)
+    # Os bytes no fim mudam o arquivo a cada teste: restaurar um teste antigo não libera o próximo.
+    $marca = [Text.Encoding]::ASCII.GetBytes(" teste-$sufixo ")
+    $textos = [Text.Encoding]::ASCII.GetBytes(" stratum+tcp:// donate-level xmrig randomx cryptonight mining.subscribe TESTE DO MAIS DETECT ")
+    $itens = @()
+    foreach ($x in @(@('Minerador conhecido (xmrig.exe)', 'xmrig.exe', $marca), @('Minerador com nome trocado e sem usar CPU', "atualizador-$sufixo.exe", ($textos + $marca)))) {
+        $arq = Join-Path $pasta $x[1]
+        $it = [pscustomobject]@{ Rotulo = $x[0]; Caminho = $arq; Processo = $null; Inicio = (Get-Date); Resultado = ''; Segundos = 0; Detalhe = '' }
+        try {
+            [IO.File]::WriteAllBytes($arq, [byte[]]($b + $x[2]))
+            $si = New-Object Diagnostics.ProcessStartInfo
+            $si.FileName = $arq; $si.Arguments = '/q /k'; $si.UseShellExecute = $false; $si.CreateNoWindow = $true; $si.WorkingDirectory = $pasta
+            $si.RedirectStandardInput = $true   # fica parado esperando um texto que nunca vem
+            $it.Inicio = Get-Date
+            $it.Processo = [Diagnostics.Process]::Start($si)
+        } catch { $it.Resultado = 'Barrado'; $it.Detalhe = "Não consegui abrir o programa de teste (outro antivírus pode ter barrado): $($_.Exception.Message)" }
+        $itens += $it
+    }
+    Write-MDLog 'Teste do vigia de mineração iniciado pelo painel.'
+    return [pscustomobject]@{ Pasta = $pasta; Inicio = (Get-Date); Itens = $itens; Fim = $false }
+}
+
+function Update-MDMinerTest {
+    # Confere o andamento do teste. No fim (ou após 4 minutos) fecha o que sobrou e apaga a pasta.
+    param([Parameter(Mandatory)][object]$Teste)
+    if ($Teste.Fim) { return $Teste }
+    $venceu = ((Get-Date) - $Teste.Inicio).TotalSeconds -gt 240
+    $acoes = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' })
+    foreach ($i in $Teste.Itens) {
+        if ($i.Resultado) { continue }
+        $vivo = ($i.Processo -and -not $i.Processo.HasExited)
+        $existe = Test-Path -LiteralPath $i.Caminho
+        $seg = [int]((Get-Date) - $i.Inicio).TotalSeconds
+        $a = @($acoes | Where-Object { [string]$_.Alvo -ieq $i.Caminho } | Select-Object -Last 1)
+        if (-not $vivo -and -not $existe -and $a.Count -gt 0) {
+            $i.Resultado = 'Pego'
+            try { $i.Segundos = [int][Math]::Max(1, (([datetime]$a[0].CriadoEm) - $i.Inicio).TotalSeconds) } catch { $i.Segundos = $seg }
+            $i.Detalhe = [string]$a[0].Motivo
+        } elseif (-not $vivo -and $seg -gt 25 -and $a.Count -eq 0) {
+            $i.Resultado = 'Barrado'; $i.Segundos = $seg; $i.Detalhe = 'O programa de teste foi fechado, mas não pelo Mais Detect. Provavelmente outro antivírus agiu antes.'
+        } elseif ($venceu) {
+            $i.Resultado = 'Falhou'; $i.Segundos = $seg; $i.Detalhe = 'O Mais Detect não removeu o programa de teste em 4 minutos. Mande o registro da proteção para análise.'
+        }
+    }
+    if (@($Teste.Itens | Where-Object { -not $_.Resultado }).Count -eq 0) {
+        $Teste.Fim = $true
+        foreach ($i in $Teste.Itens) {
+            if ($i.Processo) { try { if (-not $i.Processo.HasExited) { $i.Processo.Kill(); [void]$i.Processo.WaitForExit(3000) } } catch { }; $i.Processo.Dispose(); $i.Processo = $null }
+            Remove-Item -LiteralPath $i.Caminho -Force -ErrorAction SilentlyContinue
+        }
+        Remove-Item -LiteralPath $Teste.Pasta -Force -ErrorAction SilentlyContinue
+        Write-MDLog "Teste do vigia de mineração: $(@($Teste.Itens | ForEach-Object { "$($_.Rotulo) = $($_.Resultado) em $($_.Segundos) s" }) -join '; ')."
+    }
+    return $Teste
 }
 
 function Invoke-MDMiningResponse {
@@ -5253,7 +7001,10 @@ function Invoke-MDMiningResponse {
     if (-not $Estado) { $Estado = New-MDMiningState }
     $cfg = $Policy.Mineracao
     $d = $Deteccao
-    $quem = "$($d.Nome) (PID $($d.Pid))"
+    $estagio = Get-MDRuleStage -Id 27 -Policy $Policy
+    if ($estagio -eq 'Desligado') { return $false }
+    $quem = [string]$d.Nome
+    if ([int]$d.Pid -gt 0) { $quem += " (PID $($d.Pid))" }
     if ($d.Caminho) { $quem += " em $($d.Caminho)" }
     $agora = Get-Date
     $base = ''
@@ -5262,7 +7013,7 @@ function Invoke-MDMiningResponse {
     $prova = ''
     if ($d.PSObject.Properties.Name -contains 'Prova') { $prova = [string]$d.Prova }
     if (-not $prova -and $d.Forte) {
-        if ($script:MDMinerNames -contains $base) { $prova = 'Nome' } else { $prova = 'Linha' }
+        if ([string]$d.Motivo -like 'programa de mineração conhecido*') { $prova = 'Nome' } else { $prova = 'Linha' }
     }
     $item = ''
     if ($d.PSObject.Properties.Name -contains 'Item') { $item = [string]$d.Item }
@@ -5270,17 +7021,28 @@ function Invoke-MDMiningResponse {
     $soAlerta = ($prova -eq 'Linha' -and -not $item -and $script:MDBrowsers -contains $base)
     # Programa da pasta do Windows nunca é suspenso nem bloqueado: só alerta. Exceção: interpretador (powershell, cmd...)
     # com linha de comando de mineração é fechado, sem mexer no arquivo dele.
-    if ($d.Forte -and $d.Caminho -and (Test-MDSystemPath $d.Caminho) -and -not ($prova -eq 'Linha' -and ($item -or $script:MDShellHosts -contains $base))) { $soAlerta = $true }
+    if ($d.Forte -and $d.Caminho -and (Test-MDSystemPath $d.Caminho) -and -not ($prova -eq 'Linha' -and ($item -or $script:MDShellHosts -contains $base)) -and $prova -ne 'Injetado') { $soAlerta = $true }
+    # Só a porta de rede não condena programa com assinatura válida (banco de dados, sistema da empresa).
+    if ($d.Forte -and $prova -eq 'Rede' -and $d.Caminho -and (Get-MDFileSignature $d.Caminho) -eq 'Valida') { $soAlerta = $true }
     if ($soAlerta) {
-        $motivoWin = [string]$d.Motivo + ' (programa do Windows ou navegador: só alerta)'
+        $motivoWin = [string]$d.Motivo + ' (programa do Windows, navegador ou assinado: só alerta)'
         $d = [pscustomobject]@{ Pid = $d.Pid; Nome = $d.Nome; Caminho = $d.Caminho; Motivo = $motivoWin; Forte = $false; Ips = $d.Ips; Cpu = $d.Cpu }
     }
 
-    if (-not $d.Forte) {
-        $chave = "fraco|$($d.Nome)|$($d.Caminho)"
+    if ($d.Forte -and $estagio -eq 'Observar') {
+        $chave = "obs|$($d.Nome)|$($d.Caminho)|$item"
         if ($Estado.Silencio.ContainsKey($chave)) { return $false }
         $Estado.Silencio[$chave] = $agora.AddHours(6)
-        Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Alerta' -Mensagem "Possível mineração de criptomoeda: $quem - $($d.Motivo). Só alerta." | Out-Null
+        Write-MDAlert -Tipo 'Mineracao' -Regra 27 -Gravidade 'Critico' -Acao 'Só observou' -Mensagem "Mineração de criptomoeda: $quem - $($d.Motivo). Regra em Observar: o programa continua rodando." | Out-Null
+        return $true
+    }
+
+    if (-not $d.Forte) {
+        $chave = "fraco|$($d.Nome)|$($d.Caminho)|$item"
+        if ($Estado.Silencio.ContainsKey($chave)) { return $false }
+        $Estado.Silencio[$chave] = $agora.AddHours(6)
+        if ($item) { $Estado.Silencio[$chave] = $agora.AddDays(7) }
+        Write-MDAlert -Tipo 'Mineracao' -Regra 27 -Gravidade 'Alerta' -Mensagem "Possível mineração de criptomoeda: $quem - $($d.Motivo). Só alerta." | Out-Null
         return $true
     }
 
@@ -5294,7 +7056,13 @@ function Invoke-MDMiningResponse {
     # quando a mineração está na linha de comando e só suspenso quando a suspeita é pela porta.
     $resolvido = $false
     $arquivoFora = $false
-    if ([bool]$Policy.Remocao.Ativo) {
+    if ($prova -eq 'Injetado') {
+        # O arquivo é do Windows e fica. Só este processo, que virou minerador, é fechado.
+        if ([bool]$Policy.Remocao.Ativo) {
+            try { Stop-Process -Id $d.Pid -Force -ErrorAction Stop; $acoes.Add('processo fechado (o arquivo é do Windows e foi mantido; rode a aba Limpeza para achar quem o abre)'); $resolvido = $true }
+            catch { Write-MDLog "Mineração: falha ao fechar ${quem}: $($_.Exception.Message)" }
+        }
+    } elseif ([bool]$Policy.Remocao.Ativo) {
         try {
             $dec = Get-MDRemovalDecision -Caminho $d.Caminho -Prova $prova -Policy $Policy
             if ($dec.Remover -or $prova -eq 'Linha' -or $prova -eq 'Nome') {
@@ -5331,7 +7099,7 @@ function Invoke-MDMiningResponse {
                     -Description "Cliente=$($Policy.ClientId); Motivo=$($d.Motivo)" -Direction Outbound -Action Block -Program $d.Caminho -Profile Any -ErrorAction Stop | Out-Null
                 $regras.Add($n1)
             }
-            $ipsPool = @($d.Ips | ForEach-Object { ([string]$_ -split ':')[0] } | Where-Object { $_ } | Select-Object -Unique)
+            $ipsPool = @($d.Ips | ForEach-Object { [string]$_ -replace ':\d+$', '' } | Where-Object { $_ } | Select-Object -Unique)
             if ($ipsPool.Count -gt 0) {
                 $n2 = New-MDRuleName -ClientId $Policy.ClientId -Kind 'MineracaoPool'
                 New-NetFirewallRule -Name $n2 -DisplayName 'Mais Detect: mineração - pool' -Group $script:MDRuleGroup `
@@ -5353,7 +7121,9 @@ function Invoke-MDMiningResponse {
     $chaveAviso = "aviso|$($d.Nome)|$($d.Caminho)|$item"
     if ($Estado.Silencio.ContainsKey($chaveAviso) -and $Estado.Silencio[$chaveAviso] -gt $agora) { return $true }
     $Estado.Silencio[$chaveAviso] = $agora.AddMinutes(10)
-    Write-MDAlert -Tipo 'Mineracao' -Gravidade 'Critico' -Mensagem "Mineração de criptomoeda: $quem - $($d.Motivo). $feito." -Referencia ($refs -join ',') | Out-Null
+    $rotulo = 'Mineração de criptomoeda'
+    if ([string]$d.Caminho -like "*\$($script:MDMinerTestFolder)\*") { $rotulo = 'TESTE do vigia de mineração' }
+    Write-MDAlert -Tipo 'Mineracao' -Regra 27 -Gravidade 'Critico' -Mensagem "${rotulo}: $quem - $($d.Motivo). $feito." -Referencia ($refs -join ',') | Out-Null
     Write-MDLog "Mineração detectada: $quem - $($d.Motivo) ($feito)."
     return $true
 }
@@ -5374,10 +7144,19 @@ function Get-MDMiningStatus {
     if ($ultimo.Count -gt 0) { $ultimoAlerta = $ultimo[0] }
     $arr = $respostas.ToArray()
     $permitidos = @($cfg.ProcessosPermitidos)
+    # O que o vigia conferiu na última rodada (a Sentinela grava a cada minuto)
+    $verif = $null; $verifSeg = -1
+    $arqV = Join-Path (Get-MDDataPath) 'mineracao.json'
+    if (Test-Path -LiteralPath $arqV) {
+        try {
+            $verif = [IO.File]::ReadAllText($arqV) | ConvertFrom-Json
+            $verifSeg = [int]((Get-Date) - (Get-Item -LiteralPath $arqV -Force).LastWriteTime).TotalSeconds
+        } catch { $verif = $null }
+    }
     return [pscustomobject]@{
         Ativo = [bool]$cfg.Ativo; SuspenderProcesso = [bool]$cfg.SuspenderProcesso; BloquearPool = [bool]$cfg.BloquearPool
         CpuLimite = $cfg.CpuLimite; CpuMinutos = $cfg.CpuMinutos; ProcessosPermitidos = $permitidos
-        RespostasAtivas = $arr; UltimoAlerta = $ultimoAlerta
+        RespostasAtivas = $arr; UltimoAlerta = $ultimoAlerta; Verificacao = $verif; VerificacaoSegundos = $verifSeg
     }
 }
 
@@ -5405,6 +7184,7 @@ function Test-MDSystemPath {
     # Pasta do Windows (ou do Defender), onde nada é apagado. Subpastas usadas para esconder programa não contam.
     param([string]$Caminho)
     if (-not $Caminho) { return $false }
+    if (Test-MDOwnProgram $Caminho) { return $true }   # antes era o powershell.exe, que fica na pasta do Windows
     $c = ([string]$Caminho).ToLower()
     $win = 'c:\windows'
     if ($env:windir) { $win = ([string]$env:windir).TrimEnd('\').ToLower() }
@@ -5511,10 +7291,35 @@ function Get-MDExeFromCommand {
     return ($c -split '\s+')[0]
 }
 
+$script:MDPersistNames = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização'; 'WMI' = 'gatilho do WMI' }
+
 function New-MDPersistItem {
     param([string]$Tipo, [string]$Nome, [string]$Comando, [string]$Local = '', [int]$ProcessId = 0, [string]$Extra = '')
     $exe = Get-MDExeFromCommand $Comando
     return [pscustomobject]@{ Tipo = $Tipo; Nome = $Nome; Comando = $Comando; Local = $Local; Pid = $ProcessId; Extra = $Extra; Exe = $exe }
+}
+
+function Get-MDAllTask {
+    # Todas as tarefas do Windows. Se os comandos falharem ou vierem vazios, lê pela interface COM (inclui as ocultas).
+    $l = @()
+    try { $l = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_ }) } catch { }
+    if ($l.Count -gt 0) { return $l }
+    $r = New-Object System.Collections.Generic.List[object]
+    try {
+        $fila = New-Object System.Collections.Queue
+        $fila.Enqueue((Connect-MDTaskService).GetFolder('\'))
+        while ($fila.Count -gt 0) {
+            $p = $fila.Dequeue()
+            foreach ($s in @($p.GetFolders(0))) { if ($s) { $fila.Enqueue($s) } }
+            foreach ($t in @($p.GetTasks(1))) {
+                if (-not $t) { continue }
+                $ac = @()
+                foreach ($a in @($t.Definition.Actions)) { if ($a -and [int]$a.Type -eq 0) { $ac += [pscustomobject]@{ Execute = [string]$a.Path; Arguments = [string]$a.Arguments } } }
+                $r.Add([pscustomobject]@{ TaskName = [string]$t.Name; TaskPath = ([string]$p.Path).TrimEnd('\') + '\'; Actions = $ac })
+            }
+        }
+    } catch { Write-MDLog "Mineração: não consegui listar as tarefas do Windows: $($_.Exception.Message)" }
+    return $r.ToArray()
 }
 
 function Get-MDPersistItem {
@@ -5537,12 +7342,21 @@ function Get-MDPersistItem {
         }
         $saida.Add((New-MDPersistItem -Tipo 'Servico' -Nome ([string]$s.Name) -Comando $cmd -Local ([string]$s.PathName) -ProcessId ([int]$s.ProcessId) -Extra ([string]$s.DisplayName)))
     }
-    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+    foreach ($t in @(Get-MDAllTask)) {
         if (-not $t -or [string]$t.TaskPath -like '\MaisDetect\*') { continue }
         foreach ($a in @($t.Actions)) {
             if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'Execute') -or -not $a.Execute) { continue }
             $ex = ([string]$a.Execute).Trim('"')
             $saida.Add((New-MDPersistItem -Tipo 'Tarefa' -Nome ([string]$t.TaskName) -Comando "`"$ex`" $($a.Arguments)" -Local ([string]$t.TaskPath)))
+        }
+    }
+    # Gatilhos permanentes do WMI: jeito comum de minerador sem arquivo voltar depois de fechado.
+    foreach ($classe in 'CommandLineEventConsumer', 'ActiveScriptEventConsumer') {
+        foreach ($w in @(Get-CimInstance -Namespace 'root/subscription' -ClassName $classe -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+            if (-not $w) { continue }
+            $cw = ''
+            foreach ($campo in 'ExecutablePath', 'CommandLineTemplate', 'ScriptFileName', 'ScriptText') { if (($w.PSObject.Properties.Name -contains $campo) -and $w.$campo) { $cw += " $($w.$campo)" } }
+            if ($cw) { $saida.Add((New-MDPersistItem -Tipo 'WMI' -Nome ([string]$w.Name) -Comando $cw.Trim() -Local $classe)) }
         }
     }
     $raizes = New-Object System.Collections.Generic.List[string]
@@ -5601,8 +7415,22 @@ function Remove-MDPersistItem {
         $xml = ''
         try { $xml = [string](Export-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction Stop) } catch { $xml = '' }
         $dados.Add('Xml', $xml)
-        Stop-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -Confirm:$false -ErrorAction Stop
+        try {
+            Stop-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $i.Nome -TaskPath $i.Local -Confirm:$false -ErrorAction Stop
+        } catch {
+            $pc = ([string]$i.Local).TrimEnd('\')
+            if (-not $pc) { $pc = '\' }
+            $dir = (Connect-MDTaskService).GetFolder($pc)
+            if (-not $xml) { try { $dados['Xml'] = [string]$dir.GetTask($i.Nome).Xml } catch { } }
+            try { $dir.GetTask($i.Nome).Stop(0) } catch { }
+            $dir.DeleteTask($i.Nome, 0)
+        }
+    } elseif ($i.Tipo -eq 'WMI') {
+        # Tira a ligação e o gatilho. Não é recriado ao restaurar; o comando fica guardado no histórico.
+        Get-CimInstance -Namespace 'root/subscription' -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue |
+            Where-Object { $_.Consumer -and [string]$_.Consumer.Name -eq $i.Nome } | Remove-CimInstance -ErrorAction SilentlyContinue
+        Get-CimInstance -Namespace 'root/subscription' -ClassName $i.Local -ErrorAction Stop | Where-Object { [string]$_.Name -eq $i.Nome } | Remove-CimInstance -ErrorAction Stop
     } elseif ($i.Tipo -eq 'Inicializacao') {
         Remove-ItemProperty -LiteralPath $i.Local -Name $i.Nome -Force -ErrorAction Stop
     } elseif ($i.Tipo -eq 'Atalho') {
@@ -5743,7 +7571,7 @@ function Invoke-MDThreatRemoval {
             $r = Remove-MDPersistItem -Item $i
             if ($r) {
                 $itens.Add($r)
-                $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
+                $rot = $script:MDPersistNames[$i.Tipo]
                 $feito.Add("$rot '$($i.Nome)' excluído(a)")
             }
         } catch { Write-MDLog "Remoção: falha ao excluir $($i.Tipo) '$($i.Nome)': $($_.Exception.Message)" }
@@ -5884,24 +7712,37 @@ function Get-MDProcessChain {
 
 function Test-MDMinerFile {
     # Procura no arquivo do programa textos que só minerador tem (pega XMRig com o nome trocado).
+    # Lê em pedaços de 4 MB, até 40 MB: minerador inflado com lixo não escapa pelo tamanho e a memória não sobe.
     param([string]$Caminho)
+    $rapidas = @('stratum', 'randomx', 'mining.s')   # programa comum não tem nenhuma e sai na primeira leitura
+    $todas = @('stratum+tcp://', 'stratum+ssl://', 'donate-level', 'xmrig', 'randomx', 'cryptonight', 'kawpow', 'ethash', 'nicehash', 'mining.subscribe', 'mining.authorize')
+    $fs = $null
     try {
-        $fi = Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop
-        if ($fi.Length -gt 40MB -or $fi.Length -lt 1KB) { return '' }
         $fs = New-Object IO.FileStream($Caminho, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-        try {
-            $b = New-Object byte[] ([int]$fs.Length)
-            $lidos = 0
-            while ($lidos -lt $b.Length) { $r = $fs.Read($b, $lidos, $b.Length - $lidos); if ($r -le 0) { break }; $lidos += $r }
-        } finally { $fs.Dispose() }
-        $t = [Text.Encoding]::GetEncoding(28591).GetString($b)
+        if ($fs.Length -lt 1KB) { return '' }
+        $latin = [Text.Encoding]::GetEncoding(28591)
+        $b = New-Object byte[] (4MB)
         $achou = New-Object System.Collections.Generic.List[string]
-        foreach ($m in @('stratum+tcp://', 'stratum+ssl://', 'donate-level', 'xmrig', 'randomx', 'cryptonight', 'kawpow', 'ethash', 'nicehash', 'mining.subscribe', 'mining.authorize')) {
-            if ($t.IndexOf($m, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achou.Add($m) }
+        foreach ($lista in @(, $rapidas), @(, $todas)) {
+            $marcas = $lista[0]
+            $achou.Clear()
+            $fs.Position = 0
+            $resto = ''; $total = 0
+            while ($total -lt 40MB) {
+                $n = $fs.Read($b, 0, $b.Length)
+                if ($n -le 0) { break }
+                $total += $n
+                $t = $resto + $latin.GetString($b, 0, $n)
+                foreach ($m in $marcas) { if (-not $achou.Contains($m) -and $t.IndexOf($m, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achou.Add($m) } }
+                if ($marcas.Count -eq 3 -and $achou.Count -gt 0) { break }
+                # Guarda o fim do pedaço: o texto pode estar cortado entre dois.
+                $resto = $t.Substring([Math]::Max(0, $t.Length - 32))
+            }
+            if ($achou.Count -eq 0) { return '' }
         }
         # 3 ou mais marcas diferentes: um antivírus ou uma lista de bloqueio pode citar uma ou duas.
-        if ($achou.Count -ge 3) { return ($achou -join ', ') }
-    } catch { }
+        if ($achou.Count -ge 3) { return (@($todas | Where-Object { $achou.Contains($_) }) -join ', ') }
+    } catch { } finally { if ($fs) { $fs.Dispose() } }
     return ''
 }
 
@@ -5916,20 +7757,44 @@ function Test-MDMinerAllowed {
 }
 
 function Get-MDMinerPersistence {
-    # Serviços, tarefas e inicializações de mineração, mesmo com o programa parado agora.
-    param([object]$Policy)
+    # Serviços, tarefas, inicializações e gatilhos do WMI de mineração, mesmo com o programa parado agora.
+    param([object]$Policy, [hashtable]$Estado)
+    if (-not $Estado) { $Estado = New-MDMiningState }
     $saida = New-Object System.Collections.Generic.List[object]
-    foreach ($i in @(Get-MDPersistItem)) {
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
+    $todos = @(Get-MDPersistItem | Where-Object { $_ })
+    $Estado.InicioItens = $todos.Count
+    foreach ($i in $todos) {
         $m = Test-MDMinerCommand -Nome $i.Exe -Linha $i.Comando
-        if (-not $m -or (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)) { continue }
-        $rot = @{ 'Servico' = 'serviço'; 'Tarefa' = 'tarefa agendada'; 'Inicializacao' = 'inicialização'; 'Atalho' = 'atalho de inicialização' }[$i.Tipo]
         $prova = 'Linha'
-        if ($script:MDMinerNames -contains ([IO.Path]::GetFileNameWithoutExtension([string]$i.Exe)).ToLower()) { $prova = 'Nome' }
-        $nome = [string]$i.Exe
-        try { $nome = [IO.Path]::GetFileName([string]$i.Exe) } catch { }
+        if ($m -like 'programa de mineração conhecido*') { $prova = 'Nome' }
+        $forte = [bool]$m
+        $exe = [string]$i.Exe
+        $base = ''
+        try { $base = [IO.Path]::GetFileNameWithoutExtension($exe).ToLower() } catch { }
+        # Nome trocado: olha dentro do programa que o item liga.
+        if (-not $m -and $base -and $exe -match '(?i)\.(exe|com|scr)$' -and -not (Test-MDSystemPath $exe) -and ($script:MDHostPrograms -notcontains $base) -and [IO.File]::Exists($exe)) {
+            if ($relogio.Elapsed.TotalSeconds -lt 40) {
+                $f = Get-MDFileMark -Caminho $exe -Estado $Estado
+                if ($f -and $f.Quantas -ge 3) {
+                    $prova = 'Conteudo'
+                    $forte = ($f.Quantas -ge 4 -and $f.Assinatura -eq 'Invalida')
+                    $m = "o arquivo contém marcas de minerador ($($f.Marcas))"
+                }
+            } else { $Estado.ProxPersistencia = (Get-Date).AddMinutes(1) }   # muitos arquivos: continua na próxima rodada
+        }
+        if (-not $m) {
+            $aberto = Expand-MDCommand $i.Comando
+            if ($aberto -match $script:MDDownloadPattern) { $m = "baixa programa da internet sozinho ($($Matches[0])); confira se é seu" }
+            elseif ($i.Tipo -eq 'WMI' -and (Test-MDUserWritablePath $aberto)) { $m = 'gatilho escondido do Windows (WMI) que abre programa de pasta temporária ou de usuário; confira' }
+        }
+        if (-not $m -or (Test-MDMinerAllowed -Nome $i.Exe -Policy $Policy)) { continue }
+        $rot = $script:MDPersistNames[$i.Tipo]
+        $nome = $exe
+        try { $nome = [IO.Path]::GetFileName($exe) } catch { }
         $idProc = 0
         if ($i.Tipo -eq 'Servico' -and [string]$i.Local -and (Get-MDExeFromCommand $i.Local) -ieq $i.Exe) { $idProc = $i.Pid }
-        $saida.Add([pscustomobject]@{ Pid = $idProc; Nome = $nome; Caminho = [string]$i.Exe; Motivo = "$rot '$($i.Nome)': $m"; Forte = $true; Ips = @(); Cpu = 0; Prova = $prova; Item = "$($i.Tipo)|$($i.Local)|$($i.Nome)" })
+        $saida.Add([pscustomobject]@{ Pid = $idProc; Nome = $nome; Caminho = $exe; Motivo = "$rot '$($i.Nome)': $m"; Forte = $forte; Ips = @(); Cpu = 0; Prova = $prova; Item = "$($i.Tipo)|$($i.Local)|$($i.Nome)" })
     }
     return $saida.ToArray()
 }
@@ -6231,6 +8096,8 @@ function Install-MDProtection {
     $rwAtual = $null
     $minAtual = $null
     $remCfg = $padrao.Remocao
+    $repCfg = $padrao.Reputacao
+    $regCfg = $padrao.Regras
     # Reinstalação ("Alterar" no painel): mantém limites de força bruta e as listas configuradas.
     if (Test-Path -LiteralPath (Get-MDPolicyPath)) {
         $atual = $null
@@ -6248,6 +8115,8 @@ function Install-MDProtection {
         $rwAtual = $atual.Ransomware
         $minAtual = $atual.Mineracao
         $remCfg = $atual.Remocao
+        $repCfg = $atual.Reputacao
+        $regCfg = $atual.Regras
     }
     $listasCfg.Ativo = -not $SemListas
     $rwCfg = $padrao.Ransomware
@@ -6256,8 +8125,8 @@ function Install-MDProtection {
     $minCfg = $padrao.Mineracao
     if ($minAtual) { $minCfg = $minAtual }
     $minCfg.Ativo = -not $SemMineracao
-    $reforcos = @('AuditoriaFalhaLogon')
-    if (-not $SemRansomware -or -not $SemMineracao) { $reforcos += @('AuditoriaCriacaoProcesso', 'LinhaComandoNoEvento') }
+    # As regras 6 a 19 usam a auditoria de processos, com ou sem a vigia de ransomware.
+    $reforcos = @('AuditoriaFalhaLogon', 'AuditoriaCriacaoProcesso', 'LinhaComandoNoEvento', 'AuditoriaTarefas')
     $politica = [pscustomobject]@{
         ClientId           = $ClientId
         ClientName         = $ClientName
@@ -6271,6 +8140,8 @@ function Install-MDProtection {
         Ransomware         = $rwCfg
         Mineracao          = $minCfg
         Remocao            = $remCfg
+        Reputacao          = $repCfg
+        Regras             = $regCfg
         BloqueioPausado    = $pausado
         PausadoEm          = $pausadoEm
     }
@@ -6304,11 +8175,9 @@ function Install-MDProtection {
         } else {
             # Desligado nesta reinstalação: tira as iscas de uma instalação anterior.
             foreach ($c in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Canario' })) { Undo-MDAction -Id $c.Id -Confirm:$false }
-            # A mineração também usa o evento 4688 (processo novo com linha de comando).
-            if (-not $SemMineracao) {
-                try { Set-MDHardening -Reforco AuditoriaCriacaoProcesso, LinhaComandoNoEvento -Policy $validada -Confirm:$false -ErrorAction Stop }
-                catch { Write-Warning "Auditoria de criação de processo não foi ligada: $($_.Exception.Message)" }
-            }
+            # A mineração e as regras também usam o evento 4688 (processo novo com linha de comando).
+            try { Set-MDHardening -Reforco AuditoriaCriacaoProcesso, LinhaComandoNoEvento -Policy $validada -Confirm:$false -ErrorAction Stop }
+            catch { Write-Warning "Auditoria de criação de processo não foi ligada: $($_.Exception.Message)" }
         }
         if ($SemListas) {
             foreach ($l in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ListaAmeaca' })) { Undo-MDAction -Id $l.Id -Confirm:$false }
@@ -6352,8 +8221,13 @@ function Set-MDBlockingConfig {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
         [Nullable[bool]]$ListasAtivas,
-        [Nullable[bool]]$SpamhausAtivo,
+        [Nullable[bool]]$SpamhausAtivo,       # antigo: use -ListasProntas
+        [string[]]$ListasProntas,             # Ids de Get-MDThreatListStatus.Catalogo que ficam ligados
         [object[]]$FontesPersonalizadas,
+        [Nullable[bool]]$AbuseIPDBAtivo,
+        [string]$AbuseIPDBChave,
+        [Nullable[bool]]$VirusTotalAtivo,
+        [string]$VirusTotalChave,
         [Nullable[int]]$IntervaloPersonalizadasHoras,
         [Nullable[int]]$LimiteFalhas,
         [Nullable[int]]$JanelaMinutos,
@@ -6370,6 +8244,13 @@ function Set-MDBlockingConfig {
     if ($null -ne $JanelaMinutos -and ($JanelaMinutos -lt 1 -or $JanelaMinutos -gt 10080)) { throw 'Janela deve ser de 1 a 10080 minutos (7 dias).' }
     if ($null -ne $DuracaoBloqueioHoras -and ($DuracaoBloqueioHoras -lt 0 -or $DuracaoBloqueioHoras -gt 8760)) { throw 'Duração do bloqueio deve ser de 0 (permanente) a 8760 horas.' }
 
+    foreach ($par in @(@('AbuseIPDB', $AbuseIPDBChave), @('VirusTotal', $VirusTotalChave))) {
+        if ($par[1] -and $par[1].Trim() -notmatch '^[A-Za-z0-9]{32,128}$') { throw "Chave do $($par[0]) inválida: copie a chave inteira, só letras e números." }
+    }
+    if ($PSBoundParameters.ContainsKey('ListasProntas')) {
+        foreach ($id in @($ListasProntas)) { if ($id -and @($script:MDThreatCatalog | Where-Object { $_.Id -eq $id }).Count -eq 0) { throw "Lista pronta desconhecida: '$id'." } }
+    }
+
     $novasPers = $null
     if ($PSBoundParameters.ContainsKey('FontesPersonalizadas')) {
         $lista = New-Object System.Collections.Generic.List[object]
@@ -6385,7 +8266,11 @@ function Set-MDBlockingConfig {
             }
             $nome = $nome.Trim(); $url = $url.Trim()
             if ($nome -notmatch '^[A-Za-z0-9_.-]{1,40}$') { throw "Nome de lista inválido: '$nome'. Use só letras, números, '.', '_' e '-' (até 40)." }
-            if ($nome -like 'spamhaus-*') { throw "O nome '$nome' é reservado." }
+            # Nome de lista pronta só vale se já estava cadastrado antes de ela existir.
+            $antiga = @(@($lc.FontesPersonalizadas) | Where-Object { $_ -and $_.Nome -eq $nome -and $_.Url -eq $url }).Count -gt 0
+            if (-not $antiga -and ($nome -like 'spamhaus-*' -or $script:MDThreatSources.ContainsKey($nome))) { throw "O nome '$nome' é reservado. Escolha outro." }
+            # Endereço da página do GitHub: troca pelo do arquivo puro.
+            if ($url -match '^https://github\.com/([^/]+)/([^/]+)/(?:blob|raw)/(\S+)$') { $url = "https://raw.githubusercontent.com/$($Matches[1])/$($Matches[2])/$($Matches[3])" }
             $uri = $null
             if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') { throw "A lista '$nome' precisa de um endereço https válido (recebido: '$url')." }
             if ($nomes.Contains($nome.ToLower())) { throw "Nome de lista repetido: '$nome'." }
@@ -6399,8 +8284,16 @@ function Set-MDBlockingConfig {
 
     if ($null -ne $ListasAtivas) { $lc.Ativo = [bool]$ListasAtivas }
     if ($null -ne $SpamhausAtivo) {
-        if ([bool]$SpamhausAtivo) { $lc.Fontes = @('spamhaus-drop-v4', 'spamhaus-drop-v6') } else { $lc.Fontes = @() }
+        $outras = @(@($lc.Fontes) | Where-Object { $_ -and $_ -notlike 'spamhaus-*' })
+        if ([bool]$SpamhausAtivo) { $lc.Fontes = @('spamhaus-drop-v4', 'spamhaus-drop-v6') + $outras } else { $lc.Fontes = $outras }
     }
+    if ($PSBoundParameters.ContainsKey('ListasProntas')) {
+        $lc.Fontes = @($script:MDThreatCatalog | Where-Object { @($ListasProntas) -contains $_.Id } | ForEach-Object { $_.Fontes })
+    }
+    if ($null -ne $AbuseIPDBAtivo) { $pol.Reputacao.AbuseIPDBAtivo = [bool]$AbuseIPDBAtivo }
+    if ($null -ne $VirusTotalAtivo) { $pol.Reputacao.VirusTotalAtivo = [bool]$VirusTotalAtivo }
+    if ($AbuseIPDBChave) { $pol.Reputacao.AbuseIPDBChave = $AbuseIPDBChave.Trim() }
+    if ($VirusTotalChave) { $pol.Reputacao.VirusTotalChave = $VirusTotalChave.Trim() }
     if ($null -ne $novasPers) { $lc.FontesPersonalizadas = $novasPers }
     if ($null -ne $IntervaloPersonalizadasHoras) { $lc.IntervaloPersonalizadasHoras = [int]$IntervaloPersonalizadasHoras }
     if ($null -ne $LimiteFalhas) { $bf.LimiteFalhas = [int]$LimiteFalhas }
@@ -6415,8 +8308,21 @@ function Set-MDBlockingConfig {
     $remover = @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ListaAmeaca' -and $vigentes -notcontains $_.Alvo })
     foreach ($r in $remover) { Undo-MDAction -Id $r.Id -Confirm:$false }
 
-    # Fontes sem download ainda: a tarefa periódica baixa agora (sem travar o painel).
+    # Cópias das listas que saíram: sem isso, religar a lista meses depois usaria dados velhos.
     $estado = Get-MDThreatListState
+    $saiu = @($estado.Keys | Where-Object { $vigentes -notcontains $_ })
+    foreach ($n in $saiu) {
+        $estado.Remove($n)
+        foreach ($ext in 'ips', 'txt') { Remove-Item -LiteralPath (Join-Path (Join-Path (Get-MDDataPath) 'listas') "$n.$ext") -Force -ErrorAction SilentlyContinue }
+    }
+    # Lista própria com o endereço trocado: baixa de novo já.
+    $trocou = $false
+    if ([bool]$validada.ListasAmeacas.Ativo) {
+        foreach ($f in @(Get-MDThreatSourceList -Policy $validada)) { if ($estado.ContainsKey($f.Nome) -and [string]$estado[$f.Nome].Url -ne $f.Url) { $estado.Remove($f.Nome); $trocou = $true } }
+    }
+    if ($saiu.Count -gt 0 -or $trocou) { Save-MDThreatListState -Estado $estado }
+
+    # Fontes sem download ainda: a tarefa periódica baixa agora (sem travar o painel).
     $pendentes = @($vigentes | Where-Object { -not $estado.ContainsKey($_) -or -not $estado[$_].SucessoEm })
     if ($pendentes.Count -gt 0) {
         Start-MDTask 'Protecao forca bruta'
@@ -6500,6 +8406,7 @@ function Uninstall-MDProtection {
 
     # Primeiro a autoproteção e a Sentinela: senão elas refazem o que está sendo removido.
     Disable-MDSelfGuard
+    try { [void](Set-MDKeyFolderAudit -Remover) } catch { Write-MDLog "Remover: pastas de chaves: $($_.Exception.Message)" }
     Stop-MDTask $script:MDSentinelTask
     Stop-MDSentinelProcess | Out-Null
     foreach ($n in $script:MDSentinelTask, 'Protecao forca bruta') { try { Stop-MDTask $n; Unregister-MDTask $n } catch { Write-MDLog "Remover: $($_.Exception.Message)" } }
@@ -6530,10 +8437,13 @@ function Uninstall-MDProtection {
     $mortos = Stop-MDSentinelProcess
     if ($mortos -gt 0) { $feitas++ }
     Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'sentinela.json') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'mineracao.json') -Force -ErrorAction SilentlyContinue
     $pastaModulo = Join-Path (Get-MDDataPath) 'modulo'
     Remove-Item -LiteralPath $pastaModulo -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'nativo') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Get-MDPolicyPath) -Force -ErrorAction SilentlyContinue
+    foreach ($n in 'listas-estado.json', 'reputacao.json') { Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) $n) -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path (Get-MDDataPath) 'listas') -Recurse -Force -ErrorAction SilentlyContinue
     Write-MDLog "Proteção desinstalada ($alvo): $feitas ações desfeitas, $($erros.Count) erros."
     return [pscustomobject]@{ AcoesDesfeitas = $feitas; Erros = [string[]]$erros }
 }
@@ -6555,6 +8465,3404 @@ function Unblock-MDIP {
     }
 }
 
+# ---------------------------------------------------------------------------
+# 11) Regras (aba "Regras"): cada detecção tem um número e um estágio nesta máquina.
+#   Ativado   = detecta, avisa e bloqueia onde a regra prevê bloqueio
+#   Observar  = detecta e avisa, nunca bloqueia
+#   Desligado = não faz nada
+# Os números não mudam: são eles que ficam na política e nos registros.
+# ---------------------------------------------------------------------------
+
+$script:MDRegras = @(
+    @{ Id = 1;  Grupo = 'Máquina interna atacando'; Titulo = 'Senha errada em várias contas'; Descricao = '5 contas diferentes em 10 minutos, vindas da mesma máquina'; Acao = 'Bloqueia a máquina'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 2;  Grupo = 'Máquina interna atacando'; Titulo = 'Tentativa em contas que não existem'; Descricao = '3 contas inexistentes em 10 minutos'; Acao = 'Bloqueia a máquina'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 3;  Grupo = 'Máquina interna atacando'; Titulo = 'Insistência em conta nunca usada neste servidor'; Descricao = '10 erros em 10 minutos numa conta com que essa máquina nunca entrou aqui'; Acao = 'Bloqueia a máquina'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 4;  Grupo = 'Máquina interna atacando'; Titulo = 'Provável senha antiga salva'; Descricao = 'A máquina já usava essa conta e passou a errar'; Acao = 'Avisa; bloqueia acima de 100 erros'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 5;  Grupo = 'Máquina interna atacando'; Titulo = 'Dois comportamentos estranhos juntos'; Descricao = 'Ex.: execução remota seguida de varredura da rede ou roubo de senha'; Acao = 'Bloqueia a máquina'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 6;  Grupo = 'Execução remota'; Titulo = 'PsExec'; Descricao = 'Programa executado a distância por serviço temporário'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 7;  Grupo = 'Execução remota'; Titulo = 'WMI'; Descricao = 'Comando executado a distância pelo WMI'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 8;  Grupo = 'Execução remota'; Titulo = 'WinRM'; Descricao = 'Comando executado a distância pelo PowerShell remoto'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 9;  Grupo = 'Execução remota'; Titulo = 'Tarefa agendada criada de fora'; Descricao = 'Outra máquina criou uma tarefa aqui'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 10; Grupo = 'Execução remota'; Titulo = 'Serviço novo suspeito'; Descricao = 'Serviço que abre prompt, PowerShell ou pasta temporária'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 11; Grupo = 'Pivô'; Titulo = 'Redirecionamento de porta do Windows'; Descricao = 'Este servidor virou ponte para outra máquina'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 12; Grupo = 'Pivô'; Titulo = 'Túneis (chisel, plink, ngrok)'; Descricao = 'Caminho escondido para dentro da rede'; Acao = 'Pausa o programa'; Padrao = 'Observar'; Gravidade = 'Critico' }
+    @{ Id = 13; Grupo = 'Pivô'; Titulo = 'Varredura da rede interna'; Descricao = 'Um programa daqui tenta muitas máquinas em pouco tempo'; Acao = 'Avisa; conta para a regra 5'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 14; Grupo = 'Roubo de senhas'; Titulo = 'Cópia da memória do LSASS'; Descricao = 'Onde o Windows guarda as senhas em uso'; Acao = 'Pausa o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 15; Grupo = 'Roubo de senhas'; Titulo = 'Cópia dos arquivos de senha do Windows'; Descricao = 'SAM, SECURITY e NTDS'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 16; Grupo = 'Roubo de senhas'; Titulo = 'Ferramentas conhecidas de roubo de senha'; Descricao = 'Mimikatz e parecidas'; Acao = 'Pausa o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 17; Grupo = 'Defesas desligadas'; Titulo = 'Antivírus desligado'; Descricao = 'Defender, Trellix e outros'; Acao = 'Avisa e religa o Defender'; Padrao = 'Observar'; Gravidade = 'Critico' }
+    @{ Id = 18; Grupo = 'Defesas desligadas'; Titulo = 'Firewall desligado por comando'; Descricao = 'Alguém desligou o Firewall do Windows'; Acao = 'Avisa e religa'; Padrao = 'Observar'; Gravidade = 'Critico' }
+    @{ Id = 19; Grupo = 'Defesas desligadas'; Titulo = 'Auditoria desligada por comando'; Descricao = 'Comando que para de registrar os eventos'; Acao = 'Avisa e religa'; Padrao = 'Observar'; Gravidade = 'Critico' }
+    @{ Id = 20; Grupo = 'Máquina de fora atacando'; Titulo = 'Força bruta sem IP registrado'; Descricao = 'O Windows não disse de onde veio: procura a origem no RDP, no FTP e nas conexões'; Acao = 'Bloqueia o IP se tiver certeza; senão avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 21; Grupo = 'Regras que já existiam'; Titulo = 'Força bruta de fora'; Descricao = 'Muitas senhas erradas vindas de um IP'; Acao = 'Bloqueia o IP'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 22; Grupo = 'Regras que já existiam'; Titulo = 'IP de listas de atacantes'; Descricao = 'Spamhaus, AbuseIPDB e as suas listas'; Acao = 'Bloqueia o IP'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 23; Grupo = 'Regras que já existiam'; Titulo = 'IP com má reputação'; Descricao = 'Consulta ao AbuseIPDB e ao VirusTotal'; Acao = 'Bloqueia o IP'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 24; Grupo = 'Regras que já existiam'; Titulo = 'Criptografia em massa (ransomware)'; Descricao = 'Muitos arquivos cifrados em pouco tempo'; Acao = 'Isola e remove o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 25; Grupo = 'Regras que já existiam'; Titulo = 'Arquivos-isca alterados'; Descricao = 'Arquivos que ninguém deveria mexer'; Acao = 'Isola e suspende o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 26; Grupo = 'Regras que já existiam'; Titulo = 'Cópias de sombra apagadas'; Descricao = 'Tentativa de impedir a recuperação dos arquivos'; Acao = 'Isola e suspende o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 27; Grupo = 'Regras que já existiam'; Titulo = 'Mineração de criptomoeda'; Descricao = 'Programa usando a máquina para minerar'; Acao = 'Remove o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 28; Grupo = 'Regras que já existiam'; Titulo = 'Conta criada'; Descricao = 'Usuário novo no Windows'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 29; Grupo = 'Regras que já existiam'; Titulo = 'Novo administrador'; Descricao = 'Usuário entrou num grupo de administradores (da máquina ou do domínio)'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 30; Grupo = 'Regras que já existiam'; Titulo = 'Conta bloqueada por tentativas'; Descricao = 'O próprio Windows bloqueou a conta'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 31; Grupo = 'Regras que já existiam'; Titulo = 'Log de segurança apagado'; Descricao = 'Alguém limpou os registros do Windows'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 32; Grupo = 'Servidor na cloud'; Titulo = 'Programa estranho lendo as credenciais da máquina'; Descricao = 'Acesso ao serviço de metadados da cloud (169.254.169.254) por quem não é agente da cloud'; Acao = 'Avisa; pausa o programa se tiver certeza'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 33; Grupo = 'Servidor na cloud'; Titulo = 'Leitura de chaves de cloud e SSH'; Descricao = 'Programa fora do comum abrindo as pastas .oci, .aws, .azure, .ssh e parecidas'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 34; Grupo = 'Servidor na cloud'; Titulo = 'Agente de cloud ou de backup parado'; Descricao = 'O agente rodava nesta máquina e parou ou foi removido'; Acao = 'Avisa e religa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 35; Grupo = 'Servidor exposto'; Titulo = 'Porta de administração aberta para a internet'; Descricao = 'RDP, SMB, WinRM, SSH ou banco de dados recebendo conexão direto da internet'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 36; Grupo = 'Servidor exposto'; Titulo = 'Servidor web ou SQL abrindo o prompt'; Descricao = 'Sinal de invasão pelo site (web shell) ou pelo banco'; Acao = 'Avisa; pausa o programa se tiver certeza'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 37; Grupo = 'Servidor exposto'; Titulo = 'PowerShell escondido que baixa e executa'; Descricao = 'Programa trazido da internet sem mostrar janela'; Acao = 'Pausa o programa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 38; Grupo = 'Servidor exposto'; Titulo = 'Login certo depois de várias senhas erradas'; Descricao = 'Alguém pode ter descoberto a senha. Quem já entra daqui e errou algumas vezes não conta'; Acao = 'Bloqueia o IP e avisa que a conta pode estar comprometida'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 39; Grupo = 'Servidor exposto'; Titulo = 'Envio grande de dados para fora'; Descricao = 'Rclone, Mega e parecidos, ou um programa que envia mais de 2 GB em 1 hora'; Acao = 'Avisa; pausa o Rclone, o Mega e parecidos'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 40; Grupo = 'Entre as máquinas (precisa da Central)'; Titulo = 'Mesma conta entrando em várias máquinas'; Descricao = 'Conta que entra em 3 ou mais máquinas em 10 minutos, de um lugar de onde nunca tinha entrado'; Acao = 'Avisa e bloqueia a máquina de origem'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 41; Grupo = 'Entre as máquinas (precisa da Central)'; Titulo = 'IP que atacou uma máquina, bloqueado em todas'; Descricao = 'O IP bloqueado numa máquina é bloqueado nas outras do mesmo cliente'; Acao = 'Bloqueia o IP'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 42; Grupo = 'Entre as máquinas (precisa da Central)'; Titulo = 'Máquina que parou de responder à Central'; Descricao = 'Sem contato por mais de 10 minutos: desligada, sem rede ou com a proteção derrubada'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 43; Grupo = 'Invasor tentando ficar na máquina'; Titulo = 'Programa suspeito iniciando com o Windows'; Descricao = 'Entrou na inicialização sem assinatura, de pasta temporária ou com comando escondido'; Acao = 'Avisa e retira da inicialização'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 44; Grupo = 'Invasor tentando ficar na máquina'; Titulo = 'Tarefa agendada suspeita criada nesta máquina'; Descricao = 'Tarefa que roda arquivo de pasta temporária, baixa programa ou esconde o comando'; Acao = 'Avisa e retira a tarefa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 45; Grupo = 'Invasor tentando ficar na máquina'; Titulo = 'Gatilho escondido no WMI'; Descricao = 'Comando que o Windows roda sozinho e não aparece na inicialização nem nas tarefas'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 46; Grupo = 'Invasor tentando ficar na máquina'; Titulo = 'Tela de login adulterada'; Descricao = 'Teclas de Aderência e parecidos trocados pelo prompt: abre como SYSTEM sem senha'; Acao = 'Avisa e desfaz a troca'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 47; Grupo = 'Invasor tentando ficar na máquina'; Titulo = 'Programa de acesso remoto novo'; Descricao = 'AnyDesk, TeamViewer, RustDesk e parecidos usados pela primeira vez nesta máquina'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 48; Grupo = 'Invasor se escondendo'; Titulo = 'Exclusão nova no antivírus'; Descricao = 'Pasta, programa ou extensão que o Defender deixou de olhar. As do Trellix ficam no console ePO'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Alerta' }
+    @{ Id = 49; Grupo = 'Invasor se escondendo'; Titulo = 'Programa do Windows usado para rodar vírus'; Descricao = 'certutil, rundll32, msiexec, wscript e outros abrindo arquivo estranho'; Acao = 'Pausa o programa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 50; Grupo = 'Invasor se escondendo'; Titulo = 'Word, Excel ou PDF abrindo o prompt'; Descricao = 'Sinal de documento infectado'; Acao = 'Pausa o prompt aberto, nunca o Word ou o Excel'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 51; Grupo = 'Invasor se escondendo'; Titulo = 'Registro de eventos do Windows parado'; Descricao = 'Serviço de logs parado ou registro desligado'; Acao = 'Avisa e religa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+)
+$script:MDRegraPorId = @{}
+foreach ($r in $script:MDRegras) { $script:MDRegraPorId[[int]$r.Id] = $r }
+$script:MDEstagioNivel = @{ 'Desligado' = 0; 'Observar' = 1; 'Ativado' = 2 }
+
+function Get-MDRuleStage {
+    # Estágio da regra nesta máquina. Política antiga (sem Regras) ou valor estranho = padrão do catálogo.
+    param([Parameter(Mandatory)][int]$Id, [object]$Policy)
+    $r = $script:MDRegraPorId[$Id]
+    if ($null -eq $r) { return 'Desligado' }
+    if ($Policy -and $Policy.PSObject.Properties['Regras'] -and $Policy.Regras -and $Policy.Regras.PSObject.Properties['Estagios'] -and $Policy.Regras.Estagios) {
+        $p = $Policy.Regras.Estagios.PSObject.Properties["$Id"]
+        if ($p -and $script:MDEstagioNivel.ContainsKey([string]$p.Value)) { return [string]$p.Value }
+    }
+    return [string]$r.Padrao
+}
+
+function Get-MDRule {
+    <#
+    .SYNOPSIS
+        Lista as regras com o estágio nesta máquina, o que cada uma faz agora e quantas vezes disparou em 30 dias.
+    #>
+    [CmdletBinding()]
+    param([object]$Policy, [switch]$SemContagem)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    $cont = @{}
+    if (-not $SemContagem) { try { $cont = Get-MDRuleCount } catch { Write-MDLog "Regras: contagem indisponível: $($_.Exception.Message)" } }
+    $rw = $true; $mi = $true; $li = $true
+    if ($Policy.PSObject.Properties['Ransomware']) { $rw = [bool]$Policy.Ransomware.Ativo }
+    if ($Policy.PSObject.Properties['Mineracao']) { $mi = [bool]$Policy.Mineracao.Ativo }
+    if ($Policy.PSObject.Properties['ListasAmeacas']) { $li = [bool]$Policy.ListasAmeacas.Ativo }
+    $pausado = Test-MDPaused $Policy
+    $semCentral = Get-MDCentralNote
+    $semDefender = @(Get-Service -Name WinDefend -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Running' }).Count -eq 0
+    foreach ($r in $script:MDRegras) {
+        $id = [int]$r.Id
+        $est = Get-MDRuleStage -Id $id -Policy $Policy
+        $nota = ''
+        if (($id -in 24, 25, 26) -and -not $rw) { $nota = 'Sem efeito: a vigia de ransomware está desligada na aba Proteção.' }
+        elseif ($id -eq 27 -and -not $mi) { $nota = 'Sem efeito: a vigia de mineração está desligada na aba Proteção.' }
+        elseif ($id -eq 22 -and -not $li) { $nota = 'Sem efeito: as listas estão desligadas na aba Bloqueio.' }
+        elseif ($id -in 40, 41, 42 -and $semCentral) { $nota = $semCentral }
+        elseif ($pausado -and ($id -in 1, 2, 3, 4, 5, 20, 21, 22, 23, 38, 40, 41)) { $nota = 'Bloqueios parados na aba Bloqueio: por enquanto só avisa.' }
+        elseif ($id -eq 48 -and $semDefender) { $nota = 'Sem efeito: o Defender não está rodando nesta máquina.' }
+        $n = 0
+        if ($cont.ContainsKey($id)) { $n = [int]$cont[$id] }
+        [pscustomobject]@{ Id = $id; Grupo = $r.Grupo; Titulo = $r.Titulo; Descricao = $r.Descricao; Acao = $r.Acao; Padrao = $r.Padrao; Estagio = $est; Nota = $nota; Em30Dias = $n }
+    }
+}
+
+function Test-MDRuleLowering {
+    # Verdadeiro se o pedido diminui a proteção (e por isso precisa da senha): estágio mais baixo ou máquina essencial nova.
+    param([hashtable]$Estagios = @{}, [string[]]$Essenciais, [object]$Policy)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    foreach ($k in $Estagios.Keys) {
+        $atual = Get-MDRuleStage -Id ([int]$k) -Policy $Policy
+        if ($script:MDEstagioNivel[[string]$Estagios[$k]] -lt $script:MDEstagioNivel[$atual]) { return $true }
+    }
+    if ($null -ne $Essenciais) {
+        $ja = @(Get-MDEssentialManual $Policy)
+        foreach ($e in $Essenciais) { if ($e -and $ja -notcontains $e) { return $true } }
+    }
+    return $false
+}
+
+function Get-MDEssentialManual([object]$Policy) {
+    if ($Policy -and $Policy.PSObject.Properties['Regras'] -and $Policy.Regras -and $Policy.Regras.PSObject.Properties['Essenciais']) { return @($Policy.Regras.Essenciais | Where-Object { $_ }) }
+    return @()
+}
+
+function Set-MDRule {
+    <#
+    .SYNOPSIS
+        Muda o estágio de uma ou mais regras e a lista de máquinas essenciais. A Sentinela relê em até 30 segundos.
+    .EXAMPLE
+        Set-MDRule -Estagios @{ 12 = 'Ativado'; 7 = 'Observar' } -Confirm:$false
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param([hashtable]$Estagios = @{}, [string[]]$Essenciais, [string]$Usuario)
+    $mudaEss = $PSBoundParameters.ContainsKey('Essenciais')
+    foreach ($k in $Estagios.Keys) {
+        if (-not $script:MDRegraPorId.ContainsKey([int]$k)) { throw "Regra desconhecida: $k." }
+        if (-not $script:MDEstagioNivel.ContainsKey([string]$Estagios[$k])) { throw "Estágio inválido na regra ${k}: '$($Estagios[$k])'. Use Ativado, Observar ou Desligado." }
+    }
+    $listaEss = @()
+    if ($mudaEss) {
+        $listaEss = @($Essenciais | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique)
+        foreach ($e in $listaEss) {
+            if (-not (Test-MDIpSpec $e)) { throw "Máquina essencial inválida: '$e'. Use um IP ou uma rede (ex.: 192.168.0.10)." }
+            if ($e -match '/(\d+)$' -and [int]$Matches[1] -lt 16) { throw "A rede '$e' é grande demais para a lista de máquinas essenciais: assim quase ninguém seria bloqueado." }
+        }
+    }
+    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'Alterar as regras de detecção')) { return }
+    $pol = Import-MDPolicy
+    $novo = @{}
+    foreach ($p in $pol.Regras.Estagios.PSObject.Properties) { $novo[$p.Name] = [string]$p.Value }
+    $mudancas = New-Object System.Collections.Generic.List[object]
+    foreach ($k in @($Estagios.Keys | Sort-Object { [int]$_ })) {
+        $antes = Get-MDRuleStage -Id ([int]$k) -Policy $pol
+        $depois = [string]$Estagios[$k]
+        if ($antes -eq $depois) { continue }
+        $novo["$k"] = $depois
+        $mudancas.Add([pscustomobject]@{ Id = [int]$k; Antes = $antes; Depois = $depois })
+    }
+    $o = New-Object PSObject
+    foreach ($k in @($novo.Keys | Sort-Object { [int]$_ })) { $o | Add-Member -NotePropertyName $k -NotePropertyValue $novo[$k] }
+    $pol.Regras.Estagios = $o
+    $antesEss = @(Get-MDEssentialManual $pol)
+    if ($mudaEss) { $pol.Regras.Essenciais = $listaEss }
+    $essMudou = $mudaEss -and ((@($antesEss | Sort-Object) -join ',') -ne (@($listaEss | Sort-Object) -join ','))
+    if ($mudancas.Count -eq 0 -and -not $essMudou) { return $mudancas.ToArray() }
+    Save-MDPolicyObject -Policy $pol | Out-Null
+    foreach ($m in $mudancas) {
+        $t = $script:MDRegraPorId[$m.Id].Titulo
+        Write-MDRegistro -Tipo 'Configuração' -Gravidade 'Info' -Regra $m.Id -Acao 'Configuração' -Usuario $Usuario -Mensagem "Regra $($m.Id) ($t) mudou de $($m.Antes) para $($m.Depois)."
+        Write-MDLog "Regra $($m.Id) ($t): $($m.Antes) -> $($m.Depois)."
+    }
+    if ($essMudou) {
+        $txt = 'nenhuma'
+        if ($listaEss.Count -gt 0) { $txt = $listaEss -join ', ' }
+        Write-MDRegistro -Tipo 'Configuração' -Gravidade 'Info' -Acao 'Configuração' -Usuario $Usuario -Mensagem "Máquinas essenciais marcadas à mão: $txt."
+    }
+    # Regra 22: as listas pequenas são regras de firewall. Fora de "Ativado" elas saem; de volta a "Ativado", são refeitas.
+    $m22 = @($mudancas | Where-Object { $_.Id -eq 22 })
+    if ($m22.Count -gt 0 -and ($m22[0].Antes -eq 'Ativado' -or $m22[0].Depois -eq 'Ativado')) {
+        $est = Get-MDThreatListState
+        $modo = 'Tentativa'
+        if ($m22[0].Depois -eq 'Ativado') { $modo = 'Firewall' }
+        else { foreach ($a in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ListaAmeaca' })) { Undo-MDAction -Id $a.Id -Confirm:$false } }
+        foreach ($k in @($est.Keys)) {
+            $est[$k] | Add-Member -NotePropertyName Modo -NotePropertyValue $modo -Force
+            $est[$k] | Add-Member -NotePropertyName Liberada -NotePropertyValue 'refazer' -Force
+        }
+        Save-MDThreatListState -Estado $est
+        if ($modo -eq 'Firewall') { Start-MDTask 'Protecao forca bruta' }
+    }
+    return $mudancas.ToArray()
+}
+
+# ---------------------------------------------------------------------------
+# 12) Registro de tudo (tela "Logs"): um arquivo por dia em ProgramData\MaisDetect\registros, uma linha JSON por ocorrência.
+# Guarda 90 dias, com teto de espaço. Só administradores e o próprio Mais Detect abrem a pasta.
+# ---------------------------------------------------------------------------
+
+$script:MDRegistroDias = 90
+$script:MDRegistroMaxDia = 20MB
+$script:MDRegistroMaxTotal = 200MB
+$script:MDRegistroPasta = ''
+$script:MDRegistroLimpezaEm = [datetime]::MinValue
+$script:MDContagemCache = @{}
+
+$script:MDTiposRegistro = @{ ForcaBruta = 'Força bruta'; Mineracao = 'Mineração'; Autoprotecao = 'Autoproteção'; ListaAmeaca = 'Listas'; PortaExposta = 'Porta aberta' }
+function Get-MDRegistroTipo([string]$Tipo) { if ($script:MDTiposRegistro.ContainsKey($Tipo)) { return $script:MDTiposRegistro[$Tipo] }; return $Tipo }
+$script:MDTitulosAcao = @{ BloqueioIP = 'Bloqueio de IP'; BloqueioPorta = 'Bloqueio de porta'; Reforco = 'Correção'; TarefaAgendada = 'Tarefa agendada'; ListaAmeaca = 'Lista de atacantes'; Canario = 'Arquivos-isca'
+    ProcessoSuspenso = 'Programa pausado'; Quarentena = 'Programa removido'; IsolamentoRansomware = 'Isolamento da rede'; BloqueioMineracao = 'Bloqueio de mineração'; ItemInicializacao = 'Item de inicialização retirado' }
+function Get-MDActionTitle([string]$Tipo) { if ($script:MDTitulosAcao.ContainsKey($Tipo)) { return $script:MDTitulosAcao[$Tipo] }; return $Tipo }
+
+function Get-MDRegistroFolder {
+    $p = Join-Path (Get-MDDataPath) 'registros'
+    if ($script:MDRegistroPasta -ne $p) {
+        if (-not [IO.Directory]::Exists($p)) { [void][IO.Directory]::CreateDirectory($p); Protect-MDFolder $p -SoAdmin }
+        $script:MDRegistroPasta = $p
+    }
+    return $p
+}
+
+function Hide-MDSecret([string]$Texto) {
+    # Tira senhas que aparecem em linhas de comando antes de guardar ou enviar.
+    if (-not $Texto) { return '' }
+    $t = $Texto
+    $t = [regex]::Replace($t, '(?i)(\bnet1?(?:\.exe)?"?\s+user\s+(?:"[^"]+"|[^\s/]+)\s+)(?!/)("[^"]+"|[^\s/"'']+)', '$1***')
+    $t = [regex]::Replace($t, '(?i)(\bnet1?(?:\.exe)?"?\s+use\s+(?:[a-z*]:?\s+)?\\\\\S+\s+)(?!/)("[^"]+"|[^\s/"'']+)', '$1***')
+    $t = [regex]::Replace($t, '(?i)((?:[-/]{1,2}|\b)(?:password|passwd|pass|senha|pwd|pw|secret|token|apikey|api_key|chave)(?:\s*[=:]\s*|\s+)["'']?)(?!\*\*\*)([^\s"'';,]{3,})', { param($m)
+            # "senha errada", "senhas do Windows": texto comum com espaço não é segredo; só vale com = ou : ou depois de um traço/barra.
+            if ($m.Groups[1].Value -match '[=:]\s*["'']?$' -or $m.Groups[1].Value -match '^[-/]') { return $m.Groups[1].Value + '***' }
+            return $m.Value })
+    $t = [regex]::Replace($t, '(?-i)(\s-p\s+)(?!\d{1,5}(\s|$))("[^"]+"|[^\s"'']+)', '$1***')
+    $t = [regex]::Replace($t, '(?i)((?:-hashes|/ntlm:|/rc4:|/aes256:|/aes128:)\s*)\S+', '$1***')
+    $t = [regex]::Replace($t, '(?i)(://[^/\s:@]+:)[^@\s/]+@', '$1***@')
+    $t = [regex]::Replace($t, '(?i)(ConvertTo-SecureString\s+(?:-String\s+)?)("[^"]+"|''[^'']+''|[^\s-]\S*)', '$1***')
+    return $t
+}
+
+function Write-MDRegistro {
+    <#
+    .SYNOPSIS
+        Grava uma ocorrência na tela Logs. Nunca lança erro: registro com problema não pode parar a proteção.
+        Acao: o que foi feito (ex.: 'Bloqueou', 'Avisou', 'Pausou o programa', 'Aguarda decisão').
+    #>
+    param([Parameter(Mandatory)][string]$Tipo, [string]$Gravidade = 'Info', [int]$Regra = 0, [string]$Acao = '', [Parameter(Mandatory)][string]$Mensagem,
+        [string]$Origem = '', [string]$Usuario = '', [string]$Referencia = '', [string]$Quando = '', [string]$Id = '', [string]$Alvo = '')
+    try {
+        $agora = Get-Date
+        $o = New-Object System.Collections.Specialized.OrderedDictionary
+        if (-not $Id) { $Id = New-MDId }
+        if (-not $Quando) { $Quando = $agora.ToString('o') }
+        $o.Add('Id', $Id); $o.Add('Quando', $Quando); $o.Add('Regra', $Regra); $o.Add('Tipo', $Tipo); $o.Add('Gravidade', $Gravidade); $o.Add('Acao', $Acao)
+        $txt = Hide-MDSecret $Mensagem
+        if ($txt.Length -gt 1500) { $txt = $txt.Substring(0, 1500) + '...' }
+        $o.Add('Mensagem', $txt); $o.Add('Origem', $Origem); $o.Add('Usuario', $Usuario); $o.Add('Referencia', $Referencia)
+        if ($Alvo) { $o.Add('Alvo', $Alvo) }   # no fim: a contagem por regra espera Regra e Tipo juntos
+        $linha = (ConvertTo-MDJson -InputObject $o -Depth 2 -Compress) + "`r`n"
+        $arq = Join-Path (Get-MDRegistroFolder) ($agora.ToString('yyyy-MM-dd') + '.jsonl')
+        $fi = New-Object IO.FileInfo($arq)
+        # Dia fora do comum (ataque enorme): acima do teto só entra o que é crítico.
+        if ($fi.Exists -and $fi.Length -gt $script:MDRegistroMaxDia -and $Gravidade -ne 'Critico') { return }
+        $bytes = [Text.Encoding]::UTF8.GetBytes($linha)
+        for ($i = 0; $i -lt 40; $i++) {
+            $fs = $null
+            try {
+                $fs = New-Object IO.FileStream($arq, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+                $fs.Write($bytes, 0, $bytes.Length)
+                break
+            } catch [IO.IOException] { if ($i -ge 39) { throw }; Start-Sleep -Milliseconds 50 } finally { if ($fs) { $fs.Dispose() } }
+        }
+        if (($agora - $script:MDRegistroLimpezaEm).TotalHours -ge 6) { $script:MDRegistroLimpezaEm = $agora; Clear-MDRegistro }
+    } catch { try { Write-MDLog "Logs: não gravei uma ocorrência: $($_.Exception.Message)" } catch { } }
+}
+
+function Clear-MDRegistro {
+    # Apaga o que passou de 90 dias e, se ainda passar do teto de espaço, os dias mais antigos.
+    $pasta = Get-MDRegistroFolder
+    $corte = (Get-Date).Date.AddDays(-$script:MDRegistroDias).ToString('yyyy-MM-dd')
+    $arqs = @(Get-ChildItem -LiteralPath $pasta -Filter '*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^\d{4}-\d\d-\d\d$' } | Sort-Object BaseName -Descending)
+    $soma = [long]0
+    foreach ($a in $arqs) {
+        $soma += $a.Length
+        if ($a.BaseName -lt $corte -or ($soma -gt $script:MDRegistroMaxTotal -and $a.BaseName -ne (Get-Date).ToString('yyyy-MM-dd'))) { Remove-Item -LiteralPath $a.FullName -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Read-MDRegistroLines([string]$Arquivo) {
+    # Lê mesmo com outro processo gravando.
+    $l = New-Object System.Collections.Generic.List[string]
+    $fs = New-Object IO.FileStream($Arquivo, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+        while ($null -ne ($x = $sr.ReadLine())) { if ($x.Length -gt 2 -and $x[0] -eq '{' -and $x[$x.Length - 1] -eq '}') { $l.Add($x) } }
+    } finally { $fs.Dispose() }
+    return , $l
+}
+
+function Get-MDRuleCount {
+    # Quantas vezes cada regra disparou nos últimos 30 dias (mudança de configuração e teste não contam). Dia fechado fica na memória.
+    param([int]$Dias = 30)
+    $tot = @{}
+    $corte = (Get-Date).Date.AddDays(-$Dias + 1).ToString('yyyy-MM-dd')
+    foreach ($a in @(Get-ChildItem -LiteralPath (Get-MDRegistroFolder) -Filter '*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ge $corte })) {
+        $chave = "$($a.FullName)|$($a.Length)"
+        if (-not $script:MDContagemCache.ContainsKey($chave)) {
+            $c = @{}
+            foreach ($l in (Read-MDRegistroLines $a.FullName)) {
+                $m = [regex]::Match($l, '"Regra":([1-9]\d*),"Tipo":"([^"]*)"')
+                if ($m.Success -and $m.Groups[2].Value -ne 'Configuração' -and $m.Groups[2].Value -ne 'Teste') { $k = [int]$m.Groups[1].Value; $c[$k] = 1 + [int]$c[$k] }
+            }
+            foreach ($v in @($script:MDContagemCache.Keys)) { if ($v.StartsWith("$($a.FullName)|")) { $script:MDContagemCache.Remove($v) } }
+            $script:MDContagemCache[$chave] = $c
+        }
+        foreach ($k in $script:MDContagemCache[$chave].Keys) { $tot[$k] = [int]$tot[$k] + $script:MDContagemCache[$chave][$k] }
+    }
+    return $tot
+}
+
+function Get-MDRegistro {
+    <#
+    .SYNOPSIS
+        Ocorrências da tela Logs, da mais nova para a mais antiga, com filtros. Devolve Itens, Total e Cortado (passou de -Maximo).
+    #>
+    [CmdletBinding()]
+    param([string]$De, [string]$Ate, [string]$Tipo, [string]$Gravidade, [int]$Regra = 0, [string]$Texto, [int]$Pular = 0, [int]$Quantos = 200, [int]$Maximo = 20000)
+    $ci = [Globalization.CultureInfo]::InvariantCulture
+    $dDe = (Get-Date).Date.AddDays(-6); $dAte = (Get-Date).Date
+    if ($De) { $dDe = [datetime]::ParseExact($De, 'yyyy-MM-dd', $ci) }
+    if ($Ate) { $dAte = [datetime]::ParseExact($Ate, 'yyyy-MM-dd', $ci) }
+    $itens = New-Object System.Collections.Generic.List[object]
+    $total = 0
+    $cortado = $false
+    $arqs = @(Get-ChildItem -LiteralPath (Get-MDRegistroFolder) -Filter '*.jsonl' -ErrorAction SilentlyContinue |
+        Where-Object { $_.BaseName -match '^\d{4}-\d\d-\d\d$' -and $_.BaseName -ge $dDe.ToString('yyyy-MM-dd') -and $_.BaseName -le $dAte.ToString('yyyy-MM-dd') } | Sort-Object BaseName -Descending)
+    foreach ($a in $arqs) {
+        if ($cortado) { break }
+        $linhas = Read-MDRegistroLines $a.FullName
+        for ($i = $linhas.Count - 1; $i -ge 0; $i--) {
+            $l = $linhas[$i]
+            # Filtros baratos no texto da linha; o JSON só é aberto no que vai para a tela.
+            if ($Gravidade -and $l.IndexOf(('"Gravidade":"' + $Gravidade + '"'), [StringComparison]::Ordinal) -lt 0) { continue }
+            if ($Tipo -and $l.IndexOf(('"Tipo":"' + $Tipo + '"'), [StringComparison]::Ordinal) -lt 0) { continue }
+            if ($Regra -gt 0 -and $l.IndexOf(('"Regra":' + $Regra + ','), [StringComparison]::Ordinal) -lt 0) { continue }
+            if ($Texto) {
+                $busca = $Texto.Replace('\', '\\').Replace('"', '\"')
+                if ($l.IndexOf($busca, [StringComparison]::CurrentCultureIgnoreCase) -lt 0) { continue }
+            }
+            $total++
+            if ($total -gt $Pular -and $itens.Count -lt $Quantos) {
+                $o = $null
+                try { $o = $l | ConvertFrom-Json } catch { $total--; continue }
+                # O PowerShell 7 transforma a data em objeto; a tela espera texto.
+                if ($o.Quando -is [datetime]) { $o.Quando = $o.Quando.ToString('o') }
+                $itens.Add($o)
+            }
+            if ($total -ge $Maximo) { $cortado = $true; break }
+        }
+    }
+    $arr = $itens.ToArray()
+    return [pscustomobject]@{ Itens = $arr; Total = $total; Cortado = $cortado; Dias = $script:MDRegistroDias }
+}
+
+# ---------------------------------------------------------------------------
+# 13) Máquinas essenciais: nunca são bloqueadas sozinhas. Ataque vindo delas vira aviso crítico com o botão "Bloquear agora".
+# ---------------------------------------------------------------------------
+
+$script:MDEssCache = $null
+$script:MDEssEm = [datetime]::MinValue
+
+function Get-MDEssentialMachine {
+    <#
+    .SYNOPSIS
+        Máquinas essenciais desta rede: controlador de domínio, DNS, roteador e Central (achados sozinhos) e as marcadas à mão.
+    #>
+    [CmdletBinding()]
+    param([object]$Policy, [switch]$Atualizar)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    if ($Atualizar -or $null -eq $script:MDEssCache -or ((Get-Date) - $script:MDEssEm).TotalMinutes -ge 15) {
+        $l = New-Object System.Collections.Generic.List[object]
+        try {
+            foreach ($placa in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+                if ([string]$placa.OperationalStatus -ne 'Up') { continue }
+                $ipp = $placa.GetIPProperties()
+                foreach ($g in $ipp.GatewayAddresses) { $ip = ConvertTo-MDCleanIp ([string]$g.Address); if ($ip) { $l.Add([pscustomobject]@{ Ip = $ip; Motivo = 'roteador da rede'; Manual = $false }) } }
+                foreach ($d in $ipp.DnsAddresses) { $ip = ConvertTo-MDCleanIp ([string]$d); if ($ip -and -not $d.IsIPv6SiteLocal) { $l.Add([pscustomobject]@{ Ip = $ip; Motivo = 'servidor DNS'; Manual = $false }) } }
+            }
+        } catch { }
+        $dominio = ''
+        try { $dominio = [string][System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().DomainName } catch { }
+        $nomes = @()
+        if ($dominio) { $nomes += , @($dominio, 'controlador de domínio') }
+        $arqC = Join-Path (Get-MDDataPath) 'central-envio.json'
+        if (Test-Path -LiteralPath $arqC) { try { $u = [Uri][string]([IO.File]::ReadAllText($arqC) | ConvertFrom-Json).Url; if ($u.Host) { $nomes += , @($u.Host, 'Mais Detect Central') } } catch { } }
+        foreach ($n in $nomes) {
+            try {
+                $t = [System.Net.Dns]::BeginGetHostAddresses($n[0], $null, $null)   # nome que não responde não pode prender a Sentinela
+                if ($t.AsyncWaitHandle.WaitOne(4000)) { foreach ($e in [System.Net.Dns]::EndGetHostAddresses($t)) { $ip = ConvertTo-MDCleanIp ([string]$e); if ($ip) { $l.Add([pscustomobject]@{ Ip = $ip; Motivo = $n[1]; Manual = $false }) } } }
+            } catch { }
+        }
+        $vistos = @{}
+        $script:MDEssCache = @($l | Where-Object { $k = $_.Ip; if ($vistos.ContainsKey($k)) { $false } else { $vistos[$k] = $true; $true } })
+        $script:MDEssEm = Get-Date
+    }
+    $saida = @($script:MDEssCache)
+    foreach ($e in @(Get-MDEssentialManual $Policy)) { $saida += [pscustomobject]@{ Ip = [string]$e; Motivo = 'marcada por você como essencial'; Manual = $true } }
+    return $saida
+}
+
+function Test-MDEssential {
+    # '' = máquina comum. Senão, por que ela não pode ser bloqueada sozinha.
+    param([string]$Ip, [object]$Policy, [hashtable]$Estado)
+    if ($Estado -and @($Estado.Locais) -contains $Ip) { return 'esta própria máquina' }
+    foreach ($e in @(Get-MDEssentialMachine -Policy $Policy)) { if (Test-MDIpInRange -IpAddress $Ip -Range $e.Ip) { return [string]$e.Motivo } }
+    # Muita gente entra a partir dela (Terminal Server, por exemplo): bloquear tiraria todos do ar.
+    if ($Estado -and $Estado.PorMaquina.ContainsKey($Ip) -and $Estado.PorMaquina[$Ip].Count -ge 10) { return "usada por $($Estado.PorMaquina[$Ip].Count) usuários diferentes" }
+    return ''
+}
+
+# ---------------------------------------------------------------------------
+# 14) Máquina interna que começa a atacar (regras 1 a 5)
+# ---------------------------------------------------------------------------
+
+# Erros que não são senha errada: senha vencida, horário, sem permissão, relógio, controlador fora do ar.
+$script:MDFalhaNeutra = @('0xc0000071', '0xc0000224', '0xc000006f', '0xc0000070', '0xc0000193', '0xc000005e', '0xc0000133', '0xc000015b', '0xc0000192', '0xc0000413')
+
+function ConvertTo-MDAccountKey([string]$Usuario) {
+    # DOMINIO\joao, joao@empresa.local e JOAO são a mesma conta.
+    $u = ([string]$Usuario).Trim().ToLower()
+    if (-not $u -or $u -eq '-') { return '' }
+    $b = $u.LastIndexOf('\')
+    if ($b -ge 0) { $u = $u.Substring($b + 1) }
+    $a = $u.IndexOf('@')
+    if ($a -gt 0) { $u = $u.Substring(0, $a) }
+    return $u
+}
+
+function New-MDRuleState {
+    # Memória das regras 1 a 19 na Sentinela.
+    $s = @{
+        Falhas = @{}; Avisos = @{}; Comportamentos = @{}; Logons = @{}; PorMaquina = @{}; HistoricoPronto = $false; HistoricoMudou = $false; Leitura = $null; LeituraEm = [datetime]::MinValue
+        Execucoes = @(); Portas = @{}; ProxVarredura = [datetime]::MinValue; Antivirus = @{}; PortProxy = $null; Firewall = $null; LsassPid = 0; Locais = @(); SemIp = $null
+        Erros = (New-Object System.Collections.Generic.List[object]); Expostas = @{}; Agentes = $null; ProxChaves = [datetime]::MinValue; Central = $null; AvisosMarca = ''
+        ProxWmi = [datetime]::MinValue; TelaLogin = @{}; ExclusaoCmd = $null; LogParado = 0
+    }
+    # Silêncios longos (1 aviso por dia) valem mesmo quando a Sentinela reinicia.
+    $arqA = Join-Path (Get-MDRegistroFolder) 'avisos-dados.txt'
+    if (Test-Path -LiteralPath $arqA) { try { foreach ($l in [IO.File]::ReadAllLines($arqA)) { $i = $l.IndexOf('|'); if ($i -gt 0) { $q = New-Object datetime ([long]$l.Substring(0, $i)); if ($q -gt (Get-Date)) { $s.Avisos[$l.Substring($i + 1)] = $q } } } } catch { } }
+    $s.Central = New-MDCentralState
+    try {
+        foreach ($p in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { foreach ($u in $p.GetIPProperties().UnicastAddresses) { $s.Locais += ([string]$u.Address).Split('%')[0] } }
+    } catch { }
+    try { $x = @(Get-Process -Name lsass -ErrorAction Stop)[0]; $s.LsassPid = [int]$x.Id } catch { }
+    $arq = Join-Path (Get-MDRegistroFolder) 'contas-vistas.json'
+    if (Test-Path -LiteralPath $arq) {
+        try {
+            $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            foreach ($i in @($j.Contas)) { if ($i) { Add-MDKnownLogon -Estado $s -Ip ([string]$i.Ip) -Usuario ([string]$i.Usuario) -Quando ([datetime]::Parse((ConvertTo-MDIsoText $i.Em), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)) } }
+        } catch { Write-MDLog "Regras: histórico de contas ilegível, começando outro: $($_.Exception.Message)" }
+    }
+    $s.HistoricoMudou = $false
+    $s.SemIp = New-MDNoIpState
+    return $s
+}
+
+function Add-MDKnownLogon {
+    # Essa máquina já entrou aqui com essa conta (senha certa).
+    param([hashtable]$Estado, [string]$Ip, [string]$Usuario, [datetime]$Quando = (Get-Date))
+    $ipL = ConvertTo-MDCleanIp $Ip
+    $u = ConvertTo-MDAccountKey $Usuario
+    if (-not $ipL -or -not $u -or $u.EndsWith('$') -or $u -eq 'anonymous logon') { return }
+    $k = "$ipL|$u"
+    if (-not $Estado.Logons.ContainsKey($k) -or $Quando -gt $Estado.Logons[$k]) { $Estado.Logons[$k] = $Quando; $Estado.HistoricoMudou = $true }
+    if (-not $Estado.PorMaquina.ContainsKey($ipL)) { $Estado.PorMaquina[$ipL] = @{} }
+    $Estado.PorMaquina[$ipL][$u] = $true
+}
+
+function Save-MDKnownLogon([hashtable]$Estado) {
+    if (-not $Estado.HistoricoMudou) { return }
+    $corte = (Get-Date).AddDays(-60)
+    $lista = New-Object System.Collections.Generic.List[object]
+    foreach ($k in @($Estado.Logons.Keys)) {
+        $p = $k.Split('|')
+        if ($Estado.Logons[$k] -lt $corte) {
+            $Estado.Logons.Remove($k)
+            if ($Estado.PorMaquina.ContainsKey($p[0])) { $Estado.PorMaquina[$p[0]].Remove($p[1]) }
+            continue
+        }
+        $em = $Estado.Logons[$k].ToString('o')
+        $lista.Add([pscustomobject]@{ Ip = $p[0]; Usuario = $p[1]; Em = $em })
+    }
+    $o = [pscustomobject]@{ Contas = $lista.ToArray() }
+    try {
+        $arq = Join-Path (Get-MDRegistroFolder) 'contas-vistas.json'
+        [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 4 -Compress), (New-Object Text.UTF8Encoding($false)))
+        Move-MDFileInto "$arq.novo" $arq
+        $Estado.HistoricoMudou = $false
+    } catch { Write-MDLog "Regras: não gravei o histórico de contas: $($_.Exception.Message)" }
+}
+
+function Step-MDLogonHistory {
+    # Quem já entrou aqui com senha certa. Lê os últimos 30 dias em paralelo na partida; depois a Sentinela acompanha ao vivo
+    # (no modo reserva, relê o que chegou a cada 10 minutos).
+    param([hashtable]$Estado, [bool]$AoVivo)
+    if ($Estado.Leitura) {
+        if (-not $Estado.Leitura.Handle.IsCompleted) { return }
+        $r = Wait-MDLeitura $Estado.Leitura (Get-Date).AddSeconds(1)
+        $Estado.Leitura = $null
+        foreach ($g in @($r.Grupos.Clone().Values)) { Add-MDKnownLogon -Estado $Estado -Ip $g.Ip -Usuario $g.Usuario -Quando ([datetime]$g.Quando) }
+        # Leitura com erro não prova que a conta nunca foi usada: a regra 3 espera.
+        if (-not $r.Erro) { $Estado.HistoricoPronto = $true } else { Write-MDLog "Regras: histórico de logons incompleto: $($r.Erro)" }
+        Save-MDKnownLogon $Estado
+        return
+    }
+    if ($Estado.HistoricoPronto -and $AoVivo) { return }
+    if (((Get-Date) - $Estado.LeituraEm).TotalMinutes -lt 10) { return }
+    $desde = (Get-Date).AddDays(-30)
+    if ($Estado.HistoricoPronto) { $desde = $Estado.LeituraEm.AddMinutes(-1) }
+    $Estado.LeituraEm = Get-Date
+    $comIp = "Data[@Name='IpAddress']!='-' and Data[@Name='IpAddress']!='127.0.0.1' and Data[@Name='IpAddress']!='::1'"
+    $Estado.Leitura = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = $desde; Prazo = (Get-Date).AddSeconds(45); Max = 100000; Pos = @(18, 5, 8)
+        XPath = "*[System[(EventID=4624)]] and *[EventData[(Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10') and $comIp]]"
+        XPathReserva = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10']]"
+        Campos = @('Event/System/TimeCreated/@SystemTime', "Event/EventData/Data[@Name='IpAddress']", "Event/EventData/Data[@Name='TargetUserName']", "Event/EventData/Data[@Name='LogonType']") }
+}
+
+function Test-MDInternalIp([string]$Ip, [object]$Policy) {
+    return ((Test-MDAllowlisted -IpAddress $Ip -Allowlist $Policy.Allowlist) -or (Test-MDPrivateIp $Ip))
+}
+
+function Test-MDInternalFailure {
+    <#
+        Senha errada vinda da rede interna ou liberada. Devolve $null ou @{ Ip; Regra; Bloquear; Motivo; Contas }.
+        Não bloqueia por uma pessoa que errou a senha: olha contas diferentes, contas inexistentes e insistência.
+    #>
+    param([hashtable]$Estado, [object]$Falha, [object]$Policy)
+    $ip = [string]$Falha.Ip
+    $cod = ''
+    if ($Falha.PSObject.Properties['Codigo']) { $cod = ([string]$Falha.Codigo).ToLower() }
+    if ($script:MDFalhaNeutra -contains $cod) { return $null }
+    $u = ConvertTo-MDAccountKey $Falha.Usuario
+    if ($u.EndsWith('$')) { return $null }   # conta de computador fora de sincronia com o domínio
+    $inex = ($cod -eq '0xc0000064')
+    if ($Falha.PSObject.Properties['Inexistente'] -and $Falha.Inexistente) { $inex = $true }
+    if (-not $Estado.Falhas.ContainsKey($ip)) { $Estado.Falhas[$ip] = New-Object System.Collections.Generic.List[object] }
+    $l = $Estado.Falhas[$ip]
+    $quando = [datetime]$Falha.Quando
+    $l.Add([pscustomobject]@{ Quando = $quando; Conta = $u; Inexistente = $inex; Fonte = [string]$Falha.Fonte })
+    $ini = $quando.AddMinutes(-10)
+    [void]$l.RemoveAll([Predicate[object]] { param($x) $x.Quando -lt $ini })
+    if ($l.Count -gt 3000) { $l.RemoveRange(0, 1000) }
+
+    # A mesma tentativa pode aparecer em dois registros do Windows: conta por fonte e vale a maior.
+    $contas = @{}; $falsas = @{}; $porConta = @{}
+    foreach ($x in $l) {
+        if ($x.Conta) { $contas[$x.Conta] = $true; if ($x.Inexistente) { $falsas[$x.Conta] = $true } }
+        $k = "$($x.Conta)|$($x.Fonte)"
+        $porConta[$k] = 1 + [int]$porConta[$k]
+    }
+    $novas = @($contas.Keys | Where-Object { -not $Estado.Logons.ContainsKey("$ip|$_") })
+    $exemplos = (@($contas.Keys | Sort-Object | Select-Object -First 8) -join ', ')
+    $cands = New-Object System.Collections.Generic.List[object]
+    if ($falsas.Count -ge 3) { $cands.Add([pscustomobject]@{ Ip = $ip; Regra = 2; Bloquear = $true; Chave = $ip; Motivo = "tentou $($falsas.Count) contas que não existem em 10 minutos ($(@($falsas.Keys | Sort-Object | Select-Object -First 8) -join ', '))" }) }
+    # Computador dividido por várias pessoas conhecidas não conta: pelo menos 3 das contas precisam ser novas para essa máquina.
+    if ($contas.Count -ge 5 -and ($novas.Count -ge 3 -or -not $Estado.HistoricoPronto)) { $cands.Add([pscustomobject]@{ Ip = $ip; Regra = 1; Bloquear = $true; Chave = $ip; Motivo = "errou a senha de $($contas.Count) contas diferentes em 10 minutos ($exemplos)" }) }
+    $n = 0
+    foreach ($k in $porConta.Keys) { if ($k.Substring(0, $k.LastIndexOf('|')) -eq $u -and $porConta[$k] -gt $n) { $n = $porConta[$k] } }
+    $conhecida = $Estado.Logons.ContainsKey("$ip|$u")
+    $nomeConta = "na conta '$u'"
+    if (-not $u) { $conhecida = $Estado.PorMaquina.ContainsKey($ip); $nomeConta = '(o Windows não informou a conta)' }
+    if ($n -ge 10) {
+        if (-not $conhecida -and $Estado.HistoricoPronto) { $cands.Add([pscustomobject]@{ Ip = $ip; Regra = 3; Bloquear = $true; Chave = $ip; Motivo = "errou a senha $n vezes em 10 minutos $nomeConta, com que essa máquina nunca entrou aqui" }) }
+        else { $cands.Add([pscustomobject]@{ Ip = $ip; Regra = 4; Bloquear = ($n -ge 100); Chave = "$ip|$u|$($n -ge 100)"; Motivo = "errou a senha $n vezes em 10 minutos $nomeConta. Essa máquina já entrou aqui com ela: provável senha antiga salva (serviço, celular ou unidade de rede)" }) }
+    }
+    # Sinal fraco, que sozinho não faz nada: conta para a regra 5.
+    $fraco = 0
+    if ($falsas.Count -ge 2) { $fraco = 2 } elseif ($novas.Count -ge 3 -and $Estado.HistoricoPronto) { $fraco = 1 } elseif ($n -ge 5 -and -not $conhecida -and $Estado.HistoricoPronto) { $fraco = 3 }
+    if ($fraco -gt 0 -and (Get-MDRuleStage -Id $fraco -Policy $Policy) -eq 'Ativado') { Add-MDBehavior -Estado $Estado -Ip $ip -Grupo 'senhas' -Texto 'erros de senha em contas estranhas para ela' }
+    foreach ($c in $cands) {
+        if ((Get-MDRuleStage -Id $c.Regra -Policy $Policy) -eq 'Desligado') { continue }
+        if (Test-MDSilence -Estado $Estado -Chave "$($c.Regra)|$($c.Chave)") { continue }
+        return $c
+    }
+    return $null
+}
+
+function Test-MDSilence {
+    # Verdadeiro se já avisou disso há pouco. Com -Minutos, marca o silêncio.
+    param([hashtable]$Estado, [string]$Chave, [int]$Minutos = 0)
+    $agora = Get-Date
+    if ($Estado.Avisos.ContainsKey($Chave) -and $Estado.Avisos[$Chave] -gt $agora) { return $true }
+    if ($Minutos -gt 0) { $Estado.Avisos[$Chave] = $agora.AddMinutes($Minutos) }
+    return $false
+}
+
+function Save-MDSilence([hashtable]$Estado) {
+    $lim = (Get-Date).AddMinutes(60)
+    $l = @($Estado.Avisos.Keys | Where-Object { $Estado.Avisos[$_] -gt $lim } | Sort-Object | ForEach-Object { "$($Estado.Avisos[$_].Ticks)|$($_ -replace '[\r\n]+', ' ')" })
+    $marca = "$($l.Count)|$($l -join '')".GetHashCode().ToString()
+    if ($marca -eq $Estado.AvisosMarca) { return }
+    try { [IO.File]::WriteAllLines((Join-Path (Get-MDRegistroFolder) 'avisos-dados.txt'), [string[]]$l); $Estado.AvisosMarca = $marca } catch { }
+}
+
+function Add-MDBehavior {
+    param([hashtable]$Estado, [string]$Ip, [string]$Grupo, [string]$Texto)
+    if (-not $Ip) { return }
+    if (-not $Estado.Comportamentos.ContainsKey($Ip)) { $Estado.Comportamentos[$Ip] = @{} }
+    $Estado.Comportamentos[$Ip][$Grupo] = @{ Quando = (Get-Date); Texto = $Texto }
+}
+
+function Test-MDTwoBehaviors {
+    # Regra 5: dois comportamentos de tipos diferentes, da mesma máquina, em 30 minutos.
+    # Só PsExec + WinRM, por exemplo, é um tipo (execução remota): é o que um administrador faz no dia a dia.
+    param([hashtable]$Estado, [string]$Ip, [object]$Policy)
+    if (-not $Ip -or -not $Estado.Comportamentos.ContainsKey($Ip)) { return $null }
+    if ((Get-MDRuleStage -Id 5 -Policy $Policy) -eq 'Desligado') { return $null }
+    $c = $Estado.Comportamentos[$Ip]
+    $lim = (Get-Date).AddMinutes(-30)
+    foreach ($g in @($c.Keys)) { if ($c[$g].Quando -lt $lim) { $c.Remove($g) } }
+    if ($c.Count -lt 2) { return $null }
+    if (Test-MDSilence -Estado $Estado -Chave "5|$Ip") { return $null }
+    $txt = @($c.Keys | Sort-Object | ForEach-Object { $c[$_].Texto }) -join ' e '
+    return [pscustomobject]@{ Ip = $Ip; Regra = 5; Bloquear = $true; Chave = $Ip; Motivo = "teve dois comportamentos estranhos em 30 minutos: $txt" }
+}
+
+function Invoke-MDInternalBlock {
+    <#
+        Decide e aplica o bloqueio de uma máquina interna. Só esse IP, 1 hora; se insistir em 7 dias, 24 horas.
+        Essencial nunca é bloqueada sozinha (aviso crítico com botão). No máximo 3 por hora neste servidor: acima disso
+        é sinal de engano ou de ataque grande, e a pessoa decide. Devolve o que foi feito.
+    #>
+    param([Parameter(Mandatory)][object]$Decisao, [Parameter(Mandatory)][object]$Policy, [hashtable]$Estado)
+    $ip = [string]$Decisao.Ip
+    $regra = [int]$Decisao.Regra
+    $est = Get-MDRuleStage -Id $regra -Policy $Policy
+    if ($est -eq 'Desligado') { return '' }
+    $r = $script:MDRegraPorId[$regra]
+    $grav = [string]$r.Gravidade
+    $frase = "A máquina $ip $($Decisao.Motivo)."
+    $sil = 60
+    if ($regra -eq 4 -and -not $Decisao.Bloquear) { $sil = 720 }
+    if ($Estado) { if (Test-MDSilence -Estado $Estado -Chave "$regra|$($Decisao.Chave)" -Minutos $sil) { return '' } }
+    if (-not $Decisao.Bloquear) { Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade $grav -Origem $ip -Acao 'Avisou' -Mensagem $frase | Out-Null; return 'Avisou' }
+    if ($est -eq 'Observar') { Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade $grav -Origem $ip -Acao 'Só observou' -Mensagem "$frase Regra em Observar: não foi bloqueada." | Out-Null; return 'Só observou' }
+    if ((Test-MDPaused $Policy) -or -not [bool]$Policy.BruteForce.Automatico) { Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade 'Critico' -Origem $ip -Acao 'Aguarda decisão' -Mensagem "$frase Os bloqueios automáticos estão parados: não foi bloqueada." | Out-Null; return 'Aguarda decisão' }
+    $ess = Test-MDEssential -Ip $ip -Policy $Policy -Estado $Estado
+    if ($ess) {
+        $txt = "$frase Não foi bloqueada sozinha porque é essencial ($ess). Confira agora; para bloquear, use o botão Bloquear agora na tela Logs."
+        $acao = 'Aguarda decisão'
+        if ($ess -eq 'esta própria máquina') { $txt = "$frase É esta própria máquina: algum programa daqui está testando senhas. Confira agora."; $acao = 'Avisou' }
+        Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade 'Critico' -Origem $ip -Acao $acao -Mensagem $txt | Out-Null
+        return $acao
+    }
+    $agora = Get-Date
+    $antes = @(Get-MDAction -Status Todas | Where-Object { $_.Tipo -eq 'BloqueioIP' -and ([string]$_.Motivo).StartsWith('[auto] Máquina interna') })
+    $naHora = @($antes | Where-Object { ($agora - [datetime]$_.CriadoEm).TotalMinutes -lt 60 })
+    if ($naHora.Count -ge 3) {
+        Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade 'Critico' -Origem $ip -Acao 'Aguarda decisão' -Mensagem "$frase Já foram bloqueadas 3 máquinas internas na última hora, então esta espera a sua decisão: botão Bloquear agora na tela Logs." | Out-Null
+        return 'Aguarda decisão'
+    }
+    $horas = 1
+    if (@($antes | Where-Object { [string]$_.Alvo -eq $ip -and ($agora - [datetime]$_.CriadoEm).TotalDays -lt 7 }).Count -gt 0) { $horas = 24 }
+    return (Block-MDInternalMachine -Ip $ip -Regra $regra -Motivo $Decisao.Motivo -Horas $horas -Policy $Policy -Estado $Estado)
+}
+
+function Block-MDInternalMachine {
+    # Bloqueia agora uma máquina da rede interna, mesmo da rede liberada (automático ou pelo botão "Bloquear agora").
+    param([Parameter(Mandatory)][string]$Ip, [int]$Regra = 0, [string]$Motivo, [int]$Horas = 1, [object]$Policy, [hashtable]$Estado, [switch]$Manual)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    $ipL = ConvertTo-MDCleanIp $Ip
+    if (-not $ipL) { throw "IP inválido: '$Ip'." }
+    $pre = '[auto] Máquina interna'
+    if ($Manual) { $pre = 'Máquina bloqueada pelo painel' }
+    $a = Block-MDRemoteIP -Ip $ipL -Motivo "${pre}: $Motivo" -DuracaoHoras $Horas -Policy $Policy -IgnorarAllowlist -Confirm:$false
+    if (-not $a) { return 'Já estava bloqueada' }
+    # Sessão de arquivos já aberta continuaria valendo.
+    try { @(Get-SmbSession -ErrorAction Stop) | Where-Object { (ConvertTo-MDCleanIp ([string]$_.ClientComputerName)) -eq $ipL } | Close-SmbSession -Force -ErrorAction SilentlyContinue } catch { }
+    if ($Estado) { $Estado.Falhas.Remove($ipL); $Estado.Comportamentos.Remove($ipL) }
+    if (-not $Manual -and $Regra -in 1, 2, 3, 5, 38) { Add-MDCentralAttack -Ip $ipL -Regra $Regra -Motivo $Motivo -AcaoId $a.Id -Policy $Policy -Horas $Horas }
+    $dur = '1 hora'
+    if ($Horas -ne 1) { $dur = "$Horas horas" }
+    $msg = "A máquina $ipL foi bloqueada por ${dur}: $Motivo. Para liberar: aba Proteção, botão Desbloquear."
+    $g = 'Critico'
+    if ($Manual) { $g = 'Info' }
+    Write-MDAlert -Tipo 'Regra' -Regra $Regra -Gravidade $g -Origem $ipL -Acao 'Bloqueou' -Mensagem $msg -Referencia $a.Id | Out-Null
+    return 'Bloqueou'
+}
+
+# ---------------------------------------------------------------------------
+# 14b) Força bruta em que o Windows não registra o IP (regra 20)
+# Com RDP sobre TLS o evento 4625 costuma vir sem endereço. A origem é procurada em outros registros:
+#  - FTP: o log do FileZilla Server e do FTP do IIS trazem o IP de cada senha recusada (certeza: segue as regras 1 a 5 e 21);
+#  - RDP: evento 131 (conexão aberta, com IP) e as conexões TCP novas nas portas de acesso remoto.
+# Só bloqueia quando as conexões do IP casam com os erros muito além do acaso. Na dúvida, avisa quem são os suspeitos.
+# ---------------------------------------------------------------------------
+
+$script:MDPortasRemotas = @(21, 22, 23, 3389, 5900)
+
+function New-MDNoIpState {
+    $ini = [datetime]::MinValue
+    $s = @{ Falhas = (New-Object System.Collections.Generic.List[object]); Conexoes = @{}; Abertas = $null; ProxAmostra = $ini; ProxDecisao = $ini; Portas = $script:MDPortasRemotas; Tem131 = $false; Ftp = @{}; ProxFtp = $ini; ProxFtpBusca = $ini; FtpArquivos = @(); FtpFalhas = (New-Object System.Collections.Generic.List[datetime]) }
+    $rdp = Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'PortNumber'
+    if ($rdp.Existe -and [int]$rdp.Valor -gt 0) { $s.PortaRdp = [int]$rdp.Valor } else { $s.PortaRdp = 3389 }
+    $s.Portas = @($script:MDPortasRemotas + @($s.PortaRdp) | Select-Object -Unique)
+    return $s
+}
+
+function ConvertFrom-MDNoIpFailure {
+    # Evento 4625 sem endereço de origem. $null se não for senha errada de verdade.
+    param([string]$XmlTexto)
+    $d = Read-MDEventData $XmlTexto
+    if (ConvertTo-MDCleanIp ([string]$d['IpAddress'])) { return $null }
+    $cod = ([string]$d['SubStatus']).ToLower()
+    if (-not $cod -or $cod -eq '0x0') { $cod = ([string]$d['Status']).ToLower() }
+    if ($script:MDFalhaNeutra -contains $cod) { return $null }
+    $u = ConvertTo-MDAccountKey ([string]$d['TargetUserName'])
+    if ($u.EndsWith('$')) { return $null }
+    $quando = Get-Date
+    if ($XmlTexto -match 'SystemTime=[''"]([^''"]+)[''"]') {
+        try { $quando = [datetime]::Parse(($Matches[1] -replace '(\.\d{7})\d+', '$1'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { }
+    }
+    $prog = [string]$d['ProcessName']
+    if ($prog -eq '-') { $prog = '' }
+    $grupo = 'fora'
+    $tipo = [string]$d['LogonType']
+    $base = ''
+    if ($prog) { $base = [IO.Path]::GetFileNameWithoutExtension($prog.Split('\')[-1]).ToLower() }
+    if ($tipo -eq '5') { $grupo = 'servico' } elseif ($tipo -eq '4') { $grupo = 'tarefa' }
+    elseif ($base -and @('winlogon', 'lsass', 'svchost', 'services', 'logonui', 'consent') -notcontains $base) { $grupo = 'programa' }
+    return [pscustomobject]@{ Quando = $quando; Conta = $u; Tipo = $tipo; Grupo = $grupo; Programa = $prog; Estacao = [string]$d['WorkstationName'] }
+}
+
+function Add-MDRemoteConnection {
+    # Conexão nova numa porta de acesso remoto (evento 131 ou conexão TCP).
+    param([hashtable]$SemIp, [string]$Ip, [datetime]$Quando)
+    if (-not $Ip) { return }
+    if (-not $SemIp.Conexoes.ContainsKey($Ip)) {
+        if ($SemIp.Conexoes.Count -ge 5000) { return }
+        $SemIp.Conexoes[$Ip] = New-Object System.Collections.Generic.List[datetime]
+    }
+    if ($SemIp.Conexoes[$Ip].Count -lt 3000) { $SemIp.Conexoes[$Ip].Add($Quando) }
+}
+
+function Get-MDNoIpSuspect {
+    <#
+        Cruza o horário das senhas erradas com o das conexões de cada IP. Certeza quando, com 5 conexões ou mais, 80% delas
+        foram seguidas de um erro em até 3 s e isso não se explica por acaso (chance menor que 1 em 10 mil), ou quando o IP
+        abriu 30 conexões ou mais e pelo menos metade do total de erros. Conexão antiga e parada (uma sessão de trabalho) não conta.
+    #>
+    param([datetime[]]$Falhas, [hashtable]$Conexoes, [int]$JanelaSegundos = 600, [int]$Atraso = 3)
+    $f = @($Falhas | Sort-Object)
+    if ($f.Count -eq 0) { return @() }
+    $cob = 0.0
+    for ($i = 0; $i -lt $f.Count; $i++) {
+        $g = $Atraso
+        if ($i -gt 0) { $g = [Math]::Min($Atraso, ($f[$i] - $f[$i - 1]).TotalSeconds) }
+        $cob += $g
+    }
+    $p = [Math]::Min(0.999, [Math]::Max(0.0005, $cob / $JanelaSegundos))
+    $saida = New-Object System.Collections.Generic.List[object]
+    $ticks = [long[]]@($f | ForEach-Object { $_.Ticks })
+    foreach ($ip in @($Conexoes.Keys)) {
+        $n = $Conexoes[$ip].Count; $k = 0
+        foreach ($c in $Conexoes[$ip]) {
+            $pos = [Array]::BinarySearch($ticks, $c.Ticks)
+            if ($pos -lt 0) { $pos = -$pos - 1 }
+            if ($pos -lt $ticks.Length -and ($ticks[$pos] - $c.Ticks) -le [long]$Atraso * 10000000) { $k++ }
+        }
+        if ($n -eq 0) { continue }
+        $t = $k / $n
+        $acaso = 1.0
+        if ($t -gt $p) {
+            # Limite de Chernoff: chance de k acertos em n conexões se elas não tivessem relação com os erros.
+            $kl = $t * [Math]::Log($t / $p)
+            if ($t -lt 1) { $kl += (1 - $t) * [Math]::Log((1 - $t) / (1 - $p)) }
+            $acaso = [Math]::Exp(-$n * $kl)
+        }
+        $certo = ($n -ge 5 -and $t -ge 0.8 -and $acaso -lt 0.0001) -or ($n -ge 30 -and $t -ge 0.8 -and $n -ge 0.5 * $f.Count)
+        $saida.Add([pscustomobject]@{ Ip = $ip; Conexoes = $n; Casadas = $k; Certeza = $certo })
+    }
+    return @($saida.ToArray() | Sort-Object @{ Expression = 'Certeza'; Descending = $true }, @{ Expression = 'Casadas'; Descending = $true })
+}
+
+function Step-MDRemoteSample {
+    # Conexões TCP novas nas portas de acesso remoto, só enquanto há senha errada sem IP. Complementa o evento 131.
+    param([hashtable]$SemIp)
+    $agora = Get-Date
+    if ($SemIp.Falhas.Count -eq 0) { $SemIp.Abertas = $null; return }
+    if ($agora -lt $SemIp.ProxAmostra) { return }
+    $SemIp.ProxAmostra = $agora.AddSeconds(1)
+    $tem = @{}
+    foreach ($c in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()) {
+        $p = [int]$c.LocalEndPoint.Port
+        if ($SemIp.Portas -notcontains $p) { continue }
+        if ($SemIp.Tem131 -and $p -eq $SemIp.PortaRdp) { continue }   # o evento 131 já conta esta
+        $ip = ConvertTo-MDCleanIp ([string]$c.RemoteEndPoint.Address)
+        if ($ip) { $tem["$ip|$($c.RemoteEndPoint.Port)|$p"] = $ip }
+    }
+    # A primeira amostra só diz o que já estava aberto.
+    if ($null -ne $SemIp.Abertas) { foreach ($k in $tem.Keys) { if (-not $SemIp.Abertas.ContainsKey($k)) { Add-MDRemoteConnection -SemIp $SemIp -Ip $tem[$k] -Quando $agora } } }
+    $SemIp.Abertas = $tem
+}
+
+function Step-MDNoIpDecision {
+    # Olha as senhas erradas sem IP dos últimos 10 minutos. Devolve os IPs com certeza (para bloquear) e dá os avisos que faltarem.
+    param([hashtable]$SemIp, [hashtable]$Estado, [object]$Policy)
+    $agora = Get-Date
+    if ($agora -lt $SemIp.ProxDecisao) { return @() }
+    $SemIp.ProxDecisao = $agora.AddSeconds(10)
+    $ini = $agora.AddMinutes(-10)
+    [void]$SemIp.Falhas.RemoveAll([Predicate[object]] { param($x) $x.Quando -lt $ini })
+    foreach ($k in @($SemIp.Conexoes.Keys)) { [void]$SemIp.Conexoes[$k].RemoveAll([Predicate[datetime]] { param($x) $x -lt $ini }); if ($SemIp.Conexoes[$k].Count -eq 0) { $SemIp.Conexoes.Remove($k) } }
+    if ($SemIp.Falhas.Count -lt 5) { return @() }
+    if ((Get-MDRuleStage -Id 20 -Policy $Policy) -eq 'Desligado') { return @() }
+    $certos = New-Object System.Collections.Generic.List[object]
+
+    # Programa, serviço ou tarefa desta própria máquina: avisa quem é. Não há o que bloquear.
+    foreach ($g in @($SemIp.Falhas | Where-Object { $_.Grupo -ne 'fora' } | Group-Object { "$($_.Grupo)|$($_.Programa)|$($_.Conta)" } | Where-Object { $_.Count -ge 10 })) {
+        $x = $g.Group[0]
+        if (Test-MDSilence -Estado $Estado -Chave "20|$($g.Name)" -Minutos 720) { continue }
+        $o = 'um programa'
+        $dica = 'Se ele atende acesso de fora (site, FTP, e-mail), o IP de quem tenta está no registro dele; senão, é provável senha antiga salva nele.'
+        if ($x.Grupo -eq 'servico') { $o = 'um serviço do Windows'; $dica = 'Provável senha trocada: atualize a senha na conta do serviço (services.msc).' }
+        elseif ($x.Grupo -eq 'tarefa') { $o = 'uma tarefa agendada'; $dica = 'Provável senha trocada: atualize a senha na tarefa agendada.' }
+        $pr = ''
+        if ($x.Programa) { $pr = " ($($x.Programa))" }
+        Write-MDAlert -Tipo 'Regra' -Regra 20 -Gravidade 'Alerta' -Usuario $x.Conta -Acao 'Avisou' -Mensagem "$($g.Count) senhas erradas em 10 minutos na conta '$($x.Conta)', sem IP, vindas de $o desta própria máquina$pr. $dica" | Out-Null
+    }
+
+    $fora = @($SemIp.Falhas | Where-Object { $_.Grupo -eq 'fora' })
+    if ($fora.Count -lt 5) { return @() }
+    $contas = @($fora | ForEach-Object { $_.Conta } | Where-Object { $_ } | Select-Object -Unique)
+    $sus = @(Get-MDNoIpSuspect -Falhas @($fora | ForEach-Object { $_.Quando }) -Conexoes $SemIp.Conexoes)
+    foreach ($s in $sus) {
+        if (-not $s.Certeza -or @($Estado.Locais) -contains $s.Ip) { continue }
+        # Já entrou aqui com senha certa, ou ainda não dá para saber: não bloqueia sozinho.
+        if (-not $Estado.HistoricoPronto -or $Estado.PorMaquina.ContainsKey($s.Ip)) { continue }
+        $certos.Add([pscustomobject]@{ Ip = $s.Ip; Regra = 20; Bloquear = $true; Chave = $s.Ip; Fonte = 'Sem IP no registro'
+                Motivo = "força bruta sem IP no registro do Windows: $($s.Casadas) das $($s.Conexoes) conexões deste IP em 10 minutos foram seguidas de senha errada (contas: $(@($contas | Select-Object -First 5) -join ', '))" })
+    }
+    if ($certos.Count -gt 0) { return $certos.ToArray() }
+    # O log do FTP já mostrou e tratou a origem da maior parte: não avisa em dobro.
+    [void]$SemIp.FtpFalhas.RemoveAll([Predicate[datetime]] { param($x) $x -lt $ini })
+    if ($fora.Count -lt 10 -or $SemIp.FtpFalhas.Count -ge 0.5 * $fora.Count) { return @() }
+    if (Test-MDSilence -Estado $Estado -Chave '20|fora' -Minutos 60) { return @() }
+    $top = @($sus | Where-Object { @($Estado.Locais) -notcontains $_.Ip } | Select-Object -First 3)
+    $txt = "$($fora.Count) senhas erradas em 10 minutos sem o IP de quem tentou (contas: $(@($contas | Select-Object -First 5) -join ', '))."
+    $orig = ''
+    if ($top.Count -gt 0) {
+        $orig = $top[0].Ip
+        $txt += " Suspeitos, sem certeza para bloquear sozinho: $(@($top | ForEach-Object { "$($_.Ip) ($($_.Conexoes) conexões, $($_.Casadas) seguidas de erro)" }) -join '; ')."
+    } else { $txt += ' Nenhuma conexão nova de acesso remoto casou com o horário dos erros.' }
+    $est = @($fora | ForEach-Object { $_.Estacao } | Where-Object { $_ -and $_ -ne '-' } | Select-Object -Unique -First 3)
+    if ($est.Count -eq 1 -and $env:COMPUTERNAME -and $est[0] -eq $env:COMPUTERNAME) { $txt += ' O nome informado é o desta própria máquina: pode ser a tela de logon do RDP daqui ou um programa daqui com senha antiga.' }
+    elseif ($est.Count -gt 0) { $txt += " Nome que o computador informou: $($est -join ', ')." }
+    $nla = Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'UserAuthentication'
+    if ($nla.Existe -and [int]$nla.Valor -eq 0) { $txt += ' O NLA está desligado: ligar em Correções ajuda o Windows a registrar o IP.' }
+    $acao = 'Avisou'
+    if ($orig -and (Get-MDRuleStage -Id 20 -Policy $Policy) -eq 'Ativado') { $acao = 'Aguarda decisão' }
+    Write-MDAlert -Tipo 'Regra' -Regra 20 -Gravidade 'Critico' -Origem $orig -Acao $acao -Mensagem $txt | Out-Null
+    return @()
+}
+
+function Get-MDFtpLogFile {
+    # Arquivos de log de FTP que estão em uso: FileZilla Server (novo e antigo) e FTP do IIS.
+    $l = New-Object System.Collections.Generic.List[object]
+    $bases = @(@($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ })
+    $cands = @()
+    foreach ($b in $bases) { foreach ($n in 'FileZilla Server', 'FileZilla Server\Logs') { $cands += Join-Path $b $n } }
+    if ($env:ProgramData) { $cands += Join-Path $env:ProgramData 'filezilla-server'; $cands += Join-Path $env:ProgramData 'filezilla-server\Logs' }
+    # O FileZilla novo deixa escolher a pasta: o caminho está no settings.xml.
+    $extra = @()
+    foreach ($c in @(@($env:ProgramData, "$env:SystemRoot\System32\config\systemprofile\AppData\Local", "$env:SystemRoot\ServiceProfiles\LocalService\AppData\Local") | Where-Object { $_ })) {
+        $x = Join-Path $c 'filezilla-server\settings.xml'
+        if ([IO.File]::Exists($x)) { try { foreach ($m in [regex]::Matches([IO.File]::ReadAllText($x), '>([^<>]+\.log)<')) { $extra += $m.Groups[1].Value } } catch { } }
+    }
+    foreach ($e in $extra) { try { $d = [IO.Path]::GetDirectoryName($e); if ($d) { $cands += $d } } catch { } }
+    foreach ($c in @($cands | Select-Object -Unique)) {
+        if (-not [IO.Directory]::Exists($c)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $c -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) { $l.Add([pscustomobject]@{ Arquivo = $f.FullName; Tipo = 'FileZilla' }) }
+    }
+    $iis = "$env:SystemDrive\inetpub\logs\LogFiles"
+    if ($env:SystemDrive -and [IO.Directory]::Exists($iis)) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $iis -Filter 'FTPSVC*' -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $d.FullName -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1)) { $l.Add([pscustomobject]@{ Arquivo = $f.FullName; Tipo = 'IIS' }) }
+        }
+    }
+    return $l.ToArray()
+}
+
+function ConvertFrom-MDFtpLine {
+    # Uma linha de log de FTP com senha recusada -> @{ Ip; Usuario }. $null para o resto.
+    param([string]$Tipo, [string]$Linha, [string[]]$Campos)
+    if (-not $Linha) { return $null }
+    if ($Tipo -eq 'IIS') {
+        if (-not $Campos -or $Linha[0] -eq '#') { return $null }
+        $v = $Linha.Split(' ')
+        if ($v.Length -ne $Campos.Length) { return $null }
+        $h = @{}
+        for ($i = 0; $i -lt $v.Length; $i++) { $h[$Campos[$i]] = $v[$i] }
+        if ($h['cs-method'] -ne 'PASS' -or $h['sc-status'] -ne '530') { return $null }
+        $u = [string]$h['cs-username']
+        if ($u -eq '-') { $u = '' }
+        return [pscustomobject]@{ Ip = [string]$h['c-ip']; Usuario = $u }
+    }
+    if ($Linha.IndexOf('530') -lt 0) { return $null }
+    # "530 Please log in" é só quem mandou um comando antes de entrar: não é senha errada.
+    if ($Linha -notmatch '530[ -]+(Login (or password )?incorrect|Login authentication failed|User cannot log in)') { return $null }
+    if ($Linha -match '^\S+ << \[FTPS? Session \d+ (?<ip>[0-9A-Fa-f.:]+)( (?<u>[^\]]+))?\]') { return [pscustomobject]@{ Ip = $Matches['ip']; Usuario = [string]$Matches['u'] } }
+    if ($Linha -match '^\(\d+\)\s*.+? - \((?<u>.*?)\)\s*\((?<ip>[0-9A-Fa-f.:]+)\)\s*>') {
+        $r = [pscustomobject]@{ Ip = $Matches['ip']; Usuario = $Matches['u'] }
+        if ($r.Usuario -eq 'not logged in') { $r.Usuario = '' }
+        return $r
+    }
+    return $null
+}
+
+function Step-MDFtpLog {
+    # Lê o que entrou nos logs de FTP desde a última vez. Devolve as senhas recusadas, no formato das falhas de login.
+    param([hashtable]$SemIp)
+    $agora = Get-Date
+    if ($agora -lt $SemIp.ProxFtp) { return @() }
+    $SemIp.ProxFtp = $agora.AddSeconds(3)
+    if ($agora -ge $SemIp.ProxFtpBusca) { $primeira = ($SemIp.ProxFtpBusca -eq [datetime]::MinValue); $SemIp.ProxFtpBusca = $agora.AddMinutes(2); $SemIp.FtpArquivos = @(Get-MDFtpLogFile) } else { $primeira = $false }
+    $saida = New-Object System.Collections.Generic.List[object]
+    foreach ($a in $SemIp.FtpArquivos) {
+        try {
+            $fi = New-Object IO.FileInfo($a.Arquivo)
+            if (-not $fi.Exists) { continue }
+            $e = $SemIp.Ftp[$a.Arquivo]
+            if ($null -eq $e) {
+                $e = @{ Pos = [long]0; Resto = ''; Campos = $null; Usuarios = @{} }
+                # Na partida começa do fim: tentativa antiga não bloqueia ninguém hoje. Arquivo novo do dia é lido do começo.
+                if ($primeira -or ($agora - $fi.CreationTime).TotalMinutes -gt 10) { $e.Pos = $fi.Length }
+                if ($a.Tipo -eq 'IIS') { foreach ($l in (Get-Content -LiteralPath $a.Arquivo -TotalCount 10 -ErrorAction SilentlyContinue)) { if ($l -like '#Fields:*') { $e.Campos = $l.Substring(8).Trim().Split(' ') } } }
+                $SemIp.Ftp[$a.Arquivo] = $e
+            }
+            if ($fi.Length -lt $e.Pos) { $e.Pos = [long]0; $e.Resto = '' }
+            if ($fi.Length -eq $e.Pos) { continue }
+            $fs = New-Object IO.FileStream($a.Arquivo, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            try {
+                [void]$fs.Seek($e.Pos, [IO.SeekOrigin]::Begin)
+                $b = New-Object byte[] ([int][Math]::Min(2MB, $fs.Length - $e.Pos))
+                $n = $fs.Read($b, 0, $b.Length)
+                $e.Pos += $n
+            } finally { $fs.Dispose() }
+            $linhas = ($e.Resto + [Text.Encoding]::UTF8.GetString($b, 0, $n)).Split("`n")
+            $e.Resto = $linhas[$linhas.Length - 1]
+            for ($i = 0; $i -lt $linhas.Length - 1; $i++) {
+                $l = $linhas[$i].TrimEnd("`r")
+                if ($l -like '#Fields:*') { $e.Campos = $l.Substring(8).Trim().Split(' '); continue }
+                # O FileZilla mostra a conta tentada na linha do comando USER, antes da recusa.
+                if ($a.Tipo -eq 'FileZilla' -and $l -match '(?:Session (?<s>\d+)|^\((?<s>\d+)\)).*[\]>)]\s*USER (?<u>.+)$') { if ($e.Usuarios.Count -gt 2000) { $e.Usuarios.Clear() }; $e.Usuarios[$Matches['s']] = $Matches['u'].Trim(); continue }
+                $r = ConvertFrom-MDFtpLine -Tipo $a.Tipo -Linha $l -Campos $e.Campos
+                if (-not $r) { continue }
+                $ip = ConvertTo-MDCleanIp $r.Ip
+                if (-not $ip) { continue }
+                $u = $r.Usuario
+                if (-not $u -and $l -match '(?:Session (?<s>\d+)|^\((?<s>\d+)\))') { $u = [string]$e.Usuarios[$Matches['s']] }
+                $fonte = 'FTP (FileZilla)'
+                if ($a.Tipo -eq 'IIS') { $fonte = 'FTP (IIS)' }
+                $saida.Add([pscustomobject]@{ Ip = $ip; Usuario = $u; Quando = $agora; Fonte = $fonte; Codigo = ''; Inexistente = $false })
+            }
+        } catch { if (-not $SemIp.Ftp.ContainsKey('erro')) { $SemIp.Ftp['erro'] = $true; Write-MDLog "Log de FTP não lido ($($a.Arquivo)): $($_.Exception.Message)" } }
+    }
+    return $saida.ToArray()
+}
+
+# ---------------------------------------------------------------------------
+# 15) Execução remota, pivô, roubo de senhas e defesas desligadas (regras 6 a 19)
+# Os nomes das ferramentas de ataque ficam em pedaços: antivírus acusa script que os traz inteiros.
+# ---------------------------------------------------------------------------
+
+$script:MDExecSvc = '^(psexesvc|paexec-?.*|remcomsvc|csexecsvc)$'
+$script:MDShellRemoto = @('cmd', 'powershell', 'pwsh', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'certutil', 'bitsadmin')
+$script:MDTunelNome = '^(chisel.*|ngrok|frpc|frps|ligolo.*|gost|rpivot|iox|revsocks|lcx|htran|bore)$'
+$script:MDTunelLinha = '(\b(client|server)\b.*\bR:(\S+:)?(\d{2,5}|socks)\b)|\bngrok(\.exe)?\s+(tcp|http|start)\b|\bcloudflared(\.exe)?\s.*\btunnel\b|\bchisel(\.exe)?\s+(client|server)\b'
+$script:MDTunelSsh = '\s-[A-Za-z]{0,5}[RD]\s*(\S+:)?\d{2,5}\b'   # diferencia maiúsculas: -R e -D abrem túnel, -r e -d não
+$mim = 'mimi' + 'katz'
+$script:MDFerramentaNome = '^(' + (@($mim + '.*', ('mimi' + 'drv'), ('mimi' + 'lib'), ('laza' + 'gne'), ('nano' + 'dump') + '.*', ('pypy' + 'katz'), ('rub' + 'eus'), ('sharp' + 'hound'), ('ke' + 'keo'), ('safety' + 'katz'), ('sharp' + 'katz'),
+        ('gsec' + 'dump'), ('pw' + 'dump') + '\d*', ('fg' + 'dump'), ('crackmap' + 'exec'), ('net' + 'exec'), ('secrets' + 'dump'), ('ker' + 'brute') + '.*', ('in' + 'veigh'), ('handle' + 'katz'), ('dump' + 'ert')) -join '|') + ')$'
+$script:MDFerramentaLinha = '(?i)(' + (@(('sekur' + 'lsa::'), ('lsa' + 'dump::'), ('kerberos::' + '(golden|ptt|list)'), ('privilege::' + 'debug'), ('invoke-' + $mim), ('invoke-' + 'kerberoast'), ('invoke-' + 'ninjacopy'), ('dump' + 'creds'),
+        ('\basktgt\s' + '+/user'), ('\bkerberoast\s' + '+/')) -join '|') + ')'
+$script:MDLsassLinha = '(?i)(' + (@(('com' + 'svcs(\.dll)?[\s,]*.{0,24}(mini' + 'dump|#\+?0*24\b)'), ('lsa' + 'ss.*(dump|\.dmp)'), ('(dump|\s-ma?\b).*\blsa' + 'ss')) -join '|') + ')'
+$script:MDDumpador = '^(procdump.*|rdrleakdiag|sqldumper|createdump|tttracer)$'
+$script:MDSamLinha = '(?i)(\breg(\.exe)?\s+(save|export)\s+(hklm|hkey_local_machine)\\(sam|security)\b|\bntdsutil(\.exe)?\s.*(\bifm\b|create\s+full)|\besentutl(\.exe)?\s.*ntds|(copy|move|type|robocopy|esentutl)\b.*(\\ntds\.dit|\\config\\(sam|security)\b)|globalroot.*(ntds\.dit|\\config\\(sam|security|system)\b))'
+$script:MDAvServicos = @('WinDefend', 'McShield', 'mfemms', 'mfetp', 'mfefire', 'masvc', 'macmnsvc', 'TmListen', 'ntrtscan', 'ekrn', 'klnagent', 'SepMasterService', 'SAVService', 'Sophos Endpoint Defense Service', 'Sophos MCS Agent',
+    'SentinelAgent', 'CSFalconService', 'EPSecurityService', 'EPProtectedService', 'avast! Antivirus', 'AVG Antivirus', 'cyserver', 'PSANHost', 'WRSVC', 'xagt', 'MBAMService', 'CylanceSvc')
+$avRx = '(windefend|wdnissvc|sense|mcshield|mfe\w+|masvc|macmnsvc|tmlisten|ntrtscan|ekrn|avp\S*|klnagent|sepmasterservice|savservice|sentinelagent|csfalconservice|epsecurityservice|epprotectedservice|cyserver|psanhost|wrsvc|mbamservice|cylancesvc)'
+$script:MDAvLinha = '(?i)(set-mppreference\s.*-disable(realtimemonitoring|behaviormonitoring|ioavprotection|scriptscanning|blockatfirstseen)\s*:?\s*(\$true|true|1)\b' +
+    '|\b(net1?|sc)(\.exe)?\s+(\\\\\S+\s+)?(stop|delete)\s+' + $avRx + '\b|\bsc(\.exe)?\s+(\\\\\S+\s+)?config\s+' + $avRx + '\s+start=\s*disabled|(stop|remove)-service\s.*\b' + $avRx + '\b|set-service\s.*\b' + $avRx + '\b.*disabled' +
+    '|taskkill(\.exe)?\s.*\b(msmpeng|mcshield|mfetp|ekrn|sentinelagent|csfalcon\w*)|reg(\.exe)?\s+add\s.*(disableantispyware|disablerealtimemonitoring)\b.*/d\s+(0x)?0*1\b|(uninstall-windowsfeature|remove-windowsfeature)\s.*defender|disable-feature.*defender|mpcmdrun(\.exe)?\s.*-removedefinitions\s+-all)'
+$script:MDFwLinha = '(?i)(\bnetsh(\.exe)?\s+advfirewall\s+set\s+\w+\s+state\s+off|\bnetsh(\.exe)?\s+firewall\s+set\s+opmode\s+(mode=)?disable|set-netfirewallprofile\s.*-enabled\s*:?\s*(\$?false|0)\b|\b(net1?|sc)(\.exe)?\s+(stop|delete)\s+(mpssvc|bfe)\b|\bsc(\.exe)?\s+config\s+(mpssvc|bfe)\s+start=\s*disabled|\breg(\.exe)?\s+add\s.*enablefirewall\b.*/d\s+(0x)?0+\b)'
+$script:MDAudLinha = '(?i)(\bauditpol(\.exe)?\s.*(/clear\b|/remove\b|/set\b.*(success|failure):disable))'
+$script:MDProxyLinha = '(?i)\bnetsh(\.exe)?\s.*\bportproxy\s+(add|set)\s'
+# Peneira única: a maioria dos processos sai aqui, com uma só conferência.
+$script:MDPeneira = New-Object System.Text.RegularExpressions.Regex(('portproxy|\bR:|ngrok|cloudflared|chisel|::|lsass|' + ('com' + 'svcs') + '|invoke-|' + ('dump' + 'creds') + '|asktgt|kerberoast|\\sam\b|\\security\b|ntds|globalroot|mppreference|mpcmdrun|taskkill|disableantispyware|disablerealtime|defender|\bstop\b|\bdelete\b|disabled|stop-service|remove-service|firewall|auditpol|wevtutil|eventlog|MaisDetect-teste-|\\\\127\.0\.0\.1\\'),
+    ([System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::Compiled))
+$script:MDLeitores = @('notepad', 'notepad++', 'winword', 'excel', 'wordpad', 'outlook', 'code', 'findstr', 'find', 'acrord32')
+
+function Test-MDProcessRule {
+    <#
+        Um processo novo (evento 4688) bate em alguma regra de 6 a 8, 11, 12 ou 14 a 19?
+        Devolve $null ou @{ Regra; Texto; Impacket }. Só lê o que veio no evento: não consulta o Windows.
+    #>
+    param([Parameter(Mandatory)][object]$Processo, [int]$LsassPid = 0)
+    $base = ''
+    if ($Processo.Nome) { $base = [IO.Path]::GetFileNameWithoutExtension([string]$Processo.Nome).ToLower() }
+    $pai = ''
+    if ($Processo.Pai) { $pai = [IO.Path]::GetFileNameWithoutExtension(([string]$Processo.Pai).Split('\')[-1]).ToLower() }
+    if ($base -match $script:MDExecSvc) { return @{ Regra = 6; Texto = "o PsExec (ou parecido) abriu o serviço $($Processo.Nome)" } }
+    if ($base -match $script:MDFerramentaNome) { return @{ Regra = 16; Texto = "ferramenta de roubo de senha: $($Processo.Nome)" } }
+    if ($base -match $script:MDTunelNome) { return @{ Regra = 12; Texto = "programa de túnel: $($Processo.Nome)" } }
+    if ($script:MDBrowsers -contains $base -or $script:MDLeitores -contains $base) { return $null }
+    $cru = [string]$Processo.Linha
+    $linha = ''
+    if ($cru) {
+        $linha = $cru
+        if ($base -eq 'powershell' -or $base -eq 'pwsh' -or $base -eq 'cmd') { $linha = Expand-MDCommand $cru }
+    }
+    $limpa = ''
+    if ($linha -and ($script:MDPeneira.IsMatch($linha) -or $linha.IndexOf('^') -ge 0 -or $base -match $script:MDDumpador)) {
+        # Aspas, acento circunflexo e crase no meio da palavra são truques para fugir da busca.
+        $limpa = [regex]::Replace(($linha -replace '["''^`]', ''), '\s+', ' ')
+        if ($limpa -match $script:MDFerramentaLinha) { return @{ Regra = 16; Texto = 'comando de ferramenta de roubo de senha' } }
+        if ($limpa -match $script:MDLsassLinha -or ($LsassPid -gt 0 -and $base -match $script:MDDumpador -and $limpa -match "\b$LsassPid\b")) { return @{ Regra = 14; Texto = 'tentativa de copiar a memória do LSASS' } }
+        if ($limpa -match $script:MDSamLinha) { return @{ Regra = 15; Texto = 'cópia dos arquivos de senha do Windows' } }
+        if ($limpa -match $script:MDProxyLinha) { return @{ Regra = 11; Texto = 'redirecionamento de porta criado' } }
+        if ($limpa -match $script:MDFwLinha) { return @{ Regra = 18; Texto = 'comando para desligar o Firewall do Windows' } }
+        if ($limpa -match $script:MDLogLinha -and $limpa -notmatch '(?i)set-service\s.*eventlog\s*$') { return @{ Regra = 51; Texto = 'comando para parar o registro de eventos do Windows' } }
+        if ($limpa -match $script:MDAudLinha) { return @{ Regra = 19; Texto = 'comando para parar de registrar os eventos' } }
+        if ($limpa -match $script:MDAvLinha) { return @{ Regra = 17; Texto = 'comando para desligar o antivírus' } }
+        if ($limpa -cmatch $script:MDTunelLinha) { return @{ Regra = 12; Texto = 'comando de túnel' } }
+    }
+    if ($cru -and (@('plink', 'ssh', 'putty', 'kitty') -contains $base) -and $cru -cmatch $script:MDTunelSsh) { return @{ Regra = 12; Texto = "túnel pelo $($Processo.Nome)" } }
+    $n = Test-MDHideProcess -Processo $Processo -Base $base -Pai $pai -Linha $linha
+    if ($n) { return $n }
+    $n = Test-MDCloudProcess -Processo $Processo -Base $base -Pai $pai -Linha $linha
+    if ($n) { return $n }
+    $n = Test-MDLolProcess -Processo $Processo -Base $base -Linha $linha
+    if ($n) { return $n }
+    if ($pai -eq 'wmiprvse' -and $script:MDShellRemoto -contains $base) {
+        return @{ Regra = 7; Texto = "o WMI abriu o $($Processo.Nome)"; Certeza = ($cru -match '\\\\127\.0\.0\.1\\\w+\$') }
+    }
+    if ($base -eq 'wsmprovhost' -or (($pai -eq 'wsmprovhost' -or $pai -eq 'winrshost') -and $base -ne 'conhost')) { return @{ Regra = 8; Texto = "o PowerShell remoto (WinRM) abriu o $($Processo.Nome)" } }
+    return $null
+}
+
+function Find-MDLogonOrigin {
+    # De qual máquina veio a sessão que fez isso? Primeiro o que a Sentinela guardou; depois procura o logon no registro (até 3 s).
+    param([object]$Sentinela, [string]$LogonId, [hashtable]$Estado, [int]$Recente = 0)
+    $ip = ''
+    $id = ([string]$LogonId).ToLower()
+    if ($id -and $id -notin '0x0', '0x3e7', '0x3e4', '0x3e5') {
+        if ($Sentinela -and $script:MDSentinelModo -eq 'nativo') { $x = $Sentinela.OrigemLogon($id); if ($x) { $ip = [string]$x[0] } }
+        if (-not $ip -and $id -match '^0x[0-9a-f]+$') {
+            $l = Start-MDLeitura $script:MDLeitorEventos @{ Log = 'Security'; Desde = (Get-Date).AddDays(-7); Prazo = (Get-Date).AddSeconds(3); Max = 1; Pos = @(18, 5, 8)
+                XPath = "*[System[(EventID=4624)]] and *[EventData[Data[@Name='TargetLogonId']='$id']]"; Campos = $null }
+            $r = Wait-MDLeitura $l (Get-Date).AddMilliseconds(3500)
+            foreach ($g in @($r.Grupos.Clone().Values)) { $ip = [string]$g.Ip }
+        }
+    }
+    # Serviço temporário roda como SYSTEM: vale a única máquina que entrou nos últimos segundos. Com mais de uma, não chuta.
+    if (-not $ip -and $Recente -gt 0 -and $Sentinela -and $script:MDSentinelModo -eq 'nativo') { $ip = [string]$Sentinela.UltimaOrigem($Recente) }
+    $ip = ConvertTo-MDCleanIp $ip
+    if (-not $ip -or ($Estado -and @($Estado.Locais) -contains $ip)) { return '' }
+    return $ip
+}
+
+function Invoke-MDRuleHit {
+    <#
+        Uma regra de 6 a 19 disparou: aplica o estágio, faz a ação prevista, avisa sem repetir e soma para a regra 5.
+        Devolve o texto do que foi feito ou '' (desligada ou já avisada).
+    #>
+    param([Parameter(Mandatory)][int]$Regra, [Parameter(Mandatory)][object]$Policy, [Parameter(Mandatory)][hashtable]$Estado, [Parameter(Mandatory)][string]$Texto,
+        [string]$Detalhe = '', [string]$Origem = '', [string]$Usuario = '', [int]$ProcessId = 0, [string]$Chave = '', [int]$Silencio = 60, [scriptblock]$Religar, [switch]$SoRegistro,
+        [string]$Alvo = '', [string]$Gravidade = '', [scriptblock]$Fazer, [string]$Rotulo = 'Retirou', [switch]$SemRepetir)
+    $est = Get-MDRuleStage -Id $Regra -Policy $Policy
+    if ($est -eq 'Desligado') { return '' }
+    $r = $script:MDRegraPorId[$Regra]
+    if ($Alvo) {
+        # Liberado por alguém em Recomendações: um registro por dia, sem ação nem alerta.
+        $lib = Test-MDRuleException -Regra $Regra -Alvo $Alvo -Policy $Policy
+        if ($lib) {
+            if (-not (Test-MDSilence -Estado $Estado -Chave "livre|$($lib.Id)" -Minutos 1440)) {
+                try { Set-MDExceptionUse ([string]$lib.Id) } catch { }
+                Write-MDRegistro -Tipo 'Configuração' -Regra $Regra -Gravidade 'Info' -Acao 'Liberado' -Origem $Origem -Usuario $Usuario -Mensagem "Liberado nesta máquina: $Texto."
+            }
+            return ''
+        }
+    }
+    $feito = 'Avisou'
+    $ref = ''
+    if ($est -eq 'Observar') { $feito = 'Só observou' }
+    elseif (($Regra -in 12, 14, 16, 32, 36, 37, 39, 49, 50) -and $ProcessId -gt 4 -and -not $SoRegistro) {
+        try {
+            $a = Suspend-MDProcess -ProcessId $ProcessId -Motivo "Regra ${Regra}: $Texto" -Policy $Policy -Confirm:$false -WarningAction SilentlyContinue
+            if ($a) { $feito = 'Pausou o programa'; $ref = [string]$a.Id }
+        } catch { Write-MDLog "Regra ${Regra}: não consegui pausar o processo ${ProcessId}: $($_.Exception.Message)" }
+    } elseif ($Religar) {
+        try { if (& $Religar) { $feito = 'Religou' } } catch { Write-MDLog "Regra ${Regra}: não consegui religar: $($_.Exception.Message)" }
+    } elseif ($Fazer -and -not $SoRegistro) {
+        # Ação própria da regra (43, 44, 46). Devolve a ação guardada para o Desfazer, ou $true. -SemRepetir: uma vez por silêncio.
+        if (-not ($SemRepetir -and (Test-MDSilence -Estado $Estado -Chave "$Regra|$Chave"))) {
+            try {
+                $acaoFeita = @(& $Fazer | Where-Object { $_ })
+                if ($acaoFeita.Count -gt 0) { $feito = $Rotulo; if ($acaoFeita[-1].PSObject.Properties['Id']) { $ref = [string]$acaoFeita[-1].Id } }
+            } catch { Write-MDLog "Regra ${Regra}: não consegui agir: $($_.Exception.Message)" }
+        }
+    }
+    # Comportamento da máquina de origem, para a regra 5 (só com a regra ativada).
+    if ($est -eq 'Ativado' -and $Origem -and -not $SoRegistro) {
+        $grupo = 'programa'
+        if ($Regra -in 6, 7, 8, 9, 10) { $grupo = 'execucao' } elseif ($Regra -eq 13) { $grupo = 'varredura' }
+        Add-MDBehavior -Estado $Estado -Ip $Origem -Grupo $grupo -Texto $r.Titulo
+    }
+    if (-not $Chave) { $Chave = "$Origem|$Usuario" }
+    # Pausou ou religou algo: sempre avisa. O resto não se repete.
+    $calado = Test-MDSilence -Estado $Estado -Chave "$Regra|$Chave" -Minutos $Silencio
+    if ($calado -and $feito -notin 'Pausou o programa', 'Religou', 'Retirou', 'Desfez a troca', 'Mandou repor o original') { $ret = '' }
+    else {
+        $msg = $Texto.Substring(0, 1).ToUpper() + $Texto.Substring(1)
+        if ($Origem) { $msg += ", a partir da máquina $Origem" }
+        if ($Usuario) { $msg += " (usuário $Usuario)" }
+        $msg += '.'
+        if ($Detalhe) { $msg += " $Detalhe" }
+        if ($feito -eq 'Pausou o programa') { $msg += ' O programa foi pausado; para liberar, use Desfazer na aba Correções.' }
+        elseif ($feito -eq 'Religou') { $msg += ' Já foi religado.' }
+        elseif ($feito -eq 'Retirou') { $msg += ' Foi retirado; para devolver, use Desfazer na aba Correções.' }
+        elseif ($feito -eq 'Desfez a troca') { $msg += ' A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.' }
+        elseif ($feito -eq 'Mandou repor o original') { $msg += ' O Windows está repondo o arquivo original.' }
+        elseif ($feito -eq 'Só observou') { $msg += ' Regra em Observar: nada foi bloqueado.' }
+        if ($SoRegistro) { Write-MDRegistro -Tipo 'Regra' -Regra $Regra -Gravidade 'Info' -Acao 'Só registrou' -Origem $Origem -Usuario $Usuario -Mensagem $msg -Alvo $Alvo }
+        else {
+            $grav = [string]$r.Gravidade
+            if ($Gravidade) { $grav = $Gravidade }
+            if ($Regra -in 32, 36 -and $ProcessId -le 4) { $grav = 'Alerta' }   # sem certeza: pode ser script da própria equipe
+            Write-MDAlert -Tipo 'Regra' -Regra $Regra -Gravidade $grav -Origem $Origem -Usuario $Usuario -Acao $feito -Mensagem $msg -Referencia $ref -Alvo $Alvo | Out-Null
+        }
+        $ret = $feito
+    }
+    if ($Origem) {
+        $d = Test-MDTwoBehaviors -Estado $Estado -Ip $Origem -Policy $Policy
+        if ($d) { [void](Invoke-MDInternalBlock -Decisao $d -Policy $Policy -Estado $Estado) }
+    }
+    return $ret
+}
+
+function Get-MDShortLine([string]$Linha) {
+    $t = Hide-MDSecret $Linha
+    if ($t.Length -gt 300) { $t = $t.Substring(0, 300) + '...' }
+    return $t
+}
+
+function Invoke-MDProcessRule {
+    # Processo novo que bateu numa regra: descobre a origem, separa administração normal de ataque e responde.
+    param([object]$Processo, [object]$Policy, [hashtable]$Estado, [object]$Sentinela)
+    if ($Processo.Linha -and $Processo.Linha.IndexOf('MaisDetect-teste-') -ge 0) {
+        $t = Test-MDRuleTestLine $Processo.Linha
+        if ($t) { Write-MDRegistro -Tipo 'Teste' -Regra $t.Regra -Gravidade 'Info' -Acao 'Só registrou' -Referencia $t.Id -Mensagem "Teste da regra $($t.Regra) pelo painel: detectado. Nenhuma ação foi feita."; return '' }
+    }
+    try { Add-MDBehaviorSample -Tipo Programa -Caminho ([string]$Processo.Caminho) } catch { }
+    # Windows antigo (2012) não diz o nome de quem abriu o processo: procura pelo número, só para os interpretadores.
+    if (-not $Processo.Pai -and $Processo.PaiPid -gt 4) {
+        $b = [IO.Path]::GetFileNameWithoutExtension([string]$Processo.Nome).ToLower()
+        if ($script:MDShellRemoto -contains $b -or $script:MDFilhoServidor -contains $b -or $script:MDLolNomes -contains $b) { try { $Processo.Pai = (Get-Process -Id $Processo.PaiPid -ErrorAction Stop).ProcessName + '.exe' } catch { } }
+    }
+    if ($Processo.Linha -and $Processo.Linha -match $script:MDExclusaoLinha) { $Estado.ExclusaoCmd = @{ Quando = (Get-Date); Usuario = [string]$Processo.Usuario; Linha = [string]$Processo.Linha } }
+    $d = Test-MDProcessRule -Processo $Processo -LsassPid $Estado.LsassPid
+    if (-not $d) {
+        if ((Get-MDRuleStage -Id 47 -Policy $Policy) -ne 'Desligado') { return (Invoke-MDRemoteTool -Processo $Processo -Policy $Policy -Estado $Estado) }
+        return ''
+    }
+    $regra = [int]$d.Regra
+    if ((Get-MDRuleStage -Id $regra -Policy $Policy) -eq 'Desligado') { return '' }
+    $recente = 0
+    if ($regra -eq 6 -or $regra -eq 7) { $recente = 10 }
+    $orig = Find-MDLogonOrigin -Sentinela $Sentinela -LogonId $Processo.LogonId -Estado $Estado -Recente $recente
+    $usu = [string]$Processo.Usuario
+    if ($Processo.UsuarioAlvo) { $usu = [string]$Processo.UsuarioAlvo }
+    $det = "Comando: $(Get-MDShortLine $Processo.Linha)"
+    if (-not $Processo.Linha) { $det = "Programa: $($Processo.Caminho)" }
+    if ($regra -in 6, 7, 8) {
+        # Sem máquina de origem, WMI e WinRM costumam ser programa desta própria máquina: fica só no registro.
+        $so = (-not $orig -and $regra -ne 6 -and -not $d.Certeza)
+        if ($so -and $regra -eq 8) { return '' }
+        if ($orig) {
+            $Estado.Execucoes = @(@($Estado.Execucoes | Where-Object { ((Get-Date) - $_.Quando).TotalMinutes -lt 15 }) + @([pscustomobject]@{ Ip = $orig; Quando = (Get-Date) }))
+            # Máquina de administração, Central etc. trabalham assim: registra, mas não enche de aviso.
+            if (Test-MDEssential -Ip $orig -Policy $Policy) { $so = $true }
+        }
+        return (Invoke-MDRuleHit -Regra $regra -Policy $Policy -Estado $Estado -Texto $d.Texto -Detalhe $det -Origem $orig -Usuario $usu -Silencio 360 -SoRegistro:$so -Alvo (Get-MDHitTarget $Processo))
+    }
+    $par = @{ Regra = $regra; Policy = $Policy; Estado = $Estado; Texto = $d.Texto; Detalhe = $det; Origem = $orig; Usuario = $usu; Silencio = 10; ProcessId = [int]$Processo.Pid; Alvo = (Get-MDHitTarget $Processo) }
+    if ($regra -eq 51) { $par['ProcessId'] = 0; $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDEventLogService }; return (Invoke-MDRuleHit @par) }
+    if ($regra -ge 32) {
+        # Regras 32 a 39: pausa só com certeza; o resto é aviso ou registro.
+        if (-not $d.Pausar) { $par['ProcessId'] = 0 }
+        if ($d.SoRegistro) { $par['SoRegistro'] = $true }
+        if ($d.Silencio) { $par['Silencio'] = [int]$d.Silencio }
+        if ($d.Chave) { $par['Chave'] = [string]$d.Chave }
+        return (Invoke-MDRuleHit @par)
+    }
+    if ($regra -eq 17) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDDefender } }
+    elseif ($regra -eq 18) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDFirewall -Estado $Estado } }
+    elseif ($regra -eq 19) { $par['Religar'] = { Start-Sleep -Seconds 2; Restore-MDAuditing -Policy $Policy } }
+    $feito = Invoke-MDRuleHit @par
+    # O comando já foi avisado: a conferência do minuto não repete que o firewall está desligado.
+    if ($regra -eq 18 -and $feito) { [void](Test-MDSilence -Estado $Estado -Chave '18|perfil' -Minutos 10) }
+    return $feito
+}
+
+function Restore-MDDefender {
+    # Religa o Defender. Com outro antivírus rodando, o Windows mantém o Defender parado de propósito: não mexe.
+    foreach ($s in @(Get-Service -Name @($script:MDAvServicos | Where-Object { $_ -ne 'WinDefend' }) -ErrorAction SilentlyContinue)) { if ([string]$s.Status -eq 'Running') { return $false } }
+    $ok = $false
+    try { $s = Get-Service -Name WinDefend -ErrorAction Stop; if ([string]$s.Status -ne 'Running') { Start-Service -Name WinDefend -ErrorAction Stop; $ok = $true } } catch { }
+    if (Test-MDCommand 'Set-MpPreference') {
+        Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -ErrorAction Stop
+        $ok = $true
+    }
+    return $ok
+}
+
+$script:MDFwPerfis = @{ Domain = 'DomainProfile'; Private = 'StandardProfile'; Public = 'PublicProfile' }
+function Get-MDFirewallState {
+    # Perfis ligados, direto do registro (barato para olhar a cada minuto).
+    $h = @{}
+    foreach ($p in $script:MDFwPerfis.Keys) {
+        $v = Get-MDRegistryValue "HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\$($script:MDFwPerfis[$p])" 'EnableFirewall'
+        if ($v.Existe) { $h[$p] = ([int]$v.Valor -ne 0) }
+    }
+    return $h
+}
+
+function Restore-MDFirewall([hashtable]$Estado) {
+    # Religa só os perfis que estavam ligados antes.
+    $agora = Get-MDFirewallState
+    $voltar = @()
+    if ($Estado.Firewall) { foreach ($p in $Estado.Firewall.Keys) { if ($Estado.Firewall[$p] -and -not $agora[$p]) { $voltar += $p } } }
+    if ($voltar.Count -eq 0) { return $false }
+    Set-NetFirewallProfile -Profile $voltar -Enabled True -ErrorAction Stop
+    return $true
+}
+
+function Restore-MDAuditing([object]$Policy) {
+    $feito = @(Set-MDHardening -Reforco AuditoriaFalhaLogon, AuditoriaCriacaoProcesso, AuditoriaTarefas, LinhaComandoNoEvento -Policy $Policy -Confirm:$false -ErrorAction Stop)
+    return ($feito.Count -gt 0)
+}
+
+function Read-MDEventData([string]$XmlTexto) {
+    $x = [xml]$XmlTexto
+    $d = @{}
+    foreach ($n in @($x.Event.EventData.Data)) { if ($n -and $n.Name) { $d[[string]$n.Name] = [string]$n.InnerText } }
+    return $d
+}
+
+function Test-MDSuspectService {
+    # '' = serviço normal. Senão, por que o caminho dele é estranho.
+    param([string]$Nome, [string]$Caminho)
+    $c = ([string]$Caminho -replace '["^]', '').Trim()
+    if ($c -match '(?i)\\ProgramData\\Microsoft\\Windows Defender\\|\\ProgramData\\MaisDetect\\') { return '' }
+    if ($c -match '(?i)(^|\\|\s|%)(cmd(\.exe)?|comspec%?)\s*(/|$)') { return 'abre o prompt de comando' }
+    if ($c -match '(?i)(^|\\|\s)(powershell|pwsh)(\.exe)?(\s|$)') { return 'abre o PowerShell' }
+    if ($c -match '(?i)(^|\\|\s)(mshta|wscript|cscript|regsvr32)(\.exe)?\s') { return 'abre um interpretador de scripts' }
+    if ($c -match '(?i)\\(temp|tmp)\\|\\appdata\\|\\users\\public\\|\\perflogs\\|\\downloads\\|\\\$recycle\.bin\\') { return 'roda de uma pasta temporária ou de usuário' }
+    if ($c -match '^\\\\[^?.]') { return 'roda de outra máquina, pela rede' }
+    if ($c -cmatch '(?i:^(%systemroot%|[a-z]:\\windows)\\)[A-Za-z]{8}\.exe$') { return 'programa solto na pasta do Windows, com nome sorteado' }
+    return ''
+}
+
+function Invoke-MDEventRule {
+    # Eventos 7045 (serviço novo), 4698 (tarefa nova) e 5001 (Defender desligado).
+    param([string]$Fonte, [string]$XmlTexto, [object]$Policy, [hashtable]$Estado, [object]$Sentinela)
+    $d = Read-MDEventData $XmlTexto
+    if ($Fonte -like 'Serviço novo*') {
+        $nome = [string]$d['ServiceName']; $cam = [string]$d['ImagePath']
+        if ($nome -match $script:MDExecSvc -or ($cam -split '\\')[-1] -match '(?i)^psexesvc\.exe$') {
+            # Quem conta a história é a regra 6. Se a auditoria de processos estiver desligada, este evento garante o aviso.
+            return (Invoke-MDRuleHit -Regra 6 -Policy $Policy -Estado $Estado -Texto "o PsExec (ou parecido) instalou o serviço $nome" -Origem (Find-MDLogonOrigin -Sentinela $Sentinela -Estado $Estado -Recente 10) -Chave 'servico' -Silencio 360)
+        }
+        $m = Test-MDSuspectService -Nome $nome -Caminho $cam
+        if (-not $m) { return '' }
+        return (Invoke-MDRuleHit -Regra 10 -Policy $Policy -Estado $Estado -Texto "serviço novo suspeito '$nome', que $m" -Detalhe "Caminho: $(Get-MDShortLine $cam)" -Origem (Find-MDLogonOrigin -Sentinela $Sentinela -Estado $Estado -Recente 10) -Chave $cam -Silencio 60)
+    }
+    if ($Fonte -like 'Tarefa nova*') {
+        $orig = Find-MDLogonOrigin -Sentinela $Sentinela -LogonId ([string]$d['SubjectLogonId']) -Estado $Estado
+        $cmd = ''
+        if ([string]$d['TaskContent'] -match '(?s)<Command>(.*?)</Command>') { $cmd = [Net.WebUtility]::HtmlDecode($Matches[1]).Trim() }
+        if ($cmd -and $cmd.IndexOf(' ') -ge 0 -and -not $cmd.StartsWith('"')) { $cmd = "`"$cmd`"" }
+        if ([string]$d['TaskContent'] -match '(?s)<Arguments>(.*?)</Arguments>') { $cmd += ' ' + [Net.WebUtility]::HtmlDecode($Matches[1]) }
+        # Quem está na área de trabalho remota cria tarefa nesta máquina, não de outra.
+        $daqui = (-not $orig)
+        if ($orig -and $Sentinela -and $script:MDSentinelModo -eq 'nativo') { $x = $Sentinela.OrigemLogon(([string]$d['SubjectLogonId']).ToLower()); if ($x -and [string]$x[2] -ne '3') { $daqui = $true } }
+        if ($daqui) { return (Invoke-MDLocalTask -Dados $d -Comando $cmd -Policy $Policy -Estado $Estado) }
+        $so = [bool](Test-MDEssential -Ip $orig -Policy $Policy)
+        return (Invoke-MDRuleHit -Regra 9 -Policy $Policy -Estado $Estado -Texto "tarefa agendada '$($d['TaskName'])' criada de fora" -Detalhe "Ela roda: $(Get-MDShortLine $cmd)" -Origem $orig -Usuario "$($d['SubjectDomainName'])\$($d['SubjectUserName'])" -Chave "$orig|$($d['TaskName'])" -Silencio 60 -SoRegistro:$so)
+    }
+    if ($Fonte -like 'Defender*') {
+        # O aviso do evento 5001 já é dado na verificação do Mais Detect; aqui só religa, com a regra ativada.
+        if ((Get-MDRuleStage -Id 17 -Policy $Policy) -ne 'Ativado') { return '' }
+        Start-Sleep -Seconds 2
+        $ok = $false
+        try { $ok = Restore-MDDefender } catch { Write-MDLog "Regra 17: não consegui religar o Defender: $($_.Exception.Message)" }
+        if (-not $ok) { return '' }
+        if (-not (Test-MDSilence -Estado $Estado -Chave '17|religou' -Minutos 10)) { Write-MDAlert -Tipo 'Regra' -Regra 17 -Gravidade 'Critico' -Acao 'Religou' -Mensagem 'A proteção em tempo real do Defender foi desligada. O Mais Detect mandou religar.' | Out-Null }
+        return 'Religou'
+    }
+    return ''
+}
+
+function Get-MDPortProxy {
+    # Redirecionamentos de porta (netsh portproxy) gravados no registro: 'escuta -> destino'.
+    $l = @()
+    foreach ($t in 'v4tov4', 'v4tov6', 'v6tov4', 'v6tov6') {
+        $k = "HKLM:\SYSTEM\CurrentControlSet\Services\PortProxy\$t\tcp"
+        if (-not (Test-Path -LiteralPath $k)) { continue }
+        $i = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+        if ($i) { foreach ($n in @($i.GetValueNames())) { if ($n) { $l += "$($n.Replace('/', ':')) -> $(([string]$i.GetValue($n)).Replace('/', ':'))" } } }
+    }
+    return $l
+}
+
+function Test-MDInternalScan {
+    <#
+        Regra 13. A cada 15 s olha as conexões que ainda esperam resposta: 20 máquinas internas diferentes na mesma porta
+        em 60 s é varredura. Devolve $null ou @{ Porta; Quantas; Exemplos }.
+    #>
+    param([hashtable]$Estado, [object[]]$Conexoes, [datetime]$Agora = (Get-Date))
+    foreach ($c in @($Conexoes)) {
+        if ($null -eq $c) { continue }
+        $ip = [string]$c.Ip
+        if (-not (Test-MDPrivateIp $ip)) { continue }
+        $p = [int]$c.Porta
+        if (-not $Estado.Portas.ContainsKey($p)) { $Estado.Portas[$p] = @{} }
+        $Estado.Portas[$p][$ip] = $Agora
+    }
+    $achado = $null
+    foreach ($p in @($Estado.Portas.Keys)) {
+        $m = $Estado.Portas[$p]
+        foreach ($ip in @($m.Keys)) { if (($Agora - $m[$ip]).TotalSeconds -gt 60) { $m.Remove($ip) } }
+        if ($m.Count -eq 0) { $Estado.Portas.Remove($p); continue }
+        if ($m.Count -ge 20 -and ($null -eq $achado -or $m.Count -gt $achado.Quantas)) { $achado = @{ Porta = $p; Quantas = $m.Count; Exemplos = (@($m.Keys | Sort-Object | Select-Object -First 5) -join ', ') } }
+    }
+    return $achado
+}
+
+function Invoke-MDScanCheck {
+    param([object]$Policy, [hashtable]$Estado)
+    if ((Get-MDRuleStage -Id 13 -Policy $Policy) -eq 'Desligado') { return '' }
+    $agora = Get-Date
+    if ($agora -lt $Estado.ProxVarredura) { return '' }
+    $Estado.ProxVarredura = $agora.AddSeconds(15)
+    $con = New-Object System.Collections.Generic.List[object]
+    foreach ($c in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()) {
+        if ([string]$c.State -eq 'SynSent') { $con.Add([pscustomobject]@{ Ip = ([string]$c.RemoteEndPoint.Address).Split('%')[0]; Porta = [int]$c.RemoteEndPoint.Port }) }
+    }
+    $v = Test-MDInternalScan -Estado $Estado -Conexoes $con.ToArray() -Agora $agora
+    if (-not $v -or (Test-MDSilence -Estado $Estado -Chave "13|$($v.Porta)")) { return '' }
+    # Qual programa? O dono da maioria das conexões pendentes.
+    $quem = 'programa não identificado'; $orig = ''
+    try {
+        $g = @(Get-NetTCPConnection -State SynSent -ErrorAction Stop | Where-Object { [int]$_.RemotePort -eq $v.Porta } | Group-Object OwningProcess | Sort-Object Count -Descending)[0]
+        if ($g) {
+            $p = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$g.Name)" -OperationTimeoutSec 10 -ErrorAction Stop
+            if ($p) {
+                # A análise da rede do próprio Mais Detect também conversa com a rede toda.
+                if ([string]$p.CommandLine -match '(?i)MaisDetect') { [void](Test-MDSilence -Estado $Estado -Chave "13|$($v.Porta)" -Minutos 5); return '' }
+                $quem = "$($p.Name) (PID $($p.ProcessId)) em $($p.ExecutablePath)"
+                # Aberto logo depois de uma execução remota: a varredura é da máquina que mandou.
+                $ex = @($Estado.Execucoes | Where-Object { $p.CreationDate -and ([datetime]$p.CreationDate) -ge $_.Quando.AddSeconds(-5) -and ($agora - $_.Quando).TotalMinutes -lt 15 } | ForEach-Object { $_.Ip } | Select-Object -Unique)
+                if ($ex.Count -eq 1) { $orig = $ex[0] }
+            }
+        }
+    } catch { }
+    return (Invoke-MDRuleHit -Regra 13 -Policy $Policy -Estado $Estado -Texto "este servidor tentou conectar em $($v.Quantas) máquinas da rede interna na porta $($v.Porta) em 1 minuto" -Detalhe "Programa: $quem. Exemplos: $($v.Exemplos)." -Origem $orig -Chave "$($v.Porta)" -Silencio 180)
+}
+
+function Invoke-MDRuleMinute {
+    # Conferência de cada minuto: redirecionamento de porta, firewall, antivírus e o histórico de contas.
+    param([object]$Policy, [hashtable]$Estado, [object]$Sentinela)
+    try { Step-MDLogonHistory -Estado $Estado -AoVivo ($script:MDSentinelModo -eq 'nativo'); Save-MDKnownLogon $Estado } catch { Write-MDLog "Regras: histórico de contas: $($_.Exception.Message)" }
+    $agora = Get-Date
+    foreach ($k in @($Estado.Avisos.Keys)) { if ($Estado.Avisos[$k] -lt $agora) { $Estado.Avisos.Remove($k) } }
+    Save-MDSilence $Estado
+    Invoke-MDCloudMinute -Policy $Policy -Estado $Estado
+    Invoke-MDHideMinute -Policy $Policy -Estado $Estado
+    try { Invoke-MDLearningMinute -Policy $Policy } catch { Write-MDLog "Aprendizado: $($_.Exception.Message)" }
+    foreach ($k in @($Estado.Falhas.Keys)) { $l = $Estado.Falhas[$k]; if ($l.Count -eq 0 -or ($agora - $l[$l.Count - 1].Quando).TotalMinutes -gt 15) { $Estado.Falhas.Remove($k) } }
+
+    # Regra 11: o que já existia quando a Sentinela conferiu pela primeira vez não é novidade.
+    try {
+        $arq = Join-Path (Get-MDRegistroFolder) 'redirecionamentos.txt'
+        $tem = @(Get-MDPortProxy)
+        if ($null -eq $Estado.PortProxy) {
+            if (Test-Path -LiteralPath $arq) { $Estado.PortProxy = @([IO.File]::ReadAllLines($arq)) }
+            else {
+                $Estado.PortProxy = $tem
+                if ($tem.Count -gt 0) { Write-MDRegistro -Tipo 'Regra' -Regra 11 -Gravidade 'Info' -Acao 'Só registrou' -Mensagem "Redirecionamentos de porta que já existiam nesta máquina: $($tem -join '; ')." }
+                [IO.File]::WriteAllLines($arq, [string[]]$tem)
+            }
+        }
+        $novos = @($tem | Where-Object { $Estado.PortProxy -notcontains $_ })
+        if ($novos.Count -gt 0) { [void](Invoke-MDRuleHit -Regra 11 -Policy $Policy -Estado $Estado -Texto "redirecionamento de porta novo nesta máquina: $($novos -join '; ')" -Detalhe 'Se ninguém da equipe criou, esta máquina pode estar servindo de ponte.' -Chave ($novos -join ';') -Silencio 60) }
+        if (($tem -join ';') -ne (@($Estado.PortProxy) -join ';')) { $Estado.PortProxy = $tem; [IO.File]::WriteAllLines($arq, [string[]]$tem) }
+    } catch { Write-MDLog "Regra 11: $($_.Exception.Message)" }
+
+    # Regra 18: perfil que estava ligado e apareceu desligado, por comando ou não.
+    try {
+        $fw = Get-MDFirewallState
+        if ($Estado.Firewall) {
+            $caiu = @($Estado.Firewall.Keys | Where-Object { $Estado.Firewall[$_] -and $fw.ContainsKey($_) -and -not $fw[$_] })
+            if ($caiu.Count -gt 0) {
+                $f = Invoke-MDRuleHit -Regra 18 -Policy $Policy -Estado $Estado -Texto "o Firewall do Windows foi desligado ($($caiu -join ', '))" -Detalhe 'Sem ele, os bloqueios de IP não têm efeito.' -Chave 'perfil' -Silencio 10 -Religar { Restore-MDFirewall -Estado $Estado }
+                if ($f -eq 'Religou') { $fw = Get-MDFirewallState }
+            }
+        }
+        $Estado.Firewall = $fw
+    } catch { Write-MDLog "Regra 18: $($_.Exception.Message)" }
+
+    # Regra 17: serviço de antivírus que rodava e está parado há 3 conferências (atualização reinicia em menos tempo).
+    try {
+        $sv = @(Get-Service -Name $script:MDAvServicos -ErrorAction SilentlyContinue)
+        $outro = @($sv | Where-Object { $_.Name -ne 'WinDefend' -and [string]$_.Status -eq 'Running' }).Count -gt 0
+        foreach ($s in $sv) {
+            $n = [string]$s.Name
+            if ([string]$s.Status -eq 'Running') { $Estado.Antivirus[$n] = 0; continue }
+            if (-not $Estado.Antivirus.ContainsKey($n)) { continue }
+            $Estado.Antivirus[$n]++
+            if ($Estado.Antivirus[$n] -ne 3 -or ($n -eq 'WinDefend' -and $outro)) { continue }
+            $rel = $null
+            if ($n -eq 'WinDefend') { $rel = { Restore-MDDefender } }
+            [void](Invoke-MDRuleHit -Regra 17 -Policy $Policy -Estado $Estado -Texto "o antivírus parou: serviço '$($s.DisplayName)'" -Detalhe 'Estava rodando e está parado há 3 minutos.' -Chave $n -Silencio 60 -Religar $rel)
+        }
+    } catch { Write-MDLog "Regra 17: $($_.Exception.Message)" }
+}
+
+function Get-MDRuleSignature([object]$Policy) {
+    # O que a Sentinela precisa escutar. Se mudar, ela refaz as assinaturas dos logs do Windows.
+    return (@((Test-MDRulesWanted $Policy (@(1..13) + @(38, 40))), (Test-MDRulesWanted $Policy (6, 10)), (Test-MDRulesWanted $Policy (9, 44)), ((Get-MDRuleStage -Id 17 -Policy $Policy) -eq 'Ativado'), (Test-MDRulesWanted $Policy (@(6, 7, 8, 11, 12, 32, 33, 34, 36, 37, 39, 47, 48, 49, 50, 51) + (14..19))), (Test-MDRulesWanted $Policy (, 32)), (Test-MDRulesWanted $Policy (, 33)), (Test-MDRulesWanted $Policy (, 35)), (Test-MDRulesWanted $Policy (, 39))) -join ',')
+}
+
+function Enable-MDTaskAudit([object]$Policy) {
+    # Liga a auditoria de tarefas (evento 4698) uma vez. Se a pessoa desfizer em Correções, não insiste.
+    if (@(Get-MDAction -Status Todas | Where-Object { $_.Tipo -eq 'Reforco' -and [string]$_.Alvo -like 'AuditoriaTarefas*' }).Count -gt 0) { return }
+    Set-MDHardening -Reforco AuditoriaTarefas -Policy $Policy -Confirm:$false -ErrorAction Stop | Out-Null
+}
+
+function Invoke-MDLoginRule {
+    # Uma falha de login com IP (evento do Windows ou log de FTP): listas, força bruta, reputação e regras de máquina interna.
+    # Devolve o texto da última detecção ou ''.
+    param([object]$Falha, [object]$Policy, [hashtable]$Regras, [hashtable]$ForcaBruta, [hashtable]$Reputacao, [object]$Indice, [hashtable]$Contadores)
+    $soConexao = $Falha.Fonte -like 'RDP conex*'
+    if ($soConexao) { $Regras.SemIp.Tem131 = $true; Add-MDRemoteConnection -SemIp $Regras.SemIp -Ip $Falha.Ip -Quando $Falha.Quando }
+    else {
+        $Contadores.FalhasLogin++
+        $cod = ''
+        if ($Falha.PSObject.Properties['Codigo']) { $cod = [string]$Falha.Codigo }
+        Add-MDLogonError -Estado $Regras -Ip $Falha.Ip -Usuario $Falha.Usuario -Quando ([datetime]$Falha.Quando) -Fonte ([string]$Falha.Fonte) -Codigo $cod
+    }
+    $liberado = Test-MDAllowlisted -IpAddress $Falha.Ip -Allowlist $Policy.Allowlist
+    $dec = $null
+    if (-not $liberado) {
+        if ((Get-MDRuleStage -Id 22 -Policy $Policy) -ne 'Desligado' -and -not $ForcaBruta.Avisados.ContainsKey("obs|22|$($Falha.Ip)")) { $dec = Test-MDThreatAttempt -Falha $Falha -Indice $Indice -Estado $ForcaBruta }
+        if (-not $dec -and -not $soConexao) {
+            if ((Get-MDRuleStage -Id 21 -Policy $Policy) -ne 'Desligado') { $dec = Test-MDLoginFailure -Estado $ForcaBruta -Falha $Falha -Policy $Policy }
+            if (-not $dec -and -not $ForcaBruta.Bloqueados.ContainsKey($Falha.Ip) -and (Get-MDRuleStage -Id 23 -Policy $Policy) -ne 'Desligado') {
+                $mot = Add-MDReputationQuery -Estado $Reputacao -Ip $Falha.Ip -Policy $Policy
+                if ($mot) { $dec = [pscustomobject]@{ Ip = $Falha.Ip; Fonte = $Falha.Fonte; Motivo = "$mot; bloqueado na 1ª senha errada"; DeLista = $true; Regra = 23 } }
+            }
+        }
+        if ($dec) { Invoke-MDSentinelBlock -Decisao $dec -Policy $Policy -Estado $ForcaBruta -Contadores $Contadores }
+    }
+    if ($soConexao -or ($dec -and $ForcaBruta.Bloqueados.ContainsKey($Falha.Ip))) {
+        if ($dec) { return "IP $($dec.Ip): $($dec.Motivo)" }
+        return ''
+    }
+    # Rede liberada ou interna: não vale o limite de fora, valem as regras 1 a 5.
+    if ($liberado -or (Test-MDPrivateIp $Falha.Ip)) {
+        foreach ($d in @((Test-MDInternalFailure -Estado $Regras -Falha $Falha -Policy $Policy), (Test-MDTwoBehaviors -Estado $Regras -Ip $Falha.Ip -Policy $Policy))) {
+            if (-not $d) { continue }
+            $f = Invoke-MDInternalBlock -Decisao $d -Policy $Policy -Estado $Regras
+            if ($f) { return "Máquina $($d.Ip): $($d.Motivo) ($f)" }
+        }
+    }
+    if ($dec) { return "IP $($dec.Ip): $($dec.Motivo)" }
+    return ''
+}
+
+function Invoke-MDLogonRule {
+    # Entrada com senha certa { ip, usuário, tipo }: regra 38, entrada nova para a Central (regra 40) e histórico de contas.
+    param([string[]]$Logon, [object]$Policy, [hashtable]$Estado)
+    $feito = ''
+    $d = $null
+    if ((Get-MDRuleStage -Id 38 -Policy $Policy) -ne 'Desligado') { $d = Test-MDLogonAfterErrors -Estado $Estado -Ip $Logon[0] -Usuario $Logon[1] -Policy $Policy }
+    $ip = ConvertTo-MDCleanIp $Logon[0]; $u = ConvertTo-MDAccountKey $Logon[1]
+    if ($ip -and $u -and -not $u.EndsWith('$') -and $u -ne 'anonymous logon' -and $Estado.HistoricoPronto -and @($Estado.Locais) -notcontains $ip -and -not $Estado.Logons.ContainsKey("$ip|$u") `
+            -and $Estado.Central.Logons.Count -lt 500 -and (Get-MDRuleStage -Id 40 -Policy $Policy) -ne 'Desligado') {
+        $Estado.Central.Logons.Add([pscustomobject]@{ Conta = $u; Ip = $ip; Tipo = [string]$Logon[2] })
+    }
+    Add-MDKnownLogon -Estado $Estado -Ip $Logon[0] -Usuario $Logon[1]
+    try { Add-MDBehaviorSample -Tipo Logon -Conta $Logon[1] -Ip $ip } catch { }
+    if ($d) { $feito = Invoke-MDLogonAfterErrors -Decisao $d -Policy $Policy -Estado $Estado }
+    return $feito
+}
+
+function Test-MDRulesWanted([object]$Policy, [int[]]$Ids) {
+    foreach ($i in $Ids) { if ((Get-MDRuleStage -Id $i -Policy $Policy) -ne 'Desligado') { return $true } }
+    return $false
+}
+
+# ---------------------------------------------------------------------------
+# 17) Servidor na cloud e servidor exposto (regras 32 a 39)
+# ---------------------------------------------------------------------------
+
+$script:MDPortasAdmin = @{ 22 = 'SSH'; 139 = 'compartilhamento de arquivos (SMB)'; 445 = 'compartilhamento de arquivos (SMB)'; 1433 = 'SQL Server'; 1521 = 'Oracle'; 3306 = 'MySQL'; 3389 = 'Área de Trabalho Remota'; 5432 = 'PostgreSQL'; 5900 = 'VNC'; 5985 = 'WinRM'; 5986 = 'WinRM' }
+$script:MDEnvioLimite = 2GB
+# Programas que o provedor de cloud instala e que leem o serviço de metadados o tempo todo.
+$script:MDAgenteCaminho = '(?i)^[a-z]:\\(program files( \(x86\))?\\(oracle( cloud agent)?|oraclecloudagent|amazon|aws|google|cloudbase solutions|windows azure|microsoft (monitoring agent|azure \w+)|azure\w*|zabbix[^\\]*|datadog|veeam)\\|windowsazure\\|packages\\plugins\\|programdata\\(amazon|guestconfig)\\)|\\google\\cloud sdk\\'
+$script:MDPastaEstranha = '(?i)\\(temp|tmp)\\|\\appdata\\(?!local\\(programs|google\\cloud sdk)\\)|\\users\\public\\|\\perflogs\\|\\downloads\\|\\\$recycle\.bin\\|^[a-z]:\\programdata\\[^\\]+$|\\windows\\(debug|tasks|tracing|fonts|help|media)\\'
+$script:MDInterpretador = @('cmd', 'powershell', 'pwsh', 'powershell_ise', 'cscript', 'wscript', 'mshta', 'rundll32', 'regsvr32', 'certutil', 'bitsadmin', 'curl', 'wget', 'python', 'pythonw', 'py', 'perl', 'ruby', 'node', 'java', 'php')
+$metaIp = '169\.254\.169\.254|metadata\.google\.internal|\[?fd00:(ec2|c1)::(254|a9fe:a9fe)\]?'
+$script:MDMetaLinha = '(?i)(' + $metaIp + ')'
+$script:MDMetaCredencial = '(?i)(' + $metaIp + ')\S*/(opc/v\d+/identity|\S*iam/security-credentials|\S*identity-credentials|latest/api/token|latest/user-data|metadata/identity|computemetadata/\S*(service-accounts|token)|opc/v\d+/instance/metadata)'
+$script:MDChaveLinha = '(?i)(\.oci\\(config\b|sessions\\|[\w .-]+\.pem\b)|\.aws\\(credentials|config|sso\\cache)|\.azure\\(accesstokens|msal_token_cache|service_principal)|\.ssh\\(id_\w+(?!\.pub)\b|[\w .-]+\.(pem|ppk|key)\b)|\.kube\\config\b|gcloud\\(credentials\.db|access_tokens\.db|application_default_credentials|legacy_credentials))'
+# Quem copia ou lê arquivo pela linha de comando. O ssh, o git e as ferramentas da própria cloud ficam de fora.
+$script:MDCopiadores = @('cmd', 'powershell', 'pwsh', 'robocopy', 'xcopy', 'certutil', 'esentutl', 'makecab', 'findstr', 'more', 'tar', '7z', '7za', '7zg', 'rar', 'winrar', 'curl', 'wget', 'bitsadmin')
+$script:MDLeitorChave = '(?i)^(aws|aws-vault|session-manager-plugin|oci|az|azcopy|gcloud|gsutil|bq|ssh|ssh-add|ssh-agent|sshd|ssh-keygen|ssh-shellhost|scp|sftp|sftp-server|git|git-\S+|plink|pscp|psftp|pageant|putty|winscp|filezilla|mobaxterm|mremoteng|termius|terraform\S*|tofu|packer|vagrant|ansible\S*|pulumi\S*|kubectl|helm|k9s|lens|docker\S*|code|devenv|idea64|dbeaver|msmpeng|mpcmdrun|mcshield|mfe\w+|masvc|macmnsvc|ekrn|avp|sentinelagent\S*|csfalcon\S*|searchprotocolhost|searchindexer|searchfilterhost|tiworker|vssvc|wbengine|dfsrs)$'
+$script:MDBackupNome = '(?i)(veeam|acronis|acrsch|cvd$|clbackup|gxcvd|beremote|bengine|bpbkar|nbdisco|arcserve|bacula|bareos|cloudberry|msp360|online backup|iperius|cobian|duplicati|urbackup|nakivo|datto|carbonite|cbengine|obengine)'
+$script:MDPaiServidor = '^(w3wp|httpd|apache|nginx|php-cgi|php-win|tomcat\d*w?|sqlservr|mysqld|postgres|coldfusion|jbosssvc|wildfly\S*|caddy|iisexpress)$'
+$script:MDFilhoServidor = @('cmd', 'powershell', 'pwsh', 'cscript', 'wscript', 'mshta', 'rundll32', 'regsvr32', 'certutil', 'bitsadmin', 'whoami', 'net', 'net1', 'nltest', 'systeminfo', 'tasklist', 'quser', 'ipconfig', 'arp', 'netstat', 'wmic', 'curl', 'at', 'schtasks', 'reg', 'sc')
+$script:MDReconLinha = '(?i)(\bwhoami\b|\bnet1?(\.exe)?\s+(user|localgroup|group|view|share|accounts)\b|\bnltest\b|\bsysteminfo\b|\btasklist\b|\bquser\b|\bipconfig\b|\bnetstat\b|\bcertutil\b.*(urlcache|decode)|\bbitsadmin\b.*/transfer|&\s*echo\s+\[?\w{1,8}\]?\s*&\s*cd\b|\becho\s.*>\s*\S+\.(aspx?|ashx|asmx|jspx?|php)\b|\breg(\.exe)?\s+(save|add)\b|\bschtasks\b.*/create)'
+$script:MDBaixaPs = '(?i)(download(string|data|file)|invoke-webrequest|\biwr\b|invoke-restmethod|\birm\b|\bwget\b|\bcurl\b|start-bitstransfer|net\.webclient|net\.http\.httpclient|openread\(|msxml2\.\w*xmlhttp)'
+$script:MDExecutaPs = '(?i)(\biex\b|' + ('invoke-' + 'expression') + '|\]::load\(|scriptblock\]::create|start-process|\bsaps\b|;\s*&\s*\S|\|\s*powershell|\bstart\s+\S+\.(exe|bat|ps1|vbs))'
+$script:MDEscondePs = '(?i)\s[-/]w(i(n(d(o(w(s(t(y(l(e)?)?)?)?)?)?)?)?)?)?\s+(h(i(d(d(e(n)?)?)?)?)?|1)\b'
+$script:MDSitesInstalador = '(?i)https?://((community\.)?chocolatey\.org|get\.scoop\.sh|aka\.ms|dot\.net|([\w-]+\.)*(microsoft|windowsupdate|visualstudio)\.com|awscli\.amazonaws\.com|dl\.google\.com)/'
+$script:MDEnvioNome = '^(rclone.*|megasync.*|megacmd.*|mega-(put|sync|login)|megatools|megaput|megacopy|megaclient)$'
+$script:MDEnvioLinha = '(?i)\s(copy|sync|move|copyto|moveto)\s.*\s\S{2,}:\S*.*\s--(transfers|config|bwlimit|no-check-certificate|multi-thread-streams|ignore-existing|max-age|progress|drive-\S+|s3-\S+|mega-\S+)\b'
+$script:MDAgenteServico = '(?i)^(OCA|OCAU\w*|OracleCloudAgent\w*|AmazonSSMAgent|AmazonCloudWatchAgent|AWSLiteAgent|WindowsAzureGuestAgent|RdAgent|GCEAgent|google_osconfig_agent|google-cloud-ops-agent\S*|cbengine|obengine)$|veeam|acronis|commvault|backup exec|netbackup|arcserve|bacula|bareos|cloudberry|msp360|iperius|cobian|duplicati|urbackup|nakivo|datto|carbonite|azure recovery services|oracle cloud agent|amazon ssm agent|cloudwatch agent|windows azure guest agent|google (compute engine agent|osconfig|cloud ops)'
+$script:MDAgenteLinha = '(?i)(\b(net1?|sc)(\.exe)?\s+(\\\\\S+\s+)?(stop|delete)\s+|\bsc(\.exe)?\s+config\s+|(stop|remove)-service\s.*?)(["'']?)(veeam|acronis|acrsch|gxcvd|commvault|backupexec|arcserve|bacula|cloudberry|iperius|cobian|duplicati|urbackup|nakivo|OCA\b|OCAU|oracle ?cloud ?agent|amazonssmagent|amazoncloudwatchagent|windowsazureguestagent|gceagent|google_osconfig_agent)'
+
+function New-MDCloudHit([hashtable]$H) {
+    # Todos os campos existem: o módulo roda em modo estrito.
+    $o = @{ Regra = 0; Texto = ''; Pausar = $false; SoRegistro = $false; Chave = ''; Silencio = 0 }
+    foreach ($k in $H.Keys) { $o[$k] = $H[$k] }
+    return $o
+}
+
+function Test-MDCloudProcess {
+    <#
+        Processo novo bate nas regras 32, 33, 34, 36, 37 ou 39? Devolve $null ou @{ Regra; Texto; Pausar; SoRegistro; Chave; Silencio }.
+        Pausar só vem verdadeiro com certeza; o resto é aviso. Só lê o que veio no evento.
+    #>
+    param([object]$Processo, [string]$Base, [string]$Pai, [string]$Linha)
+    $cam = [string]$Processo.Caminho
+    $paiCam = [string]$Processo.Pai
+    $limpa = [regex]::Replace(($Linha -replace '["''^`]', ''), '\s+', ' ')
+    $barra = $limpa.Replace('/', '\')
+    $escondido = ($limpa -match $script:MDEscondePs) -or ($Linha -match '(?i)\s[-/]e[a-z]*\s+["'']?[A-Za-z0-9+/=]{40,}')
+    $deServidor = ($Pai -match $script:MDPaiServidor)
+
+    # 36: servidor web ou banco abrindo prompt. Muito site legítimo chama o cmd: pausa só com cara de invasão.
+    if ($deServidor -and $script:MDFilhoServidor -contains $Base) {
+        $certo = ($limpa -match $script:MDReconLinha) -or $escondido -or (($Base -in 'powershell', 'pwsh', 'cmd', 'mshta', 'certutil', 'bitsadmin', 'curl') -and $limpa -match $script:MDBaixaPs -and $limpa -match '(?i)https?:')
+        $ch = "$Pai|$Base|" + [regex]::Replace($limpa, '\d+', '#')
+        if ($ch.Length -gt 200) { $ch = $ch.Substring(0, 200) }
+        return (New-MDCloudHit @{ Regra = 36; Texto = "o servidor $($Pai) abriu o $($Processo.Nome)"; Pausar = $certo; Chave = $ch; Silencio = 1440 })
+    }
+    # 32: credenciais da máquina no serviço de metadados
+    if ($limpa -match $script:MDMetaLinha) {
+        if ($cam -match $script:MDAgenteCaminho -or $paiCam -match $script:MDAgenteCaminho) { return $null }
+        $cred = ($limpa -match $script:MDMetaCredencial)
+        $t = 'leitura dos dados da máquina no serviço de metadados da cloud'
+        if ($cred) { $t = 'leitura das credenciais da máquina no serviço de metadados da cloud' }
+        return (New-MDCloudHit @{ Regra = 32; Texto = "$t pelo $($Processo.Nome)"; Pausar = ($cred -and ($escondido -or $deServidor -or $cam -match $script:MDPastaEstranha)); SoRegistro = (-not $cred); Chave = "$Base|$($Processo.Usuario)|$cred"; Silencio = 360 })
+    }
+    # 37: baixa e executa da internet, escondido
+    if ($limpa -match '(?i)https?:|\\\\\S+@\d+') {
+        if ($Base -in 'powershell', 'pwsh', 'cmd' -and $limpa -match $script:MDBaixaPs -and $limpa -match $script:MDExecutaPs) {
+            $sabido = ($limpa -match $script:MDSitesInstalador) -or ($paiCam -match $script:MDAgenteCaminho)
+            $ipCru = ($limpa -match '(?i)https?://\d{1,3}(\.\d{1,3}){3}\b')
+            if ($Base -ne 'cmd' -or $limpa -match '(?i)\b(powershell|pwsh)\b') {
+                if ($sabido) { return (New-MDCloudHit @{ Regra = 37; Texto = "o $($Processo.Nome) baixou e executou um instalador conhecido"; SoRegistro = $true; Chave = "inst|$($Processo.Usuario)"; Silencio = 360 }) }
+                if ($escondido -or $ipCru) { return (New-MDCloudHit @{ Regra = 37; Texto = "o $($Processo.Nome) baixou e executou um programa da internet, escondido"; Pausar = $true; Silencio = 10 }) }
+                return (New-MDCloudHit @{ Regra = 37; Texto = "o $($Processo.Nome) baixou e executou um programa da internet"; SoRegistro = $true; Chave = "vis|$($Processo.Usuario)"; Silencio = 60 })
+            }
+        }
+        if ($Base -eq 'mshta' -and $limpa -match '(?i)mshta(\.exe)?\s+(javascript:.*)?https?:') { return (New-MDCloudHit @{ Regra = 37; Texto = 'o mshta executou uma página da internet'; Pausar = $true; Silencio = 10 }) }
+        if ($Base -eq 'regsvr32' -and $limpa -match '(?i)/i:https?:') { return (New-MDCloudHit @{ Regra = 37; Texto = 'o regsvr32 executou um script da internet'; Pausar = $true; Silencio = 10 }) }
+        if (($Base -eq 'certutil' -and $limpa -match '(?i)urlcache|verifyctl') -or ($Base -eq 'bitsadmin' -and $limpa -match '(?i)/(transfer|addfile)')) {
+            return (New-MDCloudHit @{ Regra = 37; Texto = "o $($Processo.Nome) baixou um arquivo da internet, jeito comum de trazer programa de ataque"; Silencio = 60 })
+        }
+    }
+    # 33: chaves de cloud e SSH
+    if ($script:MDCopiadores -contains $Base -and $barra -match $script:MDChaveLinha) {
+        if (-not ($Base -in 'cmd', 'powershell', 'pwsh') -or $barra -notmatch '(?i)(^|[\s&|;(])(ssh|scp|sftp|git|plink|pscp|icacls|ssh-keygen|ssh-add|kubectl|terraform|aws|oci|az)(\.exe)?\s') {
+            return (New-MDCloudHit @{ Regra = 33; Texto = "o $($Processo.Nome) leu um arquivo de chaves de acesso (cloud ou SSH)"; Chave = "$Base|$($Processo.Usuario)"; Silencio = 60 })
+        }
+    }
+    # 34: comando que para agente de cloud ou backup
+    if ($barra -match $script:MDAgenteLinha -and $barra -notmatch '(?i)config\s+\S+\s+start=\s*(auto|delayed-auto|demand)') {
+        return (New-MDCloudHit @{ Regra = 34; Texto = 'comando para parar um agente de cloud ou de backup'; Silencio = 60 })
+    }
+    # 39: ferramentas de envio em massa
+    if ($Base -match $script:MDEnvioNome) { return (New-MDCloudHit @{ Regra = 39; Texto = "programa de envio de arquivos para fora: $($Processo.Nome)"; Pausar = $true; Chave = "$Base|$($Processo.Usuario)"; Silencio = 1440 }) }
+    if ($limpa -match $script:MDEnvioLinha -and $Base -notin 'robocopy', 'docker', 'kubectl', 'git') { return (New-MDCloudHit @{ Regra = 39; Texto = "envio de arquivos para fora no estilo do Rclone, com outro nome: $($Processo.Nome)"; Pausar = $true; Silencio = 60 }) }
+    return $null
+}
+
+function Get-MDWatchedAdminPort {
+    # Portas de administração vigiadas na regra 35, com a porta do RDP desta máquina.
+    $p = @($script:MDPortasAdmin.Keys)
+    $rdp = Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' 'PortNumber'
+    if ($rdp.Existe -and [int]$rdp.Valor -gt 0 -and $p -notcontains [int]$rdp.Valor) { $script:MDPortasAdmin[[int]$rdp.Valor] = 'Área de Trabalho Remota'; $p += [int]$rdp.Valor }
+    return $p
+}
+
+function Get-MDProcessBrief([int]$ProcessId) {
+    # Linha de comando, usuário e programa pai de um processo ainda aberto.
+    $o = @{ Linha = ''; Pai = ''; PaiCaminho = '' }
+    try {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -OperationTimeoutSec 8 -ErrorAction Stop
+        if ($p) {
+            $o.Linha = [string]$p.CommandLine
+            $q = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$p.ParentProcessId)" -OperationTimeoutSec 8 -ErrorAction Stop
+            if ($q) { $o.Pai = [string]$q.Name; $o.PaiCaminho = [string]$q.ExecutablePath }
+        }
+    } catch { }
+    return $o
+}
+
+function Invoke-MDNetworkFinding {
+    # Achado do vigia de rede: metadados (32), porta de administração (35) e envio grande (39). Devolve o que foi feito.
+    param([string[]]$Achado, [object]$Policy, [hashtable]$Estado)
+    if ($Achado[0] -eq 'porta') {
+        $porta = [int]$Achado[1]; $ip = $Achado[2]
+        if (Test-MDAllowlisted -IpAddress $ip -Allowlist $Policy.Allowlist) { return '' }
+        if (-not $Estado.Expostas.ContainsKey($porta)) { $Estado.Expostas[$porta] = @{} }
+        if ($Estado.Expostas[$porta].Count -lt 2000) { $Estado.Expostas[$porta][$ip] = $true }
+        return ''   # o aviso sai na conferência do minuto, um por porta por dia
+    }
+    $id = [int]$Achado[1]; $cam = [string]$Achado[2]
+    $nome = $cam.Split('\')[-1]
+    $base = ($nome -replace '(?i)\.exe$', '').ToLower()
+    if ($Achado[0] -eq 'meta') {
+        if ($cam -match $script:MDAgenteCaminho) { return '' }
+        $interp = $script:MDInterpretador -contains $base
+        $estranha = $cam -match $script:MDPastaEstranha
+        if (-not $interp -and -not $estranha -and $cam -match '^[A-Za-z]:' -and (Test-MDSystemPath $cam)) { return '' }
+        $b = @{ Linha = ''; Pai = ''; PaiCaminho = '' }
+        if ($interp -or $estranha) { $b = Get-MDProcessBrief $id }
+        if ($b.Linha -match '(?i)MaisDetect' -or $b.PaiCaminho -match $script:MDAgenteCaminho -or $b.Linha -match '(?i)\\(windowsazure|packages\\plugins|amazon\\ssm|google\\compute engine|cloudbase)') { return '' }
+        $pai = ($b.Pai -replace '(?i)\.exe$', '').ToLower()
+        $certo = $estranha -or ($pai -match $script:MDPaiServidor) -or (" $($b.Linha)" -match $script:MDEscondePs)
+        $det = "Programa: $cam (PID $id)."
+        if ($b.Linha) { $det = "Comando: $(Get-MDShortLine $b.Linha)" }
+        # Programa instalado em Arquivos de Programas costuma ser monitoramento ou backup: fica só no registro.
+        $so = (-not $interp -and -not $estranha)
+        $pausa = 0
+        if ($certo) { $pausa = $id }
+        return (Invoke-MDRuleHit -Regra 32 -Policy $Policy -Estado $Estado -Texto "o programa $nome falou com o serviço de metadados da cloud, que entrega as credenciais desta máquina" -Detalhe $det -ProcessId $pausa -Chave "rede|$cam" -Silencio 1440 -SoRegistro:$so)
+    }
+    if ($Achado[0] -eq 'envio') {
+        if ([long]$Achado[4] -lt (Get-MDUploadLimit -Caminho $cam -Policy $Policy)) { return '' }
+        if ($cam -match $script:MDBackupNome -or $base -match '^(onedrive\S*|filecoauth|googledrivefs|dropbox)$') { return '' }
+        $gb = ([double]$Achado[4] / 1GB).ToString('0.0', [Globalization.CultureInfo]::GetCultureInfo('pt-BR'))
+        $para = "para $($Achado[3])"
+        if ([int]$Achado[5] -gt 1) { $para = "para $($Achado[5]) endereços, o principal é $($Achado[3])" }
+        return (Invoke-MDRuleHit -Regra 39 -Policy $Policy -Estado $Estado -Texto "o programa $nome enviou $gb GB para a internet em até 1 hora" -Detalhe "Enviou $para. Programa: $cam (PID $id). Se for backup ou cópia combinada, é normal." -Chave "volume|$cam" -Silencio 1440 -Alvo "envio|$cam")
+    }
+    return ''
+}
+
+function Invoke-MDKeyFileRead {
+    # Evento 4663 numa pasta de chaves (regra 33): quem abriu o arquivo não é ferramenta conhecida.
+    param([string[]]$Evento, [object]$Policy, [hashtable]$Estado)
+    $arq = $Evento[1]; $prog = $Evento[2]; $usu = $Evento[3]
+    if ($arq -notmatch $script:MDChaveLinha) { return '' }
+    $nome = $prog.Split('\')[-1]
+    $base = ($nome -replace '(?i)\.exe$', '')
+    if ($prog -and ($base -match $script:MDLeitorChave -or $prog -match $script:MDBackupNome -or $prog -match $script:MDAgenteCaminho -or $prog -match '(?i)oci[-_]?cli|awscli|\\azure|google\\cloud sdk')) { return '' }
+    # O próprio dono abrindo no bloco de notas ou copiando pelo Explorer é uso normal.
+    $dono = ''
+    if ($arq -match '(?i)\\users\\([^\\]+)\\') { $dono = $Matches[1] }
+    if ($base -in 'explorer', 'notepad', 'notepad++', 'wordpad', 'dllhost' -and $dono -and (ConvertTo-MDAccountKey $usu) -eq $dono.ToLower()) { return '' }
+    $quem = "o programa $nome abriu"
+    $ori = ''
+    if (-not $prog) { $quem = 'alguém abriu, pela rede,' }
+    return (Invoke-MDRuleHit -Regra 33 -Policy $Policy -Estado $Estado -Texto "$quem um arquivo de chaves de acesso (cloud ou SSH)" -Detalhe "Arquivo: $arq. Programa: $prog" -Usuario $usu -Origem $ori -Chave "$base|$usu" -Silencio 1440)
+}
+
+function Get-MDKeyFolder {
+    # Pastas com chaves de cloud e SSH dos usuários desta máquina.
+    $l = @()
+    $raiz = "$env:SystemDrive\Users"
+    if ($env:MAISDETECT_USUARIOS) { $raiz = $env:MAISDETECT_USUARIOS }
+    foreach ($u in @(Get-ChildItem -LiteralPath $raiz -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and $_.Name -notin 'Public', 'Default', 'All Users', 'Default User' })) {
+        foreach ($s in '.oci', '.aws', '.azure', '.ssh', '.kube', 'AppData\Roaming\gcloud') { $p = Join-Path $u.FullName $s; if ([IO.Directory]::Exists($p)) { $l += $p } }
+    }
+    $sis = "$([Environment]::SystemDirectory)\config\systemprofile"
+    foreach ($s in '.oci', '.aws', '.azure', '.ssh') { $p = "$sis\$s"; if ([IO.Directory]::Exists($p)) { $l += $p } }
+    return $l
+}
+
+function Set-MDKeyFolderAudit {
+    <#
+        Pede ao Windows para registrar a leitura dos arquivos dessas pastas (só a auditoria: as permissões não mudam).
+        -Remover tira o pedido, na desinstalação. Devolve as pastas mexidas.
+    #>
+    param([switch]$Remover)
+    $todos = New-Object Security.Principal.SecurityIdentifier('S-1-1-0')
+    $regra = New-Object Security.AccessControl.FileSystemAuditRule($todos, [Security.AccessControl.FileSystemRights]::ReadData,
+        [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit', [Security.AccessControl.PropagationFlags]::InheritOnly, [Security.AccessControl.AuditFlags]::Success)
+    $feitas = @()
+    foreach ($p in @(Get-MDKeyFolder)) {
+        try {
+            $di = New-Object IO.DirectoryInfo($p)
+            $acl = $di.GetAccessControl([Security.AccessControl.AccessControlSections]::Audit)
+            $tem = @($acl.GetAuditRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-1-0' -and $_.FileSystemRights -eq [Security.AccessControl.FileSystemRights]::ReadData }).Count -gt 0
+            if ($Remover) { if (-not $tem) { continue }; [void]$acl.RemoveAuditRule($regra) } else { if ($tem) { continue }; $acl.AddAuditRule($regra) }
+            $di.SetAccessControl($acl)
+            $feitas += $p
+        } catch { Write-MDLog "Regra 33: pasta $p não foi vigiada: $($_.Exception.Message)" }
+    }
+    return $feitas
+}
+
+function Enable-MDFileAudit([object]$Policy) {
+    # Liga a auditoria de arquivos (evento 4663) uma vez. Se a pessoa desfizer em Correções, não insiste.
+    if (@(Get-MDAction -Status Todas | Where-Object { $_.Tipo -eq 'Reforco' -and [string]$_.Alvo -like 'AuditoriaArquivos*' }).Count -gt 0) { return }
+    if (@(Get-MDKeyFolder).Count -eq 0) { return }
+    Set-MDHardening -Reforco AuditoriaArquivos -Policy $Policy -Confirm:$false -ErrorAction Stop | Out-Null
+}
+
+function Test-MDLogonAfterErrors {
+    <#
+        Regra 38: alguém entrou logo depois de várias senhas erradas. Devolve $null ou a decisão.
+        Quem errou a própria senha algumas vezes e depois acertou não conta: conhecido desta máquina, ou poucas e lentas tentativas.
+    #>
+    param([hashtable]$Estado, [string]$Ip, [string]$Usuario, [object]$Policy, [datetime]$Agora = (Get-Date))
+    $ipL = ConvertTo-MDCleanIp $Ip
+    $u = ConvertTo-MDAccountKey $Usuario
+    if (-not $ipL -or -not $u -or $u.EndsWith('$') -or $u -eq 'anonymous logon' -or $Estado.Erros.Count -eq 0 -or @($Estado.Locais) -contains $ipL) { return $null }
+    $lim = $Agora.AddMinutes(-30)
+    $contas = @{}; $quando = @(); $semIp = 0; $porFonte = @{}
+    foreach ($e in $Estado.Erros) {
+        if ($e.Quando -lt $lim -or $e.Quando -gt $Agora.AddSeconds(5)) { continue }
+        if ($e.Ip -eq $ipL) {
+            if ($e.Conta) { $contas[$e.Conta] = $true }
+            # A mesma tentativa pode vir em dois registros do Windows: vale a fonte com mais.
+            if (-not $porFonte.ContainsKey($e.Fonte)) { $porFonte[$e.Fonte] = @() }
+            $porFonte[$e.Fonte] += $e
+        } elseif (-not $e.Ip -and $e.Conta -eq $u) { $semIp++ }
+    }
+    $lista = @()
+    foreach ($k in $porFonte.Keys) { if ($porFonte[$k].Count -gt $lista.Count) { $lista = $porFonte[$k] } }
+    $total = $lista.Count
+    $daConta = @($lista | Where-Object { $_.Conta -eq $u -or -not $_.Conta })
+    if ($Estado.Logons.ContainsKey("$ipL|$u")) { return $null }   # essa pessoa já entra daqui: errou e acertou
+    $rapido = $false
+    if ($daConta.Count -ge 5) {
+        $ord = @($daConta | Sort-Object Quando)
+        for ($i = 4; $i -lt $ord.Count; $i++) { if (($ord[$i].Quando - $ord[$i - 4].Quando).TotalSeconds -le 15) { $rapido = $true; break } }
+    }
+    $mot = ''
+    $certo = $true
+    if ($contas.Count -ge 3 -and $total -ge 5) { $mot = "entrou com a conta '$u' depois de errar a senha de $($contas.Count) contas ($total erros em 30 minutos)" }
+    elseif ($rapido) { $mot = "entrou com a conta '$u' depois de $($daConta.Count) senhas erradas em sequência rápida, no ritmo de um programa" }
+    elseif ($daConta.Count -ge 10) { $mot = "entrou com a conta '$u' depois de $($daConta.Count) senhas erradas em 30 minutos, e nunca tinha entrado aqui" }
+    elseif ($semIp -ge 10) { $mot = "entrou com a conta '$u', que teve $semIp senhas erradas nos últimos 30 minutos sem o Windows dizer de onde"; $certo = $false }
+    if (-not $mot) { return $null }
+    if (-not $Estado.HistoricoPronto) { $certo = $false }
+    return [pscustomobject]@{ Ip = $ipL; Regra = 38; Bloquear = $certo; Chave = "$ipL|$u"; Motivo = $mot; Conta = $u }
+}
+
+function Invoke-MDLogonAfterErrors {
+    param([object]$Decisao, [object]$Policy, [hashtable]$Estado)
+    $ip = $Decisao.Ip
+    $est = Get-MDRuleStage -Id 38 -Policy $Policy
+    if ($est -eq 'Desligado') { return '' }
+    $conselho = "A conta '$($Decisao.Conta)' pode estar comprometida: troque a senha dela e confira o que foi feito"
+    if (Test-MDInternalIp $ip $Policy) { $Decisao.Motivo = "$($Decisao.Motivo). $conselho"; 
+        $f = Invoke-MDInternalBlock -Decisao $Decisao -Policy $Policy -Estado $Estado
+        # A regra das senhas erradas pode ter bloqueado um instante antes: o aviso da conta sai do mesmo jeito.
+        if ($f -eq 'Já estava bloqueada') { Write-MDAlert -Tipo 'Regra' -Regra 38 -Gravidade 'Critico' -Origem $ip -Usuario $Decisao.Conta -Acao 'Avisou' -Mensagem "A máquina $ip $($Decisao.Motivo). Ela já tinha sido bloqueada." | Out-Null; $f = 'Avisou' }
+        return $f
+    }
+    if (Test-MDSilence -Estado $Estado -Chave "38|$($Decisao.Chave)" -Minutos 60) { return '' }
+    $frase = "O IP $ip $($Decisao.Motivo). $conselho."
+    $acao = 'Avisou'; $ref = ''
+    if ($est -eq 'Observar') { $acao = 'Só observou'; $frase += ' Regra em Observar: o IP não foi bloqueado.' }
+    elseif (-not $Decisao.Bloquear) { $frase += ' O IP não foi bloqueado porque não há certeza de que os erros vieram dele.' }
+    elseif ((Test-MDPaused $Policy) -or -not [bool]$Policy.BruteForce.Automatico) { $acao = 'Aguarda decisão'; $frase += ' Os bloqueios automáticos estão parados: o IP não foi bloqueado.' }
+    else {
+        $a = Block-MDRemoteIP -Ip $ip -Motivo "[auto] $($Decisao.Motivo)" -Policy $Policy -Confirm:$false
+        if ($a) { $acao = 'Bloqueou'; $ref = $a.Id; $frase += ' O IP foi bloqueado.'; Add-MDCentralAttack -Ip $ip -Regra 38 -Motivo $Decisao.Motivo -AcaoId $a.Id -Policy $Policy }
+        else { $frase += ' O IP já estava bloqueado.' }
+    }
+    Write-MDAlert -Tipo 'Regra' -Regra 38 -Gravidade 'Critico' -Origem $ip -Usuario $Decisao.Conta -Acao $acao -Mensagem $frase -Referencia $ref | Out-Null
+    return $acao
+}
+
+function Add-MDLogonError {
+    # Guarda a senha errada (30 minutos) para a regra 38.
+    param([hashtable]$Estado, [string]$Ip, [string]$Usuario, [datetime]$Quando, [string]$Fonte, [string]$Codigo)
+    if ($script:MDFalhaNeutra -contains ([string]$Codigo).ToLower()) { return }
+    $u = ConvertTo-MDAccountKey $Usuario
+    if ($u.EndsWith('$')) { return }
+    if ($Estado.Erros.Count -ge 6000) { $Estado.Erros.RemoveRange(0, 2000) }
+    $Estado.Erros.Add([pscustomobject]@{ Quando = $Quando; Ip = [string](ConvertTo-MDCleanIp $Ip); Conta = $u; Fonte = $Fonte })
+}
+
+function Invoke-MDCloudMinute {
+    # Conferência de cada minuto das regras 33, 34 e 35.
+    param([object]$Policy, [hashtable]$Estado)
+    $agora = Get-Date
+    $corte = $agora.AddMinutes(-31)
+    [void]$Estado.Erros.RemoveAll([Predicate[object]] { param($x) $x.Quando -lt $corte })
+
+    # Regra 33: perfis novos ganham a vigia das pastas de chaves (1 vez por hora).
+    try {
+        if ($agora -ge $Estado.ProxChaves -and $script:MDSentinelModo -eq 'nativo' -and (Get-MDRuleStage -Id 33 -Policy $Policy) -ne 'Desligado') {
+            $Estado.ProxChaves = $agora.AddHours(1)
+            Enable-MDFileAudit $Policy
+            $f = @(Set-MDKeyFolderAudit)
+            if ($f.Count -gt 0) { Write-MDLog "Regra 33: leitura vigiada em $($f -join '; ')." }
+        }
+    } catch { Write-MDLog "Regra 33: $($_.Exception.Message)" }
+
+    # Regra 34: agente que rodava (início automático) e está parado ou sumiu há 5 conferências. Atualização leva menos que isso.
+    try {
+        if ((Get-MDRuleStage -Id 34 -Policy $Policy) -ne 'Desligado') {
+            $arq = Join-Path (Get-MDRegistroFolder) 'agentes.txt'
+            if ($null -eq $Estado.Agentes) {
+                $Estado.Agentes = @{}
+                if (Test-Path -LiteralPath $arq) { foreach ($l in [IO.File]::ReadAllLines($arq)) { $p = $l.Split('|'); if ($p.Length -eq 2 -and $p[0]) { $Estado.Agentes[$p[0]] = @{ Titulo = $p[1]; Parado = 0 } } } }
+            }
+            $sv = @{}
+            foreach ($s in @(Get-Service -ErrorAction SilentlyContinue)) { if ($s.Name -match $script:MDAgenteServico -or $s.DisplayName -match $script:MDAgenteServico) { $sv[[string]$s.Name] = $s } }
+            $mudou = $false
+            foreach ($n in $sv.Keys) {
+                if ([string]$sv[$n].Status -ne 'Running') { continue }
+                if ($Estado.Agentes.ContainsKey($n)) { $Estado.Agentes[$n].Parado = 0; continue }
+                $ini = Get-MDRegistryValue "HKLM:\SYSTEM\CurrentControlSet\Services\$n" 'Start'
+                if ($ini.Existe -and [int]$ini.Valor -ne 2) { continue }   # de início manual, liga e desliga sozinho
+                $Estado.Agentes[$n] = @{ Titulo = ([string]$sv[$n].DisplayName).Replace('|', ' '); Parado = 0 }; $mudou = $true
+            }
+            foreach ($n in @($Estado.Agentes.Keys)) {
+                $a = $Estado.Agentes[$n]
+                $existe = $sv.ContainsKey($n)
+                if ($existe -and [string]$sv[$n].Status -eq 'Running') { continue }
+                $a.Parado++
+                if ($a.Parado -ne 5) { continue }
+                $t = "o agente de cloud ou backup parou: serviço '$($a.Titulo)'"; $det = 'Estava rodando e está parado há 5 minutos.'; $rel = $null
+                if (-not $existe) { $t = "o agente de cloud ou backup foi removido: serviço '$($a.Titulo)'"; $det = 'Ele rodava nesta máquina e não existe mais.'; $Estado.Agentes.Remove($n); $mudou = $true }
+                else { $rel = { Start-Service -Name $n -ErrorAction Stop; $true } }
+                [void](Invoke-MDRuleHit -Regra 34 -Policy $Policy -Estado $Estado -Texto $t -Detalhe $det -Chave $n -Silencio 1440 -Religar $rel)
+            }
+            if ($mudou) { [IO.File]::WriteAllLines($arq, [string[]]@($Estado.Agentes.Keys | Sort-Object | ForEach-Object { "$_|$($Estado.Agentes[$_].Titulo)" })) }
+        }
+    } catch { Write-MDLog "Regra 34: $($_.Exception.Message)" }
+
+    # Regra 35: no modo reserva não há vigia de rede; olha uma vez por minuto.
+    try {
+        if ((Get-MDRuleStage -Id 35 -Policy $Policy) -ne 'Desligado') {
+            if ($script:MDSentinelModo -ne 'nativo') {
+                $pv = @(Get-MDWatchedAdminPort)
+                foreach ($c in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()) {
+                    if ([string]$c.State -ne 'Established' -or $pv -notcontains [int]$c.LocalEndPoint.Port) { continue }
+                    $ip = ConvertTo-MDCleanIp ([string]$c.RemoteEndPoint.Address)
+                    if ($ip -and -not (Test-MDAllowlisted -IpAddress $ip -Allowlist $script:MDNeverBlock)) { [void](Invoke-MDNetworkFinding -Achado @('porta', [string]$c.LocalEndPoint.Port, $ip) -Policy $Policy -Estado $Estado) }
+                }
+            }
+            foreach ($p in @($Estado.Expostas.Keys)) {
+                $ips = @($Estado.Expostas[$p].Keys)
+                $Estado.Expostas.Remove($p)
+                if ($ips.Count -eq 0) { continue }
+                $q = "$($ips.Count) endereços"; if ($ips.Count -eq 1) { $q = '1 endereço' }
+                [void](Invoke-MDRuleHit -Regra 35 -Policy $Policy -Estado $Estado -Texto "a porta $p ($($script:MDPortasAdmin[$p])) recebeu conexão direto da internet, de $q" `
+                        -Detalhe "Exemplos: $(@($ips | Select-Object -First 5) -join ', '). Libere essa porta só para a VPN ou para os IPs da equipe, nas regras de rede da cloud (Security List ou grupo de segurança)." -Chave "$p" -Silencio 1440)
+            }
+        }
+    } catch { Write-MDLog "Regra 35: $($_.Exception.Message)" }
+}
+
+# ---------------------------------------------------------------------------
+# 18) Conversa com a Central (regras 40 a 42). A cada 30 segundos, sem prender a Sentinela, a máquina conta os IPs que bloqueou
+# e as entradas novas, e recebe os IPs que atacaram as outras máquinas do mesmo cliente. Sem a Central configurada, não faz nada.
+# ---------------------------------------------------------------------------
+
+$script:MDCentralFila = New-Object System.Collections.Generic.List[object]
+$script:MDCentralPorHora = 100
+
+function Get-MDField([object]$Objeto, [string]$Nome) {
+    # Campo de um JSON que pode não vir (versões diferentes da Central).
+    if ($null -eq $Objeto) { return $null }
+    $p = $Objeto.PSObject.Properties[$Nome]
+    if ($p) { return $p.Value }
+    return $null
+}
+
+function Get-MDCentralStatePath { Join-Path (Get-MDRegistroFolder) 'central-troca.json' }
+
+function New-MDCentralState {
+    $s = @{ Cfg = $null; CfgMarca = ''; ProxCfg = [datetime]::MinValue; Tarefa = $null; Enviando = $null; Prox = [datetime]::MinValue; Falhas = 0; Cursor = [long]0; Serie = ''; Logons = (New-Object System.Collections.Generic.List[object])
+        Enviados = @{}; Recebidos = @{}; Retirados = @(); UltimoOk = ''; Erro = ''; Mudou = $false; ProxRetirados = [datetime]::MinValue; Horas = @() }
+    $arq = Get-MDCentralStatePath
+    if (Test-Path -LiteralPath $arq) {
+        try {
+            $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            $s.Cursor = [long](Get-MDField $j 'Cursor'); $s.Serie = [string](Get-MDField $j 'Serie'); $s.UltimoOk = ConvertTo-MDIsoText (Get-MDField $j 'UltimoOk'); $s.Erro = [string](Get-MDField $j 'Erro')
+            foreach ($n in 'Enviados', 'Recebidos') { foreach ($x in @(Get-MDField $j $n)) { if ($x -and $x.Id) { $s[$n][[string]$x.Id] = [string]$x.V } } }
+        } catch { Write-MDLog "Central: estado ilegível, começando outro: $($_.Exception.Message)" }
+    }
+    return $s
+}
+
+function Save-MDCentralState([hashtable]$Central) {
+    $env1 = @($Central.Enviados.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; V = $Central.Enviados[$_] } })
+    $rec1 = @($Central.Recebidos.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; V = $Central.Recebidos[$_] } })
+    $o = [pscustomobject]@{ Cursor = $Central.Cursor; Serie = $Central.Serie; UltimoOk = $Central.UltimoOk; Erro = $Central.Erro; Enviados = $env1; Recebidos = $rec1 }
+    try {
+        $arq = Get-MDCentralStatePath
+        [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 4 -Compress), (New-Object Text.UTF8Encoding($false)))
+        Move-MDFileInto "$arq.novo" $arq
+        $Central.Mudou = $false
+    } catch { Write-MDLog "Central: estado não gravado: $($_.Exception.Message)" }
+}
+
+function Get-MDCentralNote {
+    # '' = conversando com a Central. Senão, por que as regras 40 a 42 estão sem efeito nesta máquina.
+    if (-not (Test-Path -LiteralPath (Join-Path (Get-MDDataPath) 'central-envio.json'))) { return 'Sem efeito: esta máquina não está ligada à Central. Rode o Configurar-Envio.cmd da pasta mais-detect-central\agente.' }
+    $arq = Get-MDCentralStatePath
+    if (-not (Test-Path -LiteralPath $arq)) { return 'Aguardando o primeiro contato com a Central.' }
+    try {
+        $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+        $em = [datetime]::MinValue
+        if ($j.UltimoOk) { $em = [datetime]::Parse((ConvertTo-MDIsoText $j.UltimoOk), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+        if (((Get-Date) - $em).TotalMinutes -le 10) { return '' }
+        $t = 'Sem contato com a Central'
+        if ($em -gt [datetime]::MinValue) { $t += " desde $($em.ToString('dd/MM HH:mm'))" }
+        if ($j.Erro) { $t += ": $($j.Erro)" }
+        return "$t."
+    } catch { return '' }
+}
+
+function Add-MDCentralAttack {
+    # IP que esta máquina bloqueou por atacar: vai na próxima conversa com a Central.
+    param([string]$Ip, [int]$Regra, [string]$Motivo, [string]$AcaoId, [object]$Policy, [int]$Horas = 0)
+    if ((Get-MDRuleStage -Id 41 -Policy $Policy) -eq 'Desligado' -or $script:MDCentralFila.Count -ge 500) { return }
+    if ($Horas -le 0) { $Horas = [int]$Policy.BruteForce.DuracaoBloqueioHoras }
+    $dentro = [bool](Test-MDPrivateIp $Ip)
+    $script:MDCentralFila.Add([pscustomobject]@{ Acao = $AcaoId; Ip = $Ip; Interno = $dentro; Regra = $Regra; Motivo = $Motivo; Horas = $Horas })
+}
+
+function Test-MDSameNetwork {
+    # Endereço interno só vale para máquinas da mesma rede (/16): o mesmo 10.0.0.5 pode ser outra máquina em outra rede do cliente.
+    param([string[]]$Minhas, [string[]]$Delas)
+    foreach ($a in $Minhas) {
+        if ($a -notmatch '^\d+\.\d+\.\d+\.\d+$' -or -not (Test-MDPrivateIp $a)) { continue }
+        $r = "$($a.Split('.')[0]).$($a.Split('.')[1]).0.0/16"
+        foreach ($b in $Delas) { if ($b -match '^\d+\.\d+\.\d+\.\d+$' -and (Test-MDIpInRange -IpAddress $b -Range $r)) { return $true } }
+    }
+    return $false
+}
+
+function Invoke-MDCentralBlock {
+    <#
+        Regra 41: IP que atacou outra máquina do cliente. Só vai para a tela Logs (quem foi atacada já mandou o alerta).
+        Nunca bloqueia a rede liberada, esta máquina nem uma essencial, e para em 100 por hora: acima disso é engano ou caso para a pessoa.
+    #>
+    param([Parameter(Mandatory)][object]$Item, [Parameter(Mandatory)][object]$Policy, [Parameter(Mandatory)][hashtable]$Estado)
+    $ip = ConvertTo-MDCleanIp ([string]$Item.Ip)
+    $est = Get-MDRuleStage -Id 41 -Policy $Policy
+    if (-not $ip -or $est -eq 'Desligado' -or @($Estado.Locais) -contains $ip) { return '' }
+    $de = [string]$Item.Maquina
+    $mot = "atacou a máquina ${de}: $([string]$Item.Motivo)"
+    if (Test-MDPrivateIp $ip) {
+        if (-not (Test-MDSameNetwork -Minhas @($Estado.Locais) -Delas @(Get-MDField $Item 'IpsMaquina'))) { return '' }
+        return (Invoke-MDInternalBlock -Decisao ([pscustomobject]@{ Ip = $ip; Regra = 41; Bloquear = $true; Chave = $ip; Motivo = $mot }) -Policy $Policy -Estado $Estado)
+    }
+    $msg = "O IP $ip $mot."
+    $nao = ''
+    if (Test-MDAllowlisted -IpAddress $ip -Allowlist $Policy.Allowlist) { $nao = 'está na rede liberada desta máquina' }
+    else { $e = Test-MDEssential -Ip $ip -Policy $Policy -Estado $Estado; if ($e) { $nao = "é essencial ($e)" } }
+    if (-not $nao -and ((Test-MDPaused $Policy) -or -not [bool]$Policy.BruteForce.Automatico)) { $nao = 'os bloqueios automáticos estão parados' }
+    $par = @{ Tipo = 'Regra'; Regra = 41; Gravidade = 'Alerta'; Origem = $ip }
+    if ($est -eq 'Observar') { Write-MDRegistro @par -Acao 'Só observou' -Mensagem "$msg Regra em Observar: não foi bloqueado aqui."; return 'Só observou' }
+    if ($nao) { Write-MDRegistro @par -Acao 'Só registrou' -Mensagem "$msg Não foi bloqueado aqui: $nao."; return 'Só registrou' }
+    $agora = Get-Date
+    $Estado.Central.Horas = @($Estado.Central.Horas | Where-Object { ($agora - $_).TotalMinutes -lt 60 })
+    if ($Estado.Central.Horas.Count -ge $script:MDCentralPorHora) {
+        if (-not (Test-MDSilence -Estado $Estado -Chave '41|limite' -Minutos 60)) { Write-MDAlert -Tipo 'Regra' -Regra 41 -Gravidade 'Alerta' -Acao 'Avisou' -Mensagem "A Central mandou mais de $($script:MDCentralPorHora) IPs em 1 hora. Os próximos não são bloqueados aqui até baixar." | Out-Null }
+        return ''
+    }
+    $h = [int]$Item.Horas
+    if ($h -lt 1) { $h = 1 } elseif ($h -gt 720) { $h = 720 }
+    $a = Block-MDRemoteIP -Ip $ip -Motivo "[auto] Pela Central: $mot" -DuracaoHoras $h -Policy $Policy -Adiar -Confirm:$false
+    if (-not $a) { return '' }
+    $Estado.Central.Horas += $agora
+    $Estado.Central.Recebidos[[string]$Item.Id] = [string]$a.Id
+    $Estado.Central.Mudou = $true
+    Write-MDRegistro @par -Acao 'Bloqueou' -Referencia $a.Id -Mensagem "$msg Bloqueado aqui também."
+    return 'Bloqueou'
+}
+
+function Invoke-MDCentralAnswer {
+    # Aplica a resposta da Central: bloqueios das outras máquinas, IPs liberados e avisos cruzados (regras 40 e 42).
+    param([Parameter(Mandatory)][object]$Resposta, [Parameter(Mandatory)][object]$Policy, [Parameter(Mandatory)][hashtable]$Estado)
+    $c = $Estado.Central
+    foreach ($i in @(Get-MDField $Resposta 'Bloquear')) {
+        if (-not $i -or -not $i.Ip -or -not $i.Id) { continue }
+        try { [void](Invoke-MDCentralBlock -Item $i -Policy $Policy -Estado $Estado) } catch { Write-MDLog "Central: IP $($i.Ip) não foi tratado: $($_.Exception.Message)" }
+    }
+    foreach ($i in @(Get-MDField $Resposta 'Liberar')) {
+        if (-not $i -or -not $i.Id) { continue }
+        $acao = ''
+        if ($c.Recebidos.ContainsKey([string]$i.Id)) { $acao = $c.Recebidos[[string]$i.Id]; $c.Recebidos.Remove([string]$i.Id) }
+        else { foreach ($k in @($c.Enviados.Keys)) { if ($c.Enviados[$k] -eq [string]$i.Ip) { $acao = $k; $c.Enviados.Remove($k) } } }
+        $c.Mudou = $true
+        if ($acao -and @(Get-MDAction -Status Ativa -Id $acao).Count -gt 0) {
+            try { Undo-MDAction -Id $acao -Confirm:$false; Write-MDRegistro -Tipo 'Regra' -Regra 41 -Gravidade 'Info' -Acao 'Desfez' -Origem ([string]$i.Ip) -Mensagem "O IP $($i.Ip) foi liberado pela Central em todas as máquinas." } catch { Write-MDLog "Central: IP $($i.Ip) não foi liberado: $($_.Exception.Message)" }
+        }
+    }
+    foreach ($v in @(Get-MDField $Resposta 'Avisos')) {
+        if (-not $v -or -not $v.Texto) { continue }
+        $regra = [int]$v.Regra
+        if ($regra -ne 40 -and $regra -ne 42) { continue }
+        $est = Get-MDRuleStage -Id $regra -Policy $Policy
+        if ($est -eq 'Desligado') { continue }
+        $ors = @(@(Get-MDField $v 'Origens') | Where-Object { $_ })
+        if ($regra -eq 40 -and $est -eq 'Ativado' -and $ors.Count -eq 1 -and (Test-MDPrivateIp ([string]$ors[0]))) {
+            [void](Invoke-MDInternalBlock -Decisao ([pscustomobject]@{ Ip = [string]$ors[0]; Regra = 40; Bloquear = $true; Chave = [string]$ors[0]; Motivo = "é a origem deste aviso da Central: $($v.Texto)" }) -Policy $Policy -Estado $Estado)
+            continue
+        }
+        if (-not (Get-MDField $v 'Principal')) { continue }   # o mesmo aviso vai para todas; uma só manda o alerta
+        $feito = 'Avisou'; $txt = [string]$v.Texto
+        if ($est -eq 'Observar') { $feito = 'Só observou'; $txt += ' Regra em Observar: nada foi bloqueado.' }
+        $o1 = ''
+        if ($ors.Count -eq 1) { $o1 = [string]$ors[0] }
+        Write-MDAlert -Tipo 'Regra' -Regra $regra -Gravidade $script:MDRegraPorId[$regra].Gravidade -Origem $o1 -Acao $feito -Mensagem $txt | Out-Null
+    }
+    $x = Get-MDField $Resposta 'Serie'; if ($x) { $c.Serie = [string]$x }
+    $x = Get-MDField $Resposta 'Cursor'; if ($null -ne $x) { $c.Cursor = [long]$x }
+}
+
+function Get-MDCentralWithdrawn {
+    # IP que esta máquina avisou e a pessoa desbloqueou aqui antes da hora: as outras máquinas também liberam.
+    param([hashtable]$Central, [object]$Policy)
+    if ($Central.Enviados.Count -eq 0 -or (Test-MDPaused $Policy)) { return }
+    $dia = @{}
+    foreach ($a in @(Get-MDAction -Status Todas | Where-Object { $_.Tipo -eq 'BloqueioIP' })) { $dia[[string]$a.Id] = $a }
+    $fora = @()
+    foreach ($k in @($Central.Enviados.Keys)) {
+        $a = $dia[$k]
+        $venceu = $false
+        if ($a -and $a.ExpiraEm) { try { $venceu = ([datetime]$a.ExpiraEm -le (Get-Date).AddMinutes(1)) } catch { } }
+        if (-not $a -or $venceu) { $Central.Enviados.Remove($k); $Central.Mudou = $true; continue }
+        if ([string]$a.Status -eq 'Desfeita') { $fora += $k }
+    }
+    # Muitos de uma vez é limpeza geral desta máquina, não um engano sobre um IP.
+    if ($fora.Count -gt 20) { foreach ($k in $fora) { $Central.Enviados.Remove($k) }; $Central.Mudou = $true; return }
+    $Central.Retirados = $fora
+}
+
+function Step-MDCentral {
+    # Um passo da conversa, chamado a cada volta da Sentinela: recolhe a resposta pronta e dispara a próxima.
+    param([hashtable]$Estado, [object]$Policy)
+    $c = $Estado.Central
+    $agora = Get-Date
+    if ($c.Tarefa) {
+        if (-not $c.Tarefa.IsCompleted) { return }
+        $r = @('0', 'sem resposta')
+        try { $r = $c.Tarefa.Result } catch { $r = @('0', $_.Exception.Message) }
+        $c.Tarefa = $null
+        $antesErro = $c.Erro
+        if ($r[0] -eq '200') {
+            $c.Falhas = 0; $c.Erro = ''; $c.UltimoOk = $agora.ToString('o'); $c.Mudou = $true
+            $c.Prox = $agora.AddSeconds(30)
+            foreach ($a in $c.Enviando.Ataques) { if ($a.Acao) { $c.Enviados[[string]$a.Acao] = [string]$a.Ip } }
+            foreach ($k in $c.Enviando.Retirados) { $c.Enviados.Remove($k) }
+            $c.Retirados = @()
+            $c.Enviando = $null
+            try { Invoke-MDCentralAnswer -Resposta ($r[1] | ConvertFrom-Json) -Policy $Policy -Estado $Estado } catch { Write-MDLog "Central: resposta não entendida: $($_.Exception.Message)" }
+        } else {
+            # Não chegou: o que ia nesta conversa volta para a fila.
+            if ($c.Enviando) {
+                foreach ($a in $c.Enviando.Ataques) { if ($script:MDCentralFila.Count -lt 500) { $script:MDCentralFila.Add($a) } }
+                foreach ($a in $c.Enviando.Logons) { if ($c.Logons.Count -lt 500) { $c.Logons.Add($a) } }
+                $c.Enviando = $null
+            }
+            $c.Falhas++; $c.Mudou = $true
+            $esp = [Math]::Min(300, 30 * $c.Falhas)
+            if ($r[0] -eq '404') { $c.Erro = 'a Central instalada é antiga, atualize para a 0.4.0'; $esp = 1800 }
+            elseif ($r[0] -in '401', '403') { $c.Erro = 'a Central recusou o acesso (token trocado ou cliente desativado)'; $esp = 1800 }
+            elseif ($r[0] -eq '0') { $c.Erro = "não respondeu ($($r[1]))" }
+            else { $c.Erro = "respondeu com erro $($r[0])" }
+            $c.Prox = $agora.AddSeconds($esp)
+        }
+        if ($c.Erro -ne $antesErro -and $c.Erro) { Write-MDLog "Central: $($c.Erro)." }
+        Save-MDCentralState $c
+        return
+    }
+    if ($agora -lt $c.Prox) { return }
+    if ($agora -ge $c.ProxCfg) {
+        $c.ProxCfg = $agora.AddMinutes(1)
+        $arq = Join-Path (Get-MDDataPath) 'central-envio.json'
+        $marca = ''
+        if (Test-Path -LiteralPath $arq) { $marca = (Get-Item -LiteralPath $arq).LastWriteTimeUtc.Ticks.ToString() }
+        if ($marca -ne $c.CfgMarca) {
+            $c.CfgMarca = $marca; $c.Cfg = $null; $c.Falhas = 0
+            if ($marca) { try { $c.Cfg = [IO.File]::ReadAllText($arq) | ConvertFrom-Json } catch { Write-MDLog "Central: configuração ilegível: $($_.Exception.Message)" } }
+        }
+    }
+    if (-not $c.Cfg -or -not (Get-MDField $c.Cfg 'Url') -or -not (Get-MDField $c.Cfg 'Token') -or -not (Test-MDRulesWanted $Policy (40, 41, 42)) -or -not ('MaisDetect.CentralHttp' -as [type])) {
+        $c.Prox = $agora.AddSeconds(30); $script:MDCentralFila.Clear(); $c.Logons.Clear(); return
+    }
+    if ($agora -ge $c.ProxRetirados) { $c.ProxRetirados = $agora.AddMinutes(1); try { Get-MDCentralWithdrawn -Central $c -Policy $Policy } catch { Write-MDLog "Central: $($_.Exception.Message)" } }
+    $at = @($script:MDCentralFila | Select-Object -First 200); $lo = @($c.Logons | Select-Object -First 200); $re = @($c.Retirados)
+    $script:MDCentralFila.RemoveRange(0, $at.Count); $c.Logons.RemoveRange(0, $lo.Count)
+    $c.Enviando = @{ Ataques = $at; Logons = $lo; Retirados = $re }
+    $est = New-Object PSObject
+    foreach ($i in 40, 41, 42) { $est | Add-Member -NotePropertyName "$i" -NotePropertyValue (Get-MDRuleStage -Id $i -Policy $Policy) }
+    $ips = @($Estado.Locais | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -notlike '127.*' })
+    $ver = [string]$ExecutionContext.SessionState.Module.Version
+    $corpo = [pscustomobject]@{ Maquina = $env:COMPUTERNAME; Versao = $ver; Ips = $ips; Estagios = $est; Ataques = $at; Logons = $lo; Retirados = $re; Cursor = $c.Cursor; Serie = $c.Serie }
+    $c.Tarefa = [MaisDetect.CentralHttp]::Enviar("$(([string]$c.Cfg.Url).TrimEnd('/'))/api/troca", [string]$c.Cfg.Token, [string](Get-MDField $c.Cfg 'Pin'), (ConvertTo-MDJson -InputObject $corpo -Depth 5 -Compress))
+}
+
+# ---------------------------------------------------------------------------
+# 16) Teste das regras pelo painel. São comandos "rem" (comentário do prompt), que não executam nada, com um código sorteado.
+# A Sentinela só trata como teste a linha idêntica à que o painel gravou na pasta de administradores, por 5 minutos:
+# um ataque não consegue se passar por teste.
+# ---------------------------------------------------------------------------
+
+function Get-MDRuleTestPath { Join-Path (Get-MDRegistroFolder) 'teste-regras.json' }
+
+function Test-MDRuleTestLine([string]$Linha) {
+    $arq = Get-MDRuleTestPath
+    if (-not (Test-Path -LiteralPath $arq)) { return $null }
+    if (((Get-Date) - (Get-Item -LiteralPath $arq).LastWriteTime).TotalMinutes -gt 5) { return $null }
+    try { $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json } catch { return $null }
+    foreach ($i in @($j.Itens)) {
+        if ($i -and $Linha.TrimEnd().EndsWith([string]$i.Argumentos) -and $Linha -match '^"?[^"&|]*cmd(\.exe)?"?\s' -and $Linha.IndexOf('&') -lt 0 -and $Linha.IndexOf('|') -lt 0) {
+            # Além de reconhecer a linha, a busca de verdade precisa apontar a mesma regra.
+            $p = [pscustomobject]@{ Nome = 'cmd.exe'; Caminho = ''; Linha = ([string]$i.Argumentos -replace '^.*?MaisDetect-teste-\w+\s', 'cmd '); Pai = ''; Usuario = '' }
+            $d = Test-MDProcessRule -Processo $p
+            if ($d -and [int]$d.Regra -eq [int]$i.Regra) { return $i }
+        }
+    }
+    return $null
+}
+
+function Start-MDRuleTest {
+    <#
+    .SYNOPSIS
+        Teste inofensivo das regras: comandos que não fazem nada, para ver se a Sentinela enxerga, e uma simulação
+        das regras de máquina interna (sem bloquear ninguém).
+    #>
+    [CmdletBinding()]
+    param()
+    $pol = Import-MDPolicy
+    if (-not (Get-MDSentinelStatus).Rodando) { throw 'O monitor em segundo plano não está rodando. Sem ele nenhuma regra funciona.' }
+    $itens = New-Object System.Collections.Generic.List[object]
+    # Regras 1 a 3: simulação com um endereço reservado para exemplos.
+    $sim = Test-MDInternalSimulation -Policy $pol
+    foreach ($k in 1, 2, 3) {
+        $res = 'Falhou'; $txt = 'A simulação não disparou a regra. Mande este resultado para análise.'
+        if ($sim[$k]) { $res = 'Pego'; $txt = 'Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.' }
+        $itens.Add([pscustomobject]@{ Regra = $k; Rotulo = "$k. $($script:MDRegraPorId[$k].Titulo)"; Id = ''; Argumentos = ''; Inicio = (Get-Date); Resultado = $res; Segundos = 0; Detalhe = $txt })
+    }
+    foreach ($x in @(@(11, 'netsh interface portproxy add v4tov4 listenport=1'), @(12, 'chisel client 192.0.2.1 R:socks'), @(18, 'netsh advfirewall set allprofiles state off'), @(19, 'auditpol /clear'), @(32, 'curl http://169.254.169.254/opc/v2/identity/'), @(33, 'type C:\Users\teste\.oci\config'), @(39, 'rclone copy C:\teste nuvem:teste --progress'), @(51, 'wevtutil sl Security /e:false'))) {
+        $id = New-MDId
+        $itens.Add([pscustomobject]@{ Regra = [int]$x[0]; Rotulo = "$($x[0]). $($script:MDRegraPorId[[int]$x[0]].Titulo)"; Id = $id; Argumentos = "/d /c rem MaisDetect-teste-$id $($x[1])"; Inicio = (Get-Date); Resultado = ''; Segundos = 0; Detalhe = '' })
+    }
+    $o = [pscustomobject]@{ Itens = @($itens | Where-Object { $_.Id } | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Regra = $_.Regra; Argumentos = $_.Argumentos } }) }
+    [IO.File]::WriteAllText((Get-MDRuleTestPath), (ConvertTo-MDJson -InputObject $o -Depth 4 -Compress), (New-Object Text.UTF8Encoding($false)))
+    $cmd = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
+    foreach ($i in $itens) {
+        if (-not $i.Id) { continue }
+        try {
+            $si = New-Object Diagnostics.ProcessStartInfo
+            $si.FileName = $cmd; $si.Arguments = $i.Argumentos; $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+            $i.Inicio = Get-Date
+            $p = [Diagnostics.Process]::Start($si)
+            [void]$p.WaitForExit(5000); $p.Dispose()
+        } catch { $i.Resultado = 'Barrado'; $i.Detalhe = "Não consegui abrir o comando de teste (outro antivírus pode ter barrado): $($_.Exception.Message)" }
+    }
+    Write-MDLog 'Teste das regras iniciado pelo painel.'
+    return [pscustomobject]@{ Inicio = (Get-Date); Itens = $itens.ToArray(); Fim = $false }
+}
+
+function Test-MDInternalSimulation([object]$Policy) {
+    # Roda a decisão das regras 1 a 3 numa memória separada. Vale a conta, não o estágio: por isso tudo ativado aqui.
+    $pol = [pscustomobject]@{ Allowlist = @('192.0.2.0/24'); Regras = $null }
+    $r = @{ 1 = $false; 2 = $false; 3 = $false }
+    foreach ($k in 1, 2, 3) {
+        $e = @{ Falhas = @{}; Avisos = @{}; Comportamentos = @{}; Logons = @{}; PorMaquina = @{}; HistoricoPronto = $true; HistoricoMudou = $false; Locais = @() }
+        $n = 5; if ($k -eq 2) { $n = 3 } elseif ($k -eq 3) { $n = 10 }
+        $d = $null
+        for ($i = 1; $i -le $n; $i++) {
+            $conta = "teste$i"; $cod = '0xc000006a'
+            if ($k -eq 2) { $cod = '0xc0000064' } elseif ($k -eq 3) { $conta = 'teste' }
+            $d = Test-MDInternalFailure -Estado $e -Policy $pol -Falha ([pscustomobject]@{ Ip = '192.0.2.10'; Usuario = $conta; Quando = (Get-Date); Fonte = 'Teste'; Codigo = $cod })
+            if ($d -and $i -lt $n) { $d = $null; break }   # disparou cedo demais
+        }
+        $r[$k] = [bool]($d -and $d.Regra -eq $k)
+    }
+    return $r
+}
+
+function Update-MDRuleTest {
+    # Confere o andamento do teste (até 90 segundos).
+    param([Parameter(Mandatory)][object]$Teste)
+    if ($Teste.Fim) { return $Teste }
+    $venceu = ((Get-Date) - $Teste.Inicio).TotalSeconds -gt 90
+    $regs = @((Get-MDRegistro -Tipo 'Teste' -Quantos 100).Itens)
+    foreach ($i in $Teste.Itens) {
+        if ($i.Resultado) { continue }
+        $a = @($regs | Where-Object { [string]$_.Referencia -eq $i.Id })
+        if ($a.Count -gt 0) {
+            $i.Resultado = 'Pego'; $i.Detalhe = 'A Sentinela viu o comando de teste.'
+            try { $i.Segundos = [int][Math]::Max(1, ([datetime]::Parse([string]$a[0].Quando, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) - $i.Inicio).TotalSeconds) } catch { }
+        } elseif ($venceu) { $i.Resultado = 'Falhou'; $i.Segundos = 90; $i.Detalhe = 'A Sentinela não viu o comando em 90 segundos. Confira na aba Correções se a auditoria de criação de processos está ligada.' }
+    }
+    if (@($Teste.Itens | Where-Object { -not $_.Resultado }).Count -eq 0) {
+        $Teste.Fim = $true
+        Remove-Item -LiteralPath (Get-MDRuleTestPath) -Force -ErrorAction SilentlyContinue
+        Write-MDLog "Teste das regras: $(@($Teste.Itens | ForEach-Object { "$($_.Regra) = $($_.Resultado)" }) -join '; ')."
+    }
+    return $Teste
+}
+
+# ---------------------------------------------------------------------------
+# 19) Persistência e disfarce (regras 43 a 51)
+#   O que já existia na primeira conferência não vira alerta: fica nas bases em registros\base-*.json.
+#   Exceções: tela de login adulterada e gatilho WMI suspeito são avisados sempre.
+# ---------------------------------------------------------------------------
+
+$script:MDRefazerFontes = $false
+$script:MDSignerCache = @{}
+$script:MDRemotoCache = @{}
+
+# Regra 47. Nome do arquivo (sem .exe) ou nome original gravado dentro dele -> nome do programa.
+$script:MDAcessoRemoto = @(
+    @('AnyDesk', '^anydesk'), @('TeamViewer', '^(teamviewer|tv_(w32|x64)$)'), @('RustDesk', '^rustdesk'), @('ScreenConnect', '^(screenconnect|connectwisecontrol)'),
+    @('Splashtop', '^(splashtop|srserver$|srmanager$|strwinclt$)'), @('Atera', '^ateraagent'), @('UltraVNC', '^(uvnc|ultravnc)'), @('TightVNC', '^(tvnserver|tvnviewer|tightvnc)'),
+    @('RealVNC', '^(vncserver|vncviewer|winvnc)'), @('Ammyy Admin', '^(aa_v3|ammyy)'), @('Supremo', '^supremo'), @('Radmin', '^(radmin|rserver3|rviewer)'),
+    @('LogMeIn', '^(logmein|lmiguardian|lmi_rescue|ramaint$)'), @('GoTo', '^(gotoassist|gotoresolve|gotomypc|g2(svc|comm|mainh|tray)$)'), @('DWAgent', '^dwag'), @('MeshAgent', '^mesh(agent|central)'),
+    @('NetSupport', '^(netsupport|pcictlui$|client32$)'), @('Remote Utilities', '^(rutserv|rfusclient|rutview)'), @('AeroAdmin', '^aeroadmin'), @('HopToDesk', '^hoptodesk'),
+    @('Chrome Remote Desktop', '^(remoting_host|remoting_desktop|remote_assistance_host)'), @('TSplus', '^tsplus'), @('Action1', '^action1_'), @('NinjaRMM', '^ninjarmm'), @('Tactical RMM', '^tacticalrmm'),
+    @('Assistência Rápida do Windows', '^quickassist$')
+)
+# Regra 50: quem abre documento.
+$script:MDDocumento = @('winword', 'excel', 'powerpnt', 'outlook', 'msaccess', 'mspub', 'onenote', 'visio', 'wordpad', 'acrord32', 'acrobat', 'foxitpdfreader', 'foxitreader', 'foxitpdfeditor', 'sumatrapdf', 'soffice', 'wps', 'et', 'wpp')
+# Regra 46: programas que a tela de login abre antes de alguém entrar.
+$script:MDTelaLogin = @('sethc', 'utilman', 'osk', 'narrator', 'magnify', 'displayswitch', 'atbroker')
+# Regra 48: comando que cria exclusão no Defender (diz quem foi; quem dispara a regra é a lista do registro).
+$script:MDExclusaoLinha = '(?i)((add|set)-mppreference\s.*-(exclusion\w*)|reg(\.exe)?\s+add\s.*windows defender.*exclusions)'
+# Regra 51: comando para parar o registro de eventos do Windows.
+$script:MDLogLinha = '(?i)(\bwevtutil(\.exe)?\s+(sl|set-log)\s.*(/e|/enabled):false|\b(net1?|sc)(\.exe)?\s+stop\s+eventlog\b|\bsc(\.exe)?\s+config\s+eventlog\s+start=\s*disabled|(stop|set)-service\s.*\beventlog\b.*)'
+
+function Get-MDTextHash([string]$Texto) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Texto))).Replace('-', '').ToLower() } finally { $sha.Dispose() }
+}
+
+function Get-MDFileIdentity([string]$Caminho) {
+    # Quem é este arquivo: o assinante, se a assinatura vale, ou o SHA-256. '' = arquivo não existe ou não abre.
+    if (-not $Caminho -or -not [IO.File]::Exists($Caminho)) { return '' }
+    try {
+        $fi = New-Object IO.FileInfo($Caminho)
+        $k = "$Caminho|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+        if ($script:MDSignerCache.ContainsKey($k)) { return $script:MDSignerCache[$k] }
+        $v = ''
+        if ((Get-MDFileSignature $Caminho) -eq 'Valida') {
+            $s = Get-AuthenticodeSignature -LiteralPath $Caminho -ErrorAction Stop
+            if ($s.SignerCertificate) { $v = 'ass:' + [string]$s.SignerCertificate.Subject }
+        }
+        if (-not $v) { $v = 'sha:' + (Get-MDSha256 $Caminho).ToLower() }
+        if ($script:MDSignerCache.Count -gt 500) { $script:MDSignerCache = @{} }
+        $script:MDSignerCache[$k] = $v
+        return $v
+    } catch { return '' }
+}
+
+function Get-MDLineScript([string]$Linha) {
+    # Arquivos com caminho completo citados numa linha de comando.
+    $r = @()
+    foreach ($m in [regex]::Matches([string]$Linha, '(?i)[a-z]:\\[^"''<>|*?;&]+?\.(exe|dll|ps1|psm1|bat|cmd|vbs|vbe|js|jse|wsf|wsh|hta|scr|com|sct|inf|py|ocx|cpl|msi)(?![\w.])')) { $r += $m.Value }
+    return , $r
+}
+
+function Get-MDLineTarget([string]$Prefixo, [string]$Linha) {
+    # Identidade de uma linha de comando. Número que muda a cada vez (data, contador) não conta, mas em linha com endereço de
+    # rede conta. O conteúdo dos scripts citados entra: se trocarem o arquivo, a identidade muda.
+    $l = [Environment]::ExpandEnvironmentVariables([string]$Linha)
+    $scripts = Get-MDLineScript $l
+    $n = [regex]::Replace(($l -replace '["''^`]', ''), '\s+', ' ').Trim().ToLower()
+    if ($n -notmatch '://|\\\\|\d+\.\d+\.\d+\.\d+') { $n = [regex]::Replace($n, '\d+', '#') }
+    foreach ($s in $scripts) { $n += '|' + (Get-MDFileIdentity $s) }
+    return "linha|$Prefixo|$(Get-MDTextHash $n)"
+}
+
+function Get-MDHitTarget([object]$Processo) {
+    # Identidade estável do que disparou a regra, para contar repetições e liberar só aquilo. '' = não dá para identificar.
+    $base = [IO.Path]::GetFileNameWithoutExtension([string]$Processo.Nome).ToLower()
+    if ($script:MDInterpretador -contains $base -or $script:MDFilhoServidor -contains $base -or $script:MDLolNomes -contains $base) {
+        if (-not $Processo.Linha) { return '' }
+        return (Get-MDLineTarget -Prefixo (([string]$Processo.Pai).Split('\')[-1].ToLower() + '>' + $base) -Linha $Processo.Linha)
+    }
+    $id = Get-MDFileIdentity ([string]$Processo.Caminho)
+    if (-not $id) { return '' }
+    return "prog|$(([string]$Processo.Caminho).ToLower())|$id"
+}
+
+# --- Bases: o que já era conhecido nesta máquina -----------------------------
+
+function Read-MDBase([string]$Nome) {
+    # $null = primeira conferência.
+    $arq = Join-Path (Get-MDRegistroFolder) "base-$Nome.json"
+    if (-not (Test-Path -LiteralPath $arq)) { return $null }
+    $h = @{}
+    try { foreach ($i in @(([IO.File]::ReadAllText($arq) | ConvertFrom-Json).Itens)) { if ($i) { $h[[string]$i] = $true } } }
+    catch { Write-MDLog "Regras: base '$Nome' ilegível, começando outra: $($_.Exception.Message)"; return $null }
+    return $h
+}
+
+function Save-MDBase([string]$Nome, [hashtable]$Base) {
+    $arq = Join-Path (Get-MDRegistroFolder) "base-$Nome.json"
+    $o = [pscustomobject]@{ Itens = [string[]]@($Base.Keys | Sort-Object) }
+    [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 3 -Compress), (New-Object Text.UTF8Encoding($false)))
+    Move-MDFileInto "$arq.novo" $arq
+}
+
+function Get-MDRegValue([string]$Chave) {
+    # Valores de uma chave do registro { nome = valor }. Chave que não existe = vazio.
+    $h = @{}
+    $k = $null
+    try { $k = Get-Item -LiteralPath $Chave -ErrorAction Stop } catch { return $h }
+    try { foreach ($n in $k.GetValueNames()) { $h[[string]$n] = $k.GetValue($n) } } catch { } finally { try { $k.Close() } catch { } }
+    return $h
+}
+
+# --- 43, 44 e 45: invasor tentando ficar na máquina ---------------------------
+
+function Test-MDSuspectLaunch {
+    <#
+        '' = início normal. Senão, por que esta linha de comando é estranha para algo que roda sozinho.
+        Programa assinado, script em pasta que só administrador altera e limpeza de arquivo temporário não contam.
+    #>
+    param([string]$Comando)
+    $c = [Environment]::ExpandEnvironmentVariables(([string]$Comando).Trim())
+    if (-not $c) { return '' }
+    $exe = Get-MDExeFromCommand $c
+    # 'cmd /c x.bat': sem o .exe escrito, o programa é a primeira palavra.
+    if ($c -match '^(?i)([\w:\\.-]*?([\w-]+))\s' -and ($script:MDInterpretador + $script:MDLolNomes + @('conhost', 'explorer')) -contains $Matches[2]) { $exe = $Matches[1] }
+    $base = ''
+    try { $base = [IO.Path]::GetFileNameWithoutExtension(($exe -split '\\')[-1]).ToLower() } catch { return '' }
+    $linha = $c
+    if ($base -in 'powershell', 'pwsh', 'cmd') { $linha = Expand-MDCommand $c }
+    $limpa = [regex]::Replace(($linha -replace '["''^`]', ''), '\s+', ' ')
+    if ($exe -match '^\\\\(\d+\.\d+\.\d+\.\d+|[^\\]+@)') { return 'roda de outra máquina, pela rede' }
+    $interp = ($script:MDInterpretador -contains $base) -or ($script:MDLolNomes -contains $base) -or ($base -in 'conhost', 'forfiles', 'explorer')
+    if ($interp) {
+        if ($base -in 'powershell', 'pwsh', 'cmd' -and ($limpa -match $script:MDBaixaPs -or $limpa -match '(?i)(\b(iwr|irm|invoke-webrequest|invoke-restmethod|wget|curl)(\.exe)?\b.*\s(-o|-outfile|--output)\b|downloadfile|start-bitstransfer)')) { return 'baixa um programa da internet' }
+        if ($c -match '(?i)\s[-/]e[a-z]*\s+["'']?[A-Za-z0-9+/=]{40,}') { return 'roda um comando escondido em código' }
+        if ($limpa -match '(?i)frombase64string|\biex\b') { return 'roda um comando escondido em código' }
+        if ($base -notin 'explorer', 'curl', 'wget', 'java', 'node' -and $limpa -match '(?i)(javascript|vbscript):|https?://') { return 'abre um endereço da internet num interpretador de scripts' }
+        # Limpeza de arquivo temporário (OneDrive, instaladores) cita a pasta, mas não executa nada dela.
+        if ($base -eq 'cmd' -and $limpa -match '(?i)/c\s+(del|erase|rd|rmdir)\s' -and $limpa -notmatch '&') { return '' }
+        foreach ($a in (Get-MDLineScript $c)) {
+            if ($a -eq $exe) { continue }
+            if (-not (Test-MDUserWritablePath $a) -or (Test-MDOwnFile $a)) { continue }
+            if ((Get-MDFileSignature $a) -ne 'Valida') { return "roda '$(($a -split '\\')[-1])' de uma pasta temporária ou de usuário" }
+        }
+        return ''
+    }
+    if ((Test-MDUserWritablePath $exe) -and -not (Test-MDOwnFile $exe) -and [IO.File]::Exists($exe) -and (Get-MDFileSignature $exe) -ne 'Valida') { return 'roda de uma pasta temporária ou de usuário e não tem assinatura válida' }
+    return ''
+}
+
+function Test-MDOwnFile([string]$Caminho) {
+    # Arquivo do próprio Mais Detect: pasta que só SYSTEM e administradores alteram.
+    if ($Caminho -match '\\\.\.\\') { return $false }
+    foreach ($p in @((Get-MDDataPath), "$env:ProgramFiles\MaisDetect")) { if ($p.Length -gt 12 -and $Caminho.ToLower().StartsWith($p.TrimEnd('\').ToLower() + '\')) { return $true } }
+    return $false
+}
+
+function Get-MDAutorunItem {
+    # O que inicia sozinho quando alguém entra: chaves Run, Winlogon e pastas Inicializar. Leve: roda a cada minuto.
+    $l = New-Object System.Collections.Generic.List[object]
+    $raizes = New-Object System.Collections.Generic.List[string]
+    foreach ($r in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') { $raizes.Add($r) }
+    foreach ($u in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue)) {
+        if ($u -and [string]$u.PSChildName -notlike '*_Classes') { $raizes.Add("Registry::HKEY_USERS\$($u.PSChildName)\SOFTWARE") }
+    }
+    foreach ($r in $raizes) {
+        foreach ($k in 'Run', 'RunOnce', 'Policies\Explorer\Run') {
+            $ch = "$r\Microsoft\Windows\CurrentVersion\$k"
+            $v = Get-MDRegValue $ch
+            foreach ($n in $v.Keys) {
+                if (-not ($v[$n] -is [string]) -or -not $v[$n]) { continue }
+                $i = New-MDPersistItem -Tipo 'Inicializacao' -Nome $n -Comando $v[$n] -Local $ch
+                $i | Add-Member -NotePropertyName Raiz -NotePropertyValue $r
+                $l.Add($i)
+            }
+        }
+        if ($r -like '*WOW6432Node') { continue }
+        $ch = "$r\Microsoft\Windows NT\CurrentVersion\Winlogon"
+        $v = Get-MDRegValue $ch
+        foreach ($n in 'Shell', 'Userinit') {
+            if (-not $v.ContainsKey($n) -or -not $v[$n]) { continue }
+            $i = New-MDPersistItem -Tipo 'Winlogon' -Nome $n -Comando ([string]$v[$n]) -Local $ch
+            $i | Add-Member -NotePropertyName Raiz -NotePropertyValue $r
+            $l.Add($i)
+        }
+    }
+    $pastas = New-Object System.Collections.Generic.List[string]
+    if ($env:ProgramData) { $pastas.Add((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp')) }
+    if ($env:SystemDrive) {
+        foreach ($u in @(Get-ChildItem -LiteralPath (Join-Path "$env:SystemDrive\" 'Users') -Directory -ErrorAction SilentlyContinue)) {
+            $pastas.Add((Join-Path $u.FullName 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'))
+        }
+    }
+    $sh = $null
+    foreach ($p in $pastas) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $p -File -Force -ErrorAction SilentlyContinue)) {
+            if ($f.Name -ieq 'desktop.ini') { continue }
+            $cmd = "`"$($f.FullName)`""
+            if ($f.Extension -ieq '.lnk') {
+                try { if (-not $sh) { $sh = New-Object -ComObject WScript.Shell }; $a = $sh.CreateShortcut($f.FullName); $cmd = "`"$($a.TargetPath)`" $($a.Arguments)" } catch { }
+            }
+            $i = New-MDPersistItem -Tipo 'Atalho' -Nome $f.Name -Comando $cmd -Local $f.FullName
+            $i | Add-Member -NotePropertyName Raiz -NotePropertyValue $p
+            $l.Add($i)
+        }
+    }
+    return $l.ToArray()
+}
+
+function Get-MDWmiTrigger {
+    # Gatilhos permanentes do WMI que executam alguma coisa e estão ligados a um filtro.
+    $l = New-Object System.Collections.Generic.List[object]
+    foreach ($ns in 'root/subscription', 'root/default') {
+        $lig = @{}
+        foreach ($b in @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec 20 -ErrorAction SilentlyContinue)) {
+            if ($b -and $b.Consumer -and $b.Filter) { $lig[[string]$b.Consumer.Name] = [string]$b.Filter.Name }
+        }
+        if ($lig.Count -eq 0) { continue }
+        foreach ($classe in 'CommandLineEventConsumer', 'ActiveScriptEventConsumer') {
+            foreach ($w in @(Get-CimInstance -Namespace $ns -ClassName $classe -OperationTimeoutSec 20 -ErrorAction SilentlyContinue)) {
+                if (-not $w -or -not $lig.ContainsKey([string]$w.Name)) { continue }
+                $t = @()
+                foreach ($c in 'ExecutablePath', 'CommandLineTemplate', 'ScriptFileName', 'ScriptText') { if (($w.PSObject.Properties.Name -contains $c) -and $w.$c) { $t += [string]$w.$c } }
+                $l.Add([pscustomobject]@{ Nome = [string]$w.Name; Filtro = $lig[[string]$w.Name]; Tipo = $classe; Local = $ns; Comando = ($t -join ' ') })
+            }
+        }
+    }
+    return $l.ToArray()
+}
+
+function Remove-MDStartItem {
+    # Regras 43 e 44 ativadas: tira da inicialização, guardando tudo para o Desfazer. Devolve a ação.
+    param([Parameter(Mandatory)][object]$Item, [string]$Motivo, [object]$Policy)
+    if ($Item.Tipo -eq 'Winlogon') {
+        # Nunca apaga: sem Shell e Userinit ninguém entra no Windows. Volta ao valor anterior.
+        if (-not $Item.Anterior) { return $null }
+        Set-ItemProperty -LiteralPath $Item.Local -Name $Item.Nome -Value $Item.Anterior -ErrorAction Stop
+        $dados = @{ Tipo = 'Inicializacao'; Nome = $Item.Nome; Comando = $Item.Comando; Local = $Item.Local; Extra = '' }
+    } else {
+        $d = Remove-MDPersistItem -Item $Item
+        if (-not $d) { return $null }
+        $dados = @{}
+        foreach ($k in @($d.Keys)) { $dados[[string]$k] = $d[$k] }
+    }
+    $dados['Chave'] = "$($Item.Tipo)|$($Item.Local)|$($Item.Nome)|$($Item.Comando)"
+    return (Add-MDJournalEntry -Tipo 'ItemInicializacao' -Alvo ([string]$Item.Nome) -ClientId $Policy.ClientId -Motivo $Motivo -Desfazer $dados)
+}
+
+function Restore-MDStartItem([object]$Dados) {
+    # Entra na base antes de voltar: o administrador decidiu que é normal.
+    $b = Read-MDBase 'inicio'
+    if ($null -eq $b) { $b = @{} }
+    $b["aceito|$($Dados.Chave)"] = $true
+    Save-MDBase 'inicio' $b
+    Restore-MDPersistItem -Dados $Dados
+}
+
+function Invoke-MDPersistMinute {
+    # Regras 43 (cada minuto) e 45 (a cada 5 minutos).
+    param([object]$Policy, [hashtable]$Estado)
+    try {
+        $base = Read-MDBase 'inicio'
+        $primeira = ($null -eq $base)
+        if ($primeira) { $base = @{} }
+        $mudou = $primeira
+        $liga = (Get-MDRuleStage -Id 43 -Policy $Policy) -ne 'Desligado'
+        $itens = @(Get-MDAutorunItem)
+        $raizNova = @{}
+        foreach ($i in $itens) { if (-not $base.ContainsKey("raiz|$($i.Raiz)")) { $raizNova[[string]$i.Raiz] = $true } }
+        foreach ($i in $itens) {
+            $ch = "$($i.Tipo)|$($i.Local)|$($i.Nome)|$($i.Comando)"
+            if ($base.ContainsKey($ch) -or $base.ContainsKey("aceito|$ch")) { continue }
+            $por = ''
+            # Usuário que entrou pela primeira vez traz o que ele já tinha: vira base, sem alerta.
+            if (-not $primeira -and -not $raizNova.ContainsKey([string]$i.Raiz)) {
+                if ($i.Tipo -eq 'Winlogon') {
+                    $ant = ''
+                    foreach ($k in @($base.Keys)) { if ($k.StartsWith("Winlogon|$($i.Local)|$($i.Nome)|")) { $ant = $k.Substring("Winlogon|$($i.Local)|$($i.Nome)|".Length) } }
+                    $i | Add-Member -NotePropertyName Anterior -NotePropertyValue $ant
+                    $por = "muda o que o Windows abre no login (antes: $ant)"
+                } else { $por = Test-MDSuspectLaunch $i.Comando }
+            }
+            if (-not $por) { $base[$ch] = $true; $mudou = $true; continue }
+            if (-not $liga) { continue }
+            $itemMD = $i; $motMD = "Regra 43: $($i.Nome), $por"
+            [void](Invoke-MDRuleHit -Regra 43 -Policy $Policy -Estado $Estado -Texto "programa suspeito passou a iniciar com o Windows: '$($i.Nome)', que $por" -Detalhe "Comando: $(Get-MDShortLine $i.Comando) Onde: $($i.Local)." `
+                    -Chave $ch -Silencio 43200 -Alvo (Get-MDLineTarget -Prefixo "inicio|$($i.Nome)" -Linha $i.Comando) -Rotulo 'Retirou' -Fazer { Remove-MDStartItem -Item $itemMD -Motivo $motMD -Policy $Policy })
+        }
+        foreach ($r in $raizNova.Keys) { $base["raiz|$r"] = $true; $mudou = $true }
+        if ($mudou) { Save-MDBase 'inicio' $base }
+    } catch { Write-MDLog "Regra 43: $($_.Exception.Message)" }
+
+    if ((Get-Date) -lt $Estado.ProxWmi) { return }
+    $Estado.ProxWmi = (Get-Date).AddMinutes(5)
+    try {
+        $base = Read-MDBase 'wmi'
+        $primeira = ($null -eq $base)
+        if ($primeira) { $base = @{} }
+        $mudou = $primeira
+        $liga = (Get-MDRuleStage -Id 45 -Policy $Policy) -ne 'Desligado'
+        foreach ($g in @(Get-MDWmiTrigger)) {
+            $ch = "$($g.Local)|$($g.Tipo)|$($g.Nome)|$($g.Filtro)|$($g.Comando)"
+            if ($base.ContainsKey($ch)) { continue }
+            $base[$ch] = $true; $mudou = $true
+            $por = Test-MDSuspectLaunch $g.Comando
+            if (-not $liga) { continue }
+            if ($primeira -and -not $por) { Write-MDRegistro -Tipo 'Regra' -Regra 45 -Gravidade 'Info' -Acao 'Só registrou' -Mensagem "Gatilho do WMI que já existia nesta máquina: $($g.Nome)."; continue }
+            $tx = "gatilho novo e escondido no WMI: '$($g.Nome)'"
+            if ($primeira) { $tx = "gatilho suspeito no WMI, que já estava nesta máquina: '$($g.Nome)'" }
+            $dt = "Ele roda: $(Get-MDShortLine $g.Comando)"
+            if ($por) { $dt += " Motivo: $por." }
+            $dt += ' Alguns programas de gestão usam isso; se ninguém da equipe conhece, trate como invasão.'
+            [void](Invoke-MDRuleHit -Regra 45 -Policy $Policy -Estado $Estado -Texto $tx -Detalhe $dt -Chave $ch -Silencio 43200 -Alvo (Get-MDLineTarget -Prefixo "wmi|$($g.Nome)" -Linha $g.Comando))
+        }
+        if ($mudou) { Save-MDBase 'wmi' $base }
+    } catch { Write-MDLog "Regra 45: $($_.Exception.Message)" }
+}
+
+function Test-MDDeployTask([string]$Nome, [string]$Comando) {
+    # Tarefa da Implantação em rede (política do domínio): só vale a linha inteira, com o script e as pastas gravados na instalação.
+    if ($Nome.TrimStart('\') -ne 'Mais Detect - Implantação') { return $false }
+    try {
+        $f = Join-Path (Get-MDDataPath) 'implantacao-tarefa.json'
+        if (-not [IO.File]::Exists($f)) { return $false }
+        $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+        if (-not $j.Script -or -not $j.Origem -or -not $j.Status) { return $false }
+        $m = '(?i)\A"?(%SystemRoot%|' + [regex]::Escape("$env:SystemRoot") + ')\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"? -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + [regex]::Escape([string]$j.Script) + '" -Origem "' + [regex]::Escape([string]$j.Origem) +
+        '\\maisdetect-[0-9.]+-[0-9A-F]{12}\.zip" -Hash [0-9A-F]{64} -Versao [0-9.]+ -Status "' + [regex]::Escape([string]$j.Status) + '"\z'
+        return ($Comando -match $m)
+    } catch { return $false }
+}
+
+function Invoke-MDLocalTask {
+    # Regra 44: tarefa criada nesta máquina (sessão local ou área de trabalho remota) que roda algo suspeito.
+    param([hashtable]$Dados, [string]$Comando, [object]$Policy, [hashtable]$Estado)
+    $nome = [string]$Dados['TaskName']
+    if (Test-MDDeployTask $nome $Comando) { return '' }
+    $por = Test-MDSuspectLaunch $Comando
+    if (-not $por) { return '' }
+    $p = $nome.LastIndexOf('\')
+    $pastaT = '\'; $soNome = $nome
+    if ($p -ge 0) { $pastaT = $nome.Substring(0, $p + 1); $soNome = $nome.Substring($p + 1) }
+    $itemMD = New-MDPersistItem -Tipo 'Tarefa' -Nome $soNome -Comando $Comando -Local $pastaT
+    $b = Read-MDBase 'inicio'
+    if ($b -and $b.ContainsKey("aceito|Tarefa|$pastaT|$soNome|$Comando")) { return '' }
+    $motMD = "Regra 44: $nome, $por"
+    return (Invoke-MDRuleHit -Regra 44 -Policy $Policy -Estado $Estado -Texto "tarefa agendada suspeita '$nome', que $por" -Detalhe "Ela roda: $(Get-MDShortLine $Comando)" -Usuario "$($Dados['SubjectDomainName'])\$($Dados['SubjectUserName'])" `
+            -Chave "$nome|$Comando" -Silencio 60 -Alvo (Get-MDLineTarget -Prefixo "tarefa|$nome" -Linha $Comando) -Rotulo 'Retirou' -Fazer { Remove-MDStartItem -Item $itemMD -Motivo $motMD -Policy $Policy })
+}
+
+# --- 46: tela de login adulterada ----------------------------------------------
+
+function Get-MDExeInfo([string]$Caminho) {
+    # Nome original e empresa gravados dentro do programa.
+    $o = @{ Original = ''; Empresa = '' }
+    try { $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Caminho); $o.Original = ([string]$v.OriginalFilename).Split('.')[0].ToLower(); $o.Empresa = [string]$v.CompanyName } catch { }
+    return $o
+}
+
+function Test-MDLoginScreen([hashtable]$Estado) {
+    $l = New-Object System.Collections.Generic.List[object]
+    foreach ($n in $script:MDTelaLogin) {
+        foreach ($r in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
+            $ch = "$r\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n.exe"
+            $v = Get-MDRegValue $ch
+            # systray.exe é um jeito conhecido de DESLIGAR as teclas de aderência; não abre nada.
+            if ($v.ContainsKey('Debugger') -and $v['Debugger'] -and [string]$v['Debugger'] -notmatch '(?i)^"?(c:\\windows\\system32\\)?systray(\.exe)?"?\s*$') {
+                $l.Add([pscustomobject]@{ Arquivo = "$n.exe"; Jeito = 'Debugger'; Valor = [string]$v['Debugger']; Local = $ch })
+            }
+        }
+        $arq = "$env:windir\System32\$n.exe"
+        if (-not [IO.File]::Exists($arq)) { continue }
+        $fi = New-Object IO.FileInfo($arq)
+        $marca = "$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+        if (-not $Estado.TelaLogin.ContainsKey($n) -or $Estado.TelaLogin[$n].Marca -ne $marca) {
+            $x = Get-MDExeInfo $arq
+            $troca = ''
+            if ($x.Original -and $x.Original -in 'cmd', 'powershell', 'pwsh', 'taskmgr', 'explorer', 'conhost', 'mmc', 'regedit', 'wt', 'windowsterminal') { $troca = "é o $($x.Original).exe com outro nome" }
+            elseif ($x.Empresa -notmatch 'Microsoft') { $troca = 'não é um programa da Microsoft' }
+            $Estado.TelaLogin[$n] = @{ Marca = $marca; Troca = $troca }
+        }
+        if ($Estado.TelaLogin[$n].Troca) { $l.Add([pscustomobject]@{ Arquivo = "$n.exe"; Jeito = 'Troca'; Valor = $Estado.TelaLogin[$n].Troca; Local = $arq }) }
+    }
+    return $l.ToArray()
+}
+
+function Repair-MDLoginScreen {
+    # Desfaz a troca. Debugger: apaga só esse valor, com volta. Arquivo trocado: o Windows repõe o original (sfc), sem prender a Sentinela.
+    param([Parameter(Mandatory)][object]$Achado, [object]$Policy)
+    if ($Achado.Jeito -eq 'Debugger') {
+        $i = New-MDPersistItem -Tipo 'Inicializacao' -Nome 'Debugger' -Comando $Achado.Valor -Local $Achado.Local
+        return (Remove-MDStartItem -Item $i -Motivo "Regra 46: $($Achado.Arquivo) da tela de login" -Policy $Policy)
+    }
+    $si = New-Object Diagnostics.ProcessStartInfo
+    $si.FileName = Join-Path (Join-Path ([string]$env:windir) 'System32') 'sfc.exe'
+    $si.Arguments = "/scanfile=`"$($Achado.Local)`""
+    $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($si)
+    if ($p) { $p.Dispose(); return $true }
+    return $null
+}
+
+function Invoke-MDLoginScreenMinute {
+    param([object]$Policy, [hashtable]$Estado)
+    if ((Get-MDRuleStage -Id 46 -Policy $Policy) -eq 'Desligado') { return }
+    $aceitos = Read-MDBase 'inicio'
+    foreach ($x in @(Test-MDLoginScreen -Estado $Estado)) {
+        if (-not $x) { continue }
+        if ($aceitos -and $aceitos.ContainsKey("aceito|Inicializacao|$($x.Local)|Debugger|$($x.Valor)")) { continue }
+        $achadoMD = $x
+        if ($x.Jeito -eq 'Debugger') {
+            [void](Invoke-MDRuleHit -Regra 46 -Policy $Policy -Estado $Estado -Texto "a tela de login foi adulterada: o $($x.Arquivo) abre '$($x.Valor)'" -Detalhe 'Assim alguém abre um programa como SYSTEM sem digitar senha.' -Chave "$($x.Local)|$($x.Valor)" -Silencio 1440 `
+                    -Rotulo 'Desfez a troca' -Fazer { Repair-MDLoginScreen -Achado $achadoMD -Policy $Policy })
+        } else {
+            [void](Invoke-MDRuleHit -Regra 46 -Policy $Policy -Estado $Estado -Texto "a tela de login foi adulterada: o $($x.Arquivo) $($x.Valor)" -Detalhe 'Assim alguém abre um programa como SYSTEM sem digitar senha. Se este aviso voltar amanhã, o Windows não conseguiu repor o arquivo e precisa de reparo.' `
+                    -Chave "$($x.Local)|$($x.Valor)" -Silencio 1440 -SemRepetir -Rotulo 'Mandou repor o original' -Fazer { Repair-MDLoginScreen -Achado $achadoMD -Policy $Policy })
+        }
+    }
+}
+
+# --- 47: programa de acesso remoto novo -----------------------------------------
+
+function Get-MDRemoteToolName {
+    # Nome do programa de acesso remoto ou ''. Olha o nome do arquivo e, fora da pasta do Windows, o nome original gravado nele.
+    param([string]$Nome, [string]$Caminho = '')
+    $b = ([string]$Nome -replace '(?i)\.exe$', '').ToLower()
+    foreach ($x in $script:MDAcessoRemoto) { if ($b -match $x[1]) { return $x[0] } }
+    if (-not $Caminho -or (Test-MDSystemPath $Caminho) -or -not [IO.File]::Exists($Caminho)) { return '' }
+    $k = "$Caminho|$([IO.File]::GetLastWriteTimeUtc($Caminho).Ticks)"
+    if ($script:MDRemotoCache.ContainsKey($k)) { return $script:MDRemotoCache[$k] }
+    $r = ''
+    $o = (Get-MDExeInfo $Caminho).Original
+    if ($o) { foreach ($x in $script:MDAcessoRemoto) { if ($o -match $x[1]) { $r = $x[0]; break } } }
+    if ($script:MDRemotoCache.Count -gt 2000) { $script:MDRemotoCache = @{} }
+    $script:MDRemotoCache[$k] = $r
+    return $r
+}
+
+function Get-MDRemoteToolInstalled {
+    # Programas de acesso remoto que já estão nesta máquina: instalados, em serviço ou abertos.
+    $h = @{}
+    $nomes = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) { if ($p) { $nomes.Add([string]$p.ProcessName) } }
+    foreach ($s in @(Get-CimInstance Win32_Service -Property Name, PathName -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
+        if ($s -and $s.PathName) { $nomes.Add([string](((Get-MDExeFromCommand ([string]$s.PathName)) -split '\\')[-1])) }
+    }
+    foreach ($n in $nomes) { $x = Get-MDRemoteToolName $n; if ($x) { $h[$x] = $true } }
+    foreach ($r in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+        foreach ($k in @(Get-ChildItem -LiteralPath $r -ErrorAction SilentlyContinue)) {
+            if (-not $k) { continue }
+            $d = Get-MDRegValue "$r\$($k.PSChildName)"
+            if (-not $d.ContainsKey('DisplayName')) { continue }
+            $dn = [string]$d['DisplayName']
+            foreach ($x in $script:MDAcessoRemoto) { if ($dn.ToLower().Contains($x[0].ToLower())) { $h[$x[0]] = $true } }
+        }
+    }
+    return $h
+}
+
+function Invoke-MDRemoteTool {
+    param([object]$Processo, [object]$Policy, [hashtable]$Estado)
+    $x = Get-MDRemoteToolName -Nome $Processo.Nome -Caminho $Processo.Caminho
+    if (-not $x) { return '' }
+    $base = Read-MDBase 'remoto'
+    if ($null -eq $base) { return '' }   # a base sai na conferência do minuto
+    if ($base.ContainsKey($x)) { return '' }
+    $base[$x] = $true
+    Save-MDBase 'remoto' $base
+    $det = "Programa: $($Processo.Caminho)."
+    if (([string]$Processo.Nome -replace '(?i)\.exe$', '').ToLower() -notmatch (@($script:MDAcessoRemoto | Where-Object { $_[0] -eq $x })[0][1])) { $det += ' O arquivo está com outro nome, o que é muito suspeito.' }
+    $det += ' Se foi a sua equipe, não precisa fazer nada: este aviso não se repete.'
+    return (Invoke-MDRuleHit -Regra 47 -Policy $Policy -Estado $Estado -Texto "programa de acesso remoto usado pela primeira vez nesta máquina: $x" -Detalhe $det -Usuario ([string]$Processo.Usuario) -Chave $x -Silencio 1440 -Alvo (Get-MDHitTarget $Processo))
+}
+
+# --- 48: exclusão nova no Defender ------------------------------------------------
+
+function Get-MDAvExclusion {
+    $l = @()
+    foreach ($r in 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions') {
+        foreach ($t in @(@('Paths', 'pasta ou arquivo'), @('Extensions', 'extensão'), @('Processes', 'programa'))) {
+            $v = Get-MDRegValue "$r\$($t[0])"
+            foreach ($n in $v.Keys) { if ($n) { $l += "$($t[1])|$n" } }
+        }
+    }
+    return , @($l | Select-Object -Unique)
+}
+
+function Invoke-MDExclusionMinute {
+    param([object]$Policy, [hashtable]$Estado)
+    $tem = @(Get-MDAvExclusion | Where-Object { $_ })
+    $base = Read-MDBase 'exclusoes'
+    $atual = @{}
+    foreach ($e in $tem) { $atual[$e] = $true }
+    if ($null -eq $base) {
+        Save-MDBase 'exclusoes' $atual
+        if ($tem.Count -gt 0) { Write-MDRegistro -Tipo 'Regra' -Regra 48 -Gravidade 'Info' -Acao 'Só registrou' -Mensagem "Exclusões do Defender que já existiam nesta máquina: $((@($tem | ForEach-Object { $_.Split('|')[1] }) | Select-Object -First 30) -join '; ')." }
+        return
+    }
+    $novas = @($tem | Where-Object { -not $base.ContainsKey($_) })
+    if ($novas.Count -gt 0 -or $base.Count -ne $atual.Count) { Save-MDBase 'exclusoes' $atual }
+    if ($novas.Count -eq 0) { return }
+    $grav = 'Alerta'
+    $perigosa = @($novas | Where-Object { $_ -match '^pasta ou arquivo\|([a-z]:\\?(\*)?|[a-z]:\\(windows|users|programdata|temp)\\?)$' -or $_ -match '^extensão\|\.?(exe|dll|ps1|bat|cmd|vbs|js|scr|\*)$' -or $_ -match '(?i)\\(temp|public|downloads|appdata)\\?' })
+    if ($perigosa.Count -gt 0) { $grav = 'Critico' }
+    $quem = ''; $det = 'O Defender deixa de olhar isso.'
+    $ec = $Estado.ExclusaoCmd
+    $Estado.ExclusaoCmd = $null
+    if ($ec -and ((Get-Date) - $ec.Quando).TotalMinutes -le 5) { $quem = $ec.Usuario; $det += " Comando: $(Get-MDShortLine $ec.Linha)" }
+    $lst = (@($novas | Select-Object -First 10) | ForEach-Object { $q = $_.Split('|'); "$($q[0]) '$($q[1])'" }) -join '; '
+    if ($novas.Count -gt 10) { $lst += " e mais $($novas.Count - 10)" }
+    [void](Invoke-MDRuleHit -Regra 48 -Policy $Policy -Estado $Estado -Texto "exclusão nova no antivírus Defender: $lst" -Detalhe $det -Usuario $quem -Chave ($novas -join ';') -Silencio 60 -Gravidade $grav -Alvo ('exclusao|' + (Get-MDTextHash (@($novas | Sort-Object) -join ';').ToLower())))
+}
+
+# --- 49 e 50: programas do Windows usados por vírus e documento que abre prompt -----
+
+$script:MDLolNomes = @('certutil', 'rundll32', 'regsvr32', 'mshta', 'msiexec', 'installutil', 'regasm', 'regsvcs', 'msbuild', 'wmic', 'cmstp', 'wscript', 'cscript', 'bitsadmin', 'forfiles', 'schtasks')
+
+function Test-MDHideProcess {
+    # Processo novo bate na regra 49 ou 50? Mesma resposta de Test-MDCloudProcess.
+    param([object]$Processo, [string]$Base, [string]$Pai, [string]$Linha)
+    $limpa = [regex]::Replace(($Linha -replace '["''^`]', ''), '\s+', ' ')
+    if ($script:MDDocumento -contains $Pai -and ($script:MDFilhoServidor -contains $Base -or $Base -in 'msbuild', 'installutil', 'msiexec', 'forfiles', 'python', 'pythonw')) {
+        # Impressoras e complementos instalados usam o rundll32, o regsvr32 e o msiexec com arquivos de pasta protegida.
+        $normal = $Base -in 'rundll32', 'regsvr32', 'msiexec' -and $limpa -notmatch '(?i)https?:|javascript:|\\\\' -and @(Get-MDLineScript $Linha | Where-Object { Test-MDUserWritablePath $_ }).Count -eq 0
+        if (-not $normal) { return (New-MDCloudHit @{ Regra = 50; Texto = "o $Pai abriu o $($Processo.Nome), jeito comum de um documento infectado agir"; Pausar = $true; Silencio = 10 }) }
+    }
+    return $null
+}
+
+function Test-MDLolProcess {
+    param([object]$Processo, [string]$Base, [string]$Linha)
+    if ($script:MDLolNomes -notcontains $Base) { return $null }
+    $limpa = [regex]::Replace(($Linha -replace '["''^`]', ''), '\s+', ' ')
+    $solto = @(Get-MDLineScript $Linha | Where-Object { (Test-MDUserWritablePath $_) -and -not (Test-MDOwnFile $_) })
+    $por = ''
+    switch ($Base) {
+        'certutil' { if ($limpa -match '(?i)\s[-/]decode(hex)?\b') { $por = 'transformou um texto em programa' } }
+        'mshta' { if ($limpa -match '(?i)(javascript|vbscript):' -or $solto.Count -gt 0) { $por = 'abriu um script fora do navegador' } }
+        'rundll32' { if ($limpa -match '(?i)javascript:' -or @($solto | Where-Object { $_ -match '(?i)\.(dll|ocx|cpl)$' }).Count -gt 0) { $por = 'abriu um arquivo de pasta temporária ou de usuário' } }
+        'regsvr32' { if ($solto.Count -gt 0) { $por = 'carregou um arquivo de pasta temporária ou de usuário' } }
+        'msiexec' { if ($limpa -match '(?i)\s[/-](i|package|q\w*)\s.*https?://|\s[/-]i\s?https?://') { $por = 'instalou um pacote direto da internet' } }
+        'wmic' { if ($limpa -match '(?i)/format:\s*\S*(https?:|\\\\)') { $por = 'abriu um script da internet' } }
+        'cmstp' { if ($solto.Count -gt 0 -or $limpa -match '(?i)https?:') { $por = 'abriu um perfil de pasta temporária ou de usuário' } }
+        { $_ -in 'installutil', 'regasm', 'regsvcs', 'msbuild' } { if (@($solto | Where-Object { $_ -notmatch '(?i)\\installutil|\\msbuild' }).Count -gt 0) { $por = 'carregou um arquivo de pasta temporária ou de usuário' } }
+        { $_ -in 'wscript', 'cscript' } { if (@($solto | Where-Object { $_ -match '(?i)\\(temp|tmp|downloads|public)\\' }).Count -gt 0) { $por = 'rodou um script de pasta temporária' } }
+    }
+    if (-not $por) { return $null }
+    # Instalador assinado que passa pela pasta temporária é comum.
+    if ($Base -ne 'certutil' -and $solto.Count -gt 0 -and @($solto | Where-Object { (Get-MDFileSignature $_) -ne 'Valida' }).Count -eq 0) { return $null }
+    return (New-MDCloudHit @{ Regra = 49; Texto = "o $($Processo.Nome), um programa do Windows, $por"; Pausar = $true; Silencio = 30 })
+}
+
+# --- 51: registro de eventos do Windows parado -----------------------------------
+
+function Test-MDEventLogService {
+    # '' = funcionando ou máquina desligando. Senão, o que está parado.
+    if ([Environment]::HasShutdownStarted) { return '' }
+    $s = $null
+    try { $s = Get-Service -Name 'EventLog' -ErrorAction Stop } catch { return '' }
+    if ([string]$s.Status -ne 'Running') { return 'o serviço que registra os eventos do Windows está parado' }
+    foreach ($n in 'Security', 'System') {
+        $c = $null
+        try { $c = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration($n); if (-not $c.IsEnabled) { return "o registro '$n' do Windows está desligado" } } catch { } finally { if ($c) { $c.Dispose() } }
+    }
+    return ''
+}
+
+function Restore-MDEventLogService {
+    # Liga o serviço e os registros. $true se voltou.
+    try { Set-Service -Name 'EventLog' -StartupType Automatic -ErrorAction Stop } catch { Write-MDLog "Regra 51: tipo de início: $($_.Exception.Message)" }
+    try { if ([string](Get-Service -Name 'EventLog').Status -ne 'Running') { Start-Service -Name 'EventLog' -ErrorAction Stop } } catch { Write-MDLog "Regra 51: início do serviço: $($_.Exception.Message)" }
+    foreach ($n in 'Security', 'System') {
+        $c = $null
+        try { $c = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration($n); if (-not $c.IsEnabled) { $c.IsEnabled = $true; $c.SaveChanges() } } catch { Write-MDLog "Regra 51: registro ${n}: $($_.Exception.Message)" } finally { if ($c) { $c.Dispose() } }
+    }
+    # Quem escutava os eventos morreu junto com o serviço: a Sentinela refaz.
+    $script:MDRefazerFontes = $true
+    return (-not (Test-MDEventLogService))
+}
+
+function Invoke-MDEventLogMinute {
+    param([object]$Policy, [hashtable]$Estado)
+    if ((Get-MDRuleStage -Id 51 -Policy $Policy) -eq 'Desligado') { return }
+    $m = Test-MDEventLogService
+    if (-not $m) {
+        if ($Estado.LogParado -gt 0) { $script:MDRefazerFontes = $true }
+        $Estado.LogParado = 0
+        return
+    }
+    $Estado.LogParado++
+    if ($Estado.LogParado -lt 2) { return }   # reinício do serviço ou do Windows
+    [void](Invoke-MDRuleHit -Regra 51 -Policy $Policy -Estado $Estado -Texto $m -Detalhe 'Sem ele, ataques deixam de aparecer para o Windows e para o Mais Detect.' -Chave 'servico' -Silencio 60 -Religar { Restore-MDEventLogService })
+}
+
+function Invoke-MDHideMinute {
+    # Conferência de cada minuto das regras 43, 45, 46, 47, 48 e 51. Uma falha não atrapalha as outras.
+    param([object]$Policy, [hashtable]$Estado)
+    Invoke-MDPersistMinute -Policy $Policy -Estado $Estado
+    try { Invoke-MDLoginScreenMinute -Policy $Policy -Estado $Estado } catch { Write-MDLog "Regra 46: $($_.Exception.Message)" }
+    try { if (-not (Test-Path -LiteralPath (Join-Path (Get-MDRegistroFolder) 'base-remoto.json'))) { Save-MDBase 'remoto' (Get-MDRemoteToolInstalled) } } catch { Write-MDLog "Regra 47: $($_.Exception.Message)" }
+    try { Invoke-MDExclusionMinute -Policy $Policy -Estado $Estado } catch { Write-MDLog "Regra 48: $($_.Exception.Message)" }
+    try { Invoke-MDEventLogMinute -Policy $Policy -Estado $Estado } catch { Write-MDLog "Regra 51: $($_.Exception.Message)" }
+}
+
+# ---------------------------------------------------------------------------
+# 20) Comportamento da máquina: aprende em silêncio o que é normal aqui. Guarda programa, conta, hora e volume; nunca linha de comando nem conteúdo.
+# ---------------------------------------------------------------------------
+
+# Regras que nunca recebem sugestão de afrouxar, nem liberação.
+$script:MDRegrasCriticas = @(1, 2, 3, 5, 14, 15, 16, 24, 25, 26, 27, 31, 32, 36, 38, 45, 46, 48, 50, 51, 55)
+$script:MDAprendeDias = 14
+$script:MDAprendeLigada = 10
+$script:MDPerfil = $null
+$script:MDPerfilSalvo = [datetime]::MinValue
+
+function New-MDBehaviorState {
+    return @{ Inicio = (Get-Date).ToString('yyyy-MM-dd'); Dias = @{}; Programas = @{}; Contas = @{}; Envio = @{}; Mudou = $true }
+}
+
+function Read-MDBehaviorProfile {
+    # Perfil gravado, em tabelas. Arquivo ilegível começa outro, sem parar nada.
+    $s = New-MDBehaviorState
+    $arq = Join-Path (Get-MDRegistroFolder) 'comportamento.json'
+    if (-not (Test-Path -LiteralPath $arq)) { return $s }
+    try {
+        $txt = [IO.File]::ReadAllText($arq)
+        $j = $null
+        if ($txt.Length -lt 1500000) { $j = $txt | ConvertFrom-Json } else { $j = ConvertFrom-MDBigJson $txt }   # o ConvertFrom-Json antigo para em 2 MB
+        if (-not ([string]$j.Inicio -match '^\d{4}-\d\d-\d\d$')) { throw 'sem data de início' }
+        $s.Inicio = [string]$j.Inicio
+        foreach ($d in @($j.Dias)) { if ($d) { $s.Dias[[string]$d] = $true } }
+        foreach ($p in @($j.Programas)) { if ($p) { $s.Programas[([string]$p.Caminho).ToLower()] = @{ Caminho = [string]$p.Caminho; Primeiro = [string]$p.Primeiro; Ultimo = [string]$p.Ultimo; Dias = [int]$p.Dias; Internet = [bool]$p.Internet } } }
+        foreach ($c in @($j.Contas)) {
+            if (-not $c) { continue }
+            $o = @{}
+            foreach ($x in @($c.Origens)) { if ($x) { $o[[string]$x.Ip] = [string]$x.Ultimo } }
+            $s.Contas[[string]$c.Conta] = @{ Horas = [int[]]@($c.Horas); DiasSemana = [int[]]@($c.DiasSemana); Origens = $o; Ultimo = [string]$c.Ultimo }
+        }
+        foreach ($e in @($j.Envio)) {
+            if (-not $e) { continue }
+            $k = ([string]$e.Caminho).ToLower()
+            if (-not $s.Envio.ContainsKey($k)) { $s.Envio[$k] = @{ Caminho = [string]$e.Caminho; Dias = @{} } }
+            $s.Envio[$k].Dias[[string]$e.Dia] = [long[]]@($e.Horas)
+        }
+        $s.Mudou = $false
+        return $s
+    } catch {
+        Write-MDLog "Aprendizado: perfil ilegível, começando outro: $($_.Exception.Message)"
+        return (New-MDBehaviorState)
+    }
+}
+
+function Get-MDBehaviorProfile {
+    # Na Sentinela, o perfil fica na memória. Em outro processo (painel), use Read-MDBehaviorProfile.
+    if ($null -eq $script:MDPerfil) { $script:MDPerfil = Read-MDBehaviorProfile }
+    return $script:MDPerfil
+}
+
+function Add-MDBehaviorSample {
+    # Uma observação: programa que abriu ou usou a internet, conta que entrou, bytes que saíram.
+    param([Parameter(Mandatory)][ValidateSet('Programa', 'Internet', 'Logon', 'Envio')][string]$Tipo, [string]$Caminho = '', [string]$Conta = '', [string]$Ip = '', [long]$Bytes = 0, [datetime]$Quando = (Get-Date))
+    $s = Get-MDBehaviorProfile
+    $dia = $Quando.ToString('yyyy-MM-dd')
+    if ($Tipo -eq 'Logon') {
+        $c = ConvertTo-MDAccountKey $Conta
+        if (-not $c -or $c.EndsWith('$') -or $c -eq 'anonymous logon') { return }
+        if (-not $s.Contas.ContainsKey($c)) { $s.Contas[$c] = @{ Horas = (New-Object 'int[]' 24); DiasSemana = (New-Object 'int[]' 7); Origens = @{}; Ultimo = $dia } }
+        $x = $s.Contas[$c]
+        $x.Horas[$Quando.Hour]++; $x.DiasSemana[[int]$Quando.DayOfWeek]++; $x.Ultimo = $dia
+        if ($Ip -and ($x.Origens.ContainsKey($Ip) -or $x.Origens.Count -lt 200)) { $x.Origens[$Ip] = $dia }
+        $s.Mudou = $true
+        return
+    }
+    if ($Caminho -notmatch '^[A-Za-z]:\\') { return }
+    $k = $Caminho.ToLower()
+    if ($Tipo -eq 'Envio') {
+        if (-not $s.Envio.ContainsKey($k)) { $s.Envio[$k] = @{ Caminho = $Caminho; Dias = @{} } }
+        if (-not $s.Envio[$k].Dias.ContainsKey($dia)) { $s.Envio[$k].Dias[$dia] = New-Object 'long[]' 24 }
+        $s.Envio[$k].Dias[$dia][$Quando.Hour] += $Bytes
+        $s.Mudou = $true
+        return
+    }
+    $p = $s.Programas[$k]
+    if (-not $p) { $p = @{ Caminho = $Caminho; Primeiro = $dia; Ultimo = ''; Dias = 0; Internet = $false }; $s.Programas[$k] = $p }
+    if ($p.Ultimo -ne $dia) { $p.Ultimo = $dia; $p.Dias++; $s.Mudou = $true }
+    if ($Tipo -eq 'Internet' -and -not $p.Internet) { $p.Internet = $true; $s.Mudou = $true }
+}
+
+function Limit-MDBehaviorTable([hashtable]$Tabela, [int]$Maximo) {
+    # Passou do limite: sai o que foi visto há mais tempo.
+    $sobra = $Tabela.Count - $Maximo
+    if ($sobra -le 0) { return }
+    foreach ($k in @($Tabela.Keys | Sort-Object { $Tabela[$_].Ultimo } | Select-Object -First $sobra)) { $Tabela.Remove($k) }
+}
+
+function Save-MDBehaviorProfile {
+    # A cada 10 minutos e quando a Sentinela para.
+    param([switch]$Agora)
+    $s = $script:MDPerfil
+    if ($null -eq $s) { return }
+    if (-not $Agora -and ((Get-Date) - $script:MDPerfilSalvo).TotalMinutes -lt 10) { return }
+    $script:MDPerfilSalvo = Get-Date
+    if (-not $s.Mudou) { return }
+    $hoje = (Get-Date).ToString('yyyy-MM-dd'); $corte = (Get-Date).AddDays(-30).ToString('yyyy-MM-dd')
+    foreach ($d in @($s.Dias.Keys)) { if ($d -lt (Get-Date).AddDays(-60).ToString('yyyy-MM-dd')) { $s.Dias.Remove($d) } }
+    Limit-MDBehaviorTable $s.Programas 3000
+    Limit-MDBehaviorTable $s.Contas 1000
+    $env1 = New-Object System.Collections.Generic.List[object]
+    foreach ($k in @($s.Envio.Keys)) {
+        $e = $s.Envio[$k]
+        foreach ($d in @($e.Dias.Keys)) {
+            # Dia fechado com pouco envio não ajuda a sugerir limite nenhum.
+            $soma = [long]0; foreach ($h in $e.Dias[$d]) { $soma += $h }
+            if ($d -lt $corte -or ($d -ne $hoje -and $soma -lt 200MB)) { $e.Dias.Remove($d); continue }
+            $env1.Add([pscustomobject]@{ Caminho = $e.Caminho; Dia = $d; Horas = $e.Dias[$d] })
+        }
+        if ($e.Dias.Count -eq 0) { $s.Envio.Remove($k) }
+    }
+    $pr = New-Object System.Collections.Generic.List[object]
+    foreach ($p in $s.Programas.Values) { $pr.Add([pscustomobject]$p) }
+    $ct = New-Object System.Collections.Generic.List[object]
+    foreach ($k in $s.Contas.Keys) {
+        $c = $s.Contas[$k]
+        $or = @($c.Origens.Keys | ForEach-Object { [pscustomobject]@{ Ip = $_; Ultimo = $c.Origens[$_] } })
+        $ct.Add([pscustomobject]@{ Conta = $k; Horas = $c.Horas; DiasSemana = $c.DiasSemana; Origens = $or; Ultimo = $c.Ultimo })
+    }
+    $dias = [string[]]@($s.Dias.Keys | Sort-Object)
+    $o = [pscustomobject]@{ Versao = 1; Inicio = $s.Inicio; Dias = $dias; Programas = $pr.ToArray(); Contas = $ct.ToArray(); Envio = $env1.ToArray() }
+    $arq = Join-Path (Get-MDRegistroFolder) 'comportamento.json'
+    [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
+    Move-MDFileInto "$arq.novo" $arq
+    $s.Mudou = $false
+}
+
+function Get-MDLearningStatus {
+    <#
+    .SYNOPSIS
+        Em que ponto está o aprendizado. Pronto = 14 dias corridos e a máquina ligada em pelo menos 10 deles.
+        Sujo = uma regra crítica disparou nos últimos 14 dias: o que se viu nesses dias pode ser ataque, não costume.
+    #>
+    [CmdletBinding()]
+    param([hashtable]$Perfil)
+    if (-not $Perfil) { $Perfil = Read-MDBehaviorProfile }
+    $hoje = (Get-Date).Date
+    $ini = [datetime]::ParseExact($Perfil.Inicio, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    $dias = [Math]::Max(0, [int]($hoje - $ini).TotalDays)
+    $falta = [Math]::Max(0, [Math]::Max($script:MDAprendeDias - $dias, $script:MDAprendeLigada - $Perfil.Dias.Count))
+    $sujo = $false; $mot = ''; $limpo = ''
+    foreach ($i in @(Get-MDRuleLog -Dias $script:MDAprendeDias)) {
+        if ($script:MDRegrasCriticas -notcontains [int]$i.Regra) { continue }
+        $sujo = $true
+        $q = [datetime]::Parse($i.Quando, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        $limpo = $q.AddDays($script:MDAprendeDias).ToString('yyyy-MM-dd')
+        $mot = "A regra $($i.Regra) ($($script:MDRegraPorId[[int]$i.Regra].Titulo)) disparou em $($q.ToString('dd/MM/yyyy')). Até $($q.AddDays($script:MDAprendeDias).ToString('dd/MM/yyyy')) nenhuma sugestão diminui a proteção."
+        break   # do mais novo para o mais antigo
+    }
+    return [pscustomobject]@{ Dias = [Math]::Min($dias, $script:MDAprendeDias); De = $script:MDAprendeDias; Ligada = $Perfil.Dias.Count; Falta = $falta; Pronto = ($falta -eq 0); Sujo = $sujo; Motivo = $mot; LimpoEm = $limpo; Inicio = $Perfil.Inicio
+        Programas = $Perfil.Programas.Count; NaRede = @($Perfil.Programas.Values | Where-Object { $_.Internet }).Count }
+}
+
+function Get-MDRuleLog {
+    # Disparos de regra de verdade (sem os só registrados), do mais novo para o mais antigo.
+    param([int]$Dias = 14)
+    # Regras 20 a 23 (IPs da internet) ficam de fora: são milhares por dia num servidor exposto e não dizem nada do uso normal.
+    $de = (Get-Date).AddDays(-$Dias).ToString('yyyy-MM-dd')
+    $l = New-Object System.Collections.Generic.List[object]
+    $arqs = @(Get-ChildItem -LiteralPath (Get-MDRegistroFolder) -Filter '*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^\d{4}-\d\d-\d\d$' -and $_.BaseName -ge $de } | Sort-Object BaseName -Descending)
+    foreach ($a in $arqs) {
+        $linhas = Read-MDRegistroLines $a.FullName
+        for ($i = $linhas.Count - 1; $i -ge 0; $i--) {
+            if ($linhas[$i] -notmatch '"Regra":([1-9]\d*),"Tipo":"([^"]+)"' -or $Matches[1] -in '20', '21', '22', '23' -or $Matches[2] -in 'Teste', 'Configuração') { continue }
+            $o = $null
+            try { $o = $linhas[$i] | ConvertFrom-Json } catch { continue }
+            if ($o.Acao -in 'Só registrou', 'Liberado') { continue }
+            if ($o.Quando -is [datetime]) { $o.Quando = $o.Quando.ToString('o') }
+            $l.Add($o)
+            if ($l.Count -ge 10000) { return $l.ToArray() }
+        }
+    }
+    return $l.ToArray()
+}
+
+# ---------------------------------------------------------------------------
+# 21) Liberações e limites por máquina. Só valem para o alvo exato; regra crítica nunca aceita.
+# ---------------------------------------------------------------------------
+
+function Assert-MDRuleRelaxable([int]$Regra) {
+    if (-not $script:MDRegraPorId.ContainsKey($Regra)) { throw "Regra desconhecida: $Regra." }
+    if ($script:MDRegrasCriticas -contains $Regra) { throw "A regra $Regra ($($script:MDRegraPorId[$Regra].Titulo)) protege contra ataque grave e não aceita liberação." }
+}
+
+function Test-MDRuleException {
+    # A liberação que vale para este alvo, ou nada. Só igualdade exata.
+    param([int]$Regra, [string]$Alvo, [object]$Policy)
+    if (-not $Alvo -or $script:MDRegrasCriticas -contains $Regra) { return $null }
+    foreach ($e in @(Get-MDField (Get-MDField $Policy 'Regras') 'Excecoes')) { if ($e -and [int]$e.Regra -eq $Regra -and [string]$e.Alvo -ceq $Alvo) { return $e } }
+    return $null
+}
+
+function Read-MDExceptionUse {
+    # Último dia em que cada liberação foi usada. Fica fora da política, para a Sentinela não reler tudo a cada uso.
+    $h = @{}
+    $arq = Join-Path (Get-MDRegistroFolder) 'liberacoes-uso.json'
+    if (Test-Path -LiteralPath $arq) { try { foreach ($i in @(([IO.File]::ReadAllText($arq) | ConvertFrom-Json).Itens)) { if ($i) { $h[[string]$i.Id] = [string]$i.Dia } } } catch { } }
+    return $h
+}
+
+function Set-MDExceptionUse([string]$Id) {
+    $h = Read-MDExceptionUse
+    $hoje = (Get-Date).ToString('yyyy-MM-dd')
+    if ($h[$Id] -eq $hoje) { return }
+    $h[$Id] = $hoje
+    $l = @($h.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; Dia = $h[$_] } })
+    [IO.File]::WriteAllText((Join-Path (Get-MDRegistroFolder) 'liberacoes-uso.json'), (ConvertTo-MDJson -InputObject ([pscustomobject]@{ Itens = $l }) -Depth 4 -Compress), (New-Object Text.UTF8Encoding($false)))
+}
+
+function Add-MDRuleException {
+    <#
+    .SYNOPSIS
+        Libera, só nesta máquina e só para este alvo exato, uma regra que não seja crítica.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][int]$Regra, [Parameter(Mandatory)][string]$Alvo, [string]$Rotulo = '', [string]$Motivo = '', [string]$Usuario = '')
+    Assert-MDRuleRelaxable $Regra
+    $pol = Import-MDPolicy
+    $ja = Test-MDRuleException -Regra $Regra -Alvo $Alvo -Policy $pol
+    if ($ja) { return $ja }
+    $e = [pscustomobject]@{ Id = (New-MDId); Regra = $Regra; Alvo = $Alvo; Rotulo = $Rotulo; Motivo = $Motivo; Em = (Get-Date).ToString('o'); Usuario = $Usuario }
+    $pol.Regras.Excecoes = @(@($pol.Regras.Excecoes | Where-Object { $_ }) + $e)
+    Save-MDPolicyObject -Policy $pol | Out-Null
+    Write-MDRegistro -Tipo 'Configuração' -Regra $Regra -Acao 'Configuração' -Usuario $Usuario -Mensagem "Regra $Regra ($($script:MDRegraPorId[$Regra].Titulo)) liberada nesta máquina só para: $Rotulo. $Motivo"
+    return $e
+}
+
+function Remove-MDRuleException {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Id, [string]$Usuario = '')
+    $pol = Import-MDPolicy
+    $e = @($pol.Regras.Excecoes | Where-Object { $_ -and $_.Id -eq $Id })
+    if ($e.Count -eq 0) { throw 'Esta liberação não existe mais.' }
+    $pol.Regras.Excecoes = @($pol.Regras.Excecoes | Where-Object { $_ -and $_.Id -ne $Id })
+    Save-MDPolicyObject -Policy $pol | Out-Null
+    Write-MDRegistro -Tipo 'Configuração' -Regra ([int]$e[0].Regra) -Acao 'Configuração' -Usuario $Usuario -Mensagem "Liberação retirada: a regra $($e[0].Regra) volta a valer para: $($e[0].Rotulo)."
+    return $e[0]
+}
+
+function Set-MDUploadLimit {
+    <#
+    .SYNOPSIS
+        Limite próprio de envio (regra 39) para um programa, só dentro de um horário. De e Ate em horas cheias; pode passar da meia-noite.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Caminho, [Parameter(Mandatory)][long]$Bytes, [Parameter(Mandatory)][ValidateRange(0, 23)][int]$De, [Parameter(Mandatory)][ValidateRange(0, 23)][int]$Ate, [string]$Motivo = '', [string]$Usuario = '')
+    if ($Bytes -lt $script:MDEnvioLimite -or $Bytes -gt 50GB) { throw 'O limite tem que ficar entre 2 e 50 GB por hora.' }
+    if ($De -eq $Ate) { throw 'O horário do limite precisa ter começo e fim diferentes.' }
+    $pol = Import-MDPolicy
+    $l = [pscustomobject]@{ Id = (New-MDId); Regra = 39; Caminho = $Caminho; Bytes = $Bytes; De = $De; Ate = $Ate; Motivo = $Motivo; Em = (Get-Date).ToString('o'); Usuario = $Usuario }
+    $pol.Regras.Limites = @(@($pol.Regras.Limites | Where-Object { $_ -and [string]$_.Caminho -ne $Caminho }) + $l)
+    Save-MDPolicyObject -Policy $pol | Out-Null
+    Write-MDRegistro -Tipo 'Configuração' -Regra 39 -Acao 'Configuração' -Usuario $Usuario -Mensagem "Regra 39: $Caminho pode enviar até $([Math]::Round($Bytes / 1GB, 1)) GB por hora das ${De}h às ${Ate}h. $Motivo"
+    return $l
+}
+
+function Remove-MDUploadLimit {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Id, [string]$Usuario = '')
+    $pol = Import-MDPolicy
+    $e = @($pol.Regras.Limites | Where-Object { $_ -and $_.Id -eq $Id })
+    if ($e.Count -eq 0) { throw 'Este limite não existe mais.' }
+    $pol.Regras.Limites = @($pol.Regras.Limites | Where-Object { $_ -and $_.Id -ne $Id })
+    Save-MDPolicyObject -Policy $pol | Out-Null
+    Write-MDRegistro -Tipo 'Configuração' -Regra 39 -Acao 'Configuração' -Usuario $Usuario -Mensagem "Regra 39: $($e[0].Caminho) voltou ao limite normal de 2 GB por hora."
+    return $e[0]
+}
+
+function Test-MDHourInside([int]$Hora, [int]$De, [int]$Ate) {
+    # Das 22 às 6 passa da meia-noite.
+    if ($De -lt $Ate) { return ($Hora -ge $De -and $Hora -lt $Ate) }
+    return ($Hora -ge $De -or $Hora -lt $Ate)
+}
+
+function Get-MDUploadLimit {
+    # Limite próprio que vale agora para o programa. 0 = o normal.
+    param([string]$Caminho, [object]$Policy, [datetime]$Quando = (Get-Date))
+    foreach ($l in @(Get-MDField (Get-MDField $Policy 'Regras') 'Limites')) { if ($l -and [string]$l.Caminho -eq $Caminho -and (Test-MDHourInside $Quando.Hour ([int]$l.De) ([int]$l.Ate))) { return [long]$l.Bytes } }
+    return [long]0
+}
+
+function Sync-MDNetworkLearning {
+    # Uma vez por minuto: tira do vigia de rede quanto cada programa enviou e entrega os limites próprios que valem agora.
+    param([object]$Rede, [object]$Policy)
+    if (-not $Rede) { return }
+    for ($i = 0; $i -lt 2000; $i++) {
+        $u = $Rede.ProximoUso()
+        if ($null -eq $u) { break }
+        Add-MDBehaviorSample -Tipo Internet -Caminho $u[0]
+        if ([long]$u[1] -gt 0) { Add-MDBehaviorSample -Tipo Envio -Caminho $u[0] -Bytes ([long]$u[1]) }
+    }
+    $Rede.Limites.Clear()
+    foreach ($l in @(Get-MDField (Get-MDField $Policy 'Regras') 'Limites')) {
+        if (-not $l) { continue }
+        $b = Get-MDUploadLimit -Caminho ([string]$l.Caminho) -Policy $Policy
+        if ($b -gt 0) { $Rede.Limites[([string]$l.Caminho).ToLowerInvariant()] = $b }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 22) Recomendações: sugestões a partir do comportamento. Nada muda sem alguém aplicar.
+# ---------------------------------------------------------------------------
+
+# Regras em Observar que têm ação própria além de avisar.
+$script:MDRegrasAtivar = @(9, 10, 12, 17, 18, 19, 34, 39, 43, 44, 49)
+$script:MDRecomendaProx = [datetime]::MinValue
+
+function Get-MDRecommendationPath { Join-Path (Get-MDRegistroFolder) 'recomendacoes.json' }
+
+function Read-MDRecommendation {
+    $arq = Get-MDRecommendationPath
+    if (-not (Test-Path -LiteralPath $arq)) { return @() }
+    try { return @(@(([IO.File]::ReadAllText($arq) | ConvertFrom-Json).Itens) | Where-Object { $_ }) } catch { Write-MDLog "Recomendações: arquivo ilegível, começando outro: $($_.Exception.Message)"; return @() }
+}
+
+function Save-MDRecommendation([object[]]$Itens) {
+    $arq = Get-MDRecommendationPath
+    $o = [pscustomobject]@{ Em = (Get-Date).ToString('o'); Itens = [object[]]@($Itens | Where-Object { $_ }) }
+    [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 8 -Compress), (New-Object Text.UTF8Encoding($false)))
+    Move-MDFileInto "$arq.novo" $arq
+}
+
+function New-MDRecommendation([string]$Tipo, [int]$Regra, [string]$Alvo, [string]$Titulo, [string]$Motivo, [string]$Efeito, [bool]$Afrouxa, [int]$Vezes, [object]$Dados) {
+    return [pscustomobject]@{ Id = (Get-MDTextHash "$Tipo|$Regra|$Alvo").Substring(0, 12); Tipo = $Tipo; Regra = $Regra; Alvo = $Alvo; Titulo = $Titulo; Motivo = $Motivo; Efeito = $Efeito; Afrouxa = $Afrouxa
+        Vezes = $Vezes; Estado = 'Nova'; Criada = (Get-Date).ToString('o'); VoltaEm = ''; Mudada = ''; Usuario = ''; Antes = $null; Dados = $Dados }
+}
+
+function Get-MDHourWindow([int[]]$Horas) {
+    # Menor janela do relógio que cobre todas as horas: @(começo, quantas horas).
+    $h = @($Horas | Sort-Object -Unique)
+    if ($h.Count -eq 0) { return $null }
+    $de = $h[0]; $vao = -1
+    for ($i = 0; $i -lt $h.Count; $i++) {
+        $prox = $h[($i + 1) % $h.Count]
+        $v = ($prox - $h[$i] + 24) % 24
+        if ($h.Count -eq 1) { $v = 24 }
+        if ($v -gt $vao) { $vao = $v; $de = $prox }
+    }
+    return @($de, (24 - $vao + 1))
+}
+
+function Find-MDRecommendation {
+    # O que valeria a pena sugerir com a situação de agora.
+    param([object]$Policy, [hashtable]$Perfil)
+    if (-not $Policy) { $Policy = Import-MDPolicy }
+    if (-not $Perfil) { $Perfil = Read-MDBehaviorProfile }
+    $st = Get-MDLearningStatus -Perfil $Perfil
+    if (-not $st.Pronto) { return @() }
+    $l = New-Object System.Collections.Generic.List[object]
+    $log = @(Get-MDRuleLog -Dias 14)
+    $porAlvo = @{}; $porRegra = @{}
+    foreach ($i in $log) {
+        $r = [int]$i.Regra
+        $porRegra[$r] = 1 + [int]$porRegra[$r]
+        $a = [string](Get-MDField $i 'Alvo')
+        if (-not $a) { continue }
+        $k = "$r|$a"
+        if (-not $porAlvo.ContainsKey($k)) { $porAlvo[$k] = @{ Regra = $r; Alvo = $a; Vezes = 0; Dias = @{}; Horas = @(); Ultimo = $i } }
+        $q = [datetime]::Parse($i.Quando, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        $porAlvo[$k].Vezes++; $porAlvo[$k].Dias[$q.ToString('yyyy-MM-dd')] = $true; $porAlvo[$k].Horas += $q.Hour
+    }
+    if (-not $st.Sujo) {
+        foreach ($g in $porAlvo.Values) {
+            $r = $g.Regra
+            if ($script:MDRegrasCriticas -contains $r -or (Get-MDRuleStage -Id $r -Policy $Policy) -eq 'Desligado') { continue }
+            $tit = [string]$script:MDRegraPorId[$r].Titulo
+            if ($g.Alvo.StartsWith('envio|')) {
+                $x = Get-MDUploadSuggestion -Grupo $g -Policy $Policy -Perfil $Perfil
+                if ($x) { $l.Add($x) }
+                continue
+            }
+            if ($g.Vezes -lt 5 -or $g.Dias.Count -lt 3 -or (Test-MDRuleException -Regra $r -Alvo $g.Alvo -Policy $Policy)) { continue }
+            $rot = [string]$g.Ultimo.Mensagem
+            $l.Add((New-MDRecommendation -Tipo 'liberar' -Regra $r -Alvo $g.Alvo -Titulo "Liberar um uso repetido na regra $r ($tit)" `
+                        -Motivo "A mesma coisa disparou esta regra $($g.Vezes) vezes em $($g.Dias.Count) dias diferentes, sem nenhum sinal de ataque nesta máquina." `
+                        -Efeito 'A regra continua valendo para todo o resto. Só isto, exatamente como está, deixa de avisar e de ser pausado nesta máquina. Se o programa ou o script mudar, a regra volta a avisar.' `
+                        -Afrouxa $true -Vezes $g.Vezes -Dados ([pscustomobject]@{ Rotulo = $rot; Usuario = [string]$g.Ultimo.Usuario })))
+        }
+    }
+    foreach ($r in $script:MDRegrasAtivar) {
+        if ((Get-MDRuleStage -Id $r -Policy $Policy) -ne 'Observar' -or $porRegra.ContainsKey($r)) { continue }
+        $x = $script:MDRegraPorId[$r]
+        $l.Add((New-MDRecommendation -Tipo 'ativar' -Regra $r -Alvo '' -Titulo "Ativar a regra $r ($($x.Titulo))" -Motivo "Em Observar há pelo menos 14 dias de uso normal, ela não disparou nenhuma vez. Ativar não deve atrapalhar ninguém aqui." `
+                    -Efeito "De Observar para Ativado. $($x.Acao)." -Afrouxa $false -Vezes 0 -Dados $null))
+    }
+    $uso = Read-MDExceptionUse
+    $corte = (Get-Date).AddDays(-60).ToString('yyyy-MM-dd')
+    foreach ($e in @($Policy.Regras.Excecoes)) {
+        if (-not $e) { continue }
+        $ult = (ConvertTo-MDIsoText $e.Em)
+        if ($uso.ContainsKey([string]$e.Id)) { $ult = $uso[[string]$e.Id] }
+        if ($ult -and $ult.Substring(0, 10) -gt $corte) { continue }
+        $l.Add((New-MDRecommendation -Tipo 'retirar' -Regra ([int]$e.Regra) -Alvo ([string]$e.Id) -Titulo "Retirar uma liberação sem uso da regra $($e.Regra) ($($script:MDRegraPorId[[int]$e.Regra].Titulo))" -Motivo 'Esta liberação não é usada há 60 dias ou mais.' `
+                    -Efeito 'A regra volta a valer também para este caso.' -Afrouxa $false -Vezes 0 -Dados ([pscustomobject]@{ Rotulo = [string]$e.Rotulo })))
+    }
+    return @($l | Sort-Object -Property @{ Expression = 'Vezes'; Descending = $true }, @{ Expression = 'Regra' })
+}
+
+function Get-MDUploadSuggestion {
+    # Mesmo programa passou de 2 GB por hora em 5 dias, sempre no mesmo pedaço do dia.
+    param([hashtable]$Grupo, [object]$Policy, [hashtable]$Perfil)
+    if ($Grupo.Dias.Count -lt 5) { return $null }
+    $cam = $Grupo.Alvo.Substring(6)
+    if (@(Get-MDField $Policy.Regras 'Limites' | Where-Object { $_ -and [string]$_.Caminho -eq $cam }).Count -gt 0) { return $null }
+    $e = $Perfil.Envio[$cam.ToLower()]
+    if (-not $e) { return $null }
+    $horas = @($Grupo.Horas); $maior = [long]0
+    $ini = (Get-Date).AddDays(-14).ToString('yyyy-MM-dd')
+    foreach ($d in $e.Dias.Keys) {
+        if ($d -lt $ini) { continue }
+        $v = $e.Dias[$d]
+        for ($h = 0; $h -lt 24; $h++) {
+            if ($v[$h] -ge 500MB) { $horas += $h }
+            # Uma hora corrida pode cair em duas horas do relógio.
+            $s = [long]$v[$h]; if ($h -lt 23) { $s += $v[$h + 1] }
+            if ($s -gt $maior) { $maior = $s }
+        }
+    }
+    $j = Get-MDHourWindow $horas
+    if (-not $j -or $j[1] -gt 6 -or $maior -lt $script:MDEnvioLimite) { return $null }
+    $de = ($j[0] + 23) % 24; $ate = ($j[0] + $j[1] + 1) % 24
+    $bytes = [long][Math]::Min(50GB, [Math]::Ceiling($maior * 1.5 / 1GB) * 1GB)
+    $gb = [Math]::Round($bytes / 1GB); $nome = $cam.Split('\')[-1]
+    return (New-MDRecommendation -Tipo 'limite' -Regra 39 -Alvo $cam -Titulo "Aumentar o limite de envio do $nome (regra 39)" -Motivo "Este programa passou de 2 GB por hora em $($Grupo.Dias.Count) dias, sempre no mesmo horário. Parece backup ou cópia combinada." `
+            -Efeito "Só este programa, só das ${de}h às ${ate}h, pode enviar até $gb GB por hora sem aviso. Fora desse horário continua o limite de 2 GB." -Afrouxa $true -Vezes $Grupo.Vezes `
+            -Dados ([pscustomobject]@{ Rotulo = $cam; Bytes = $bytes; De = $de; Ate = $ate }))
+}
+
+function Update-MDRecommendation {
+    <#
+    .SYNOPSIS
+        Refaz a lista de sugestões. Não muda nenhuma regra: só alguém aplicando em Recomendações muda.
+    #>
+    [CmdletBinding()]
+    param([hashtable]$Perfil, [object]$Policy)
+    $agora = Get-Date
+    $velhas = @{}
+    foreach ($i in @(Read-MDRecommendation)) { $velhas[[string]$i.Id] = $i }
+    $achou = @(Find-MDRecommendation -Policy $Policy -Perfil $Perfil)
+    $fica = New-Object System.Collections.Generic.List[object]
+    $vistos = @{}; $abertas = 0
+    foreach ($n in $achou) {
+        $vistos[$n.Id] = $true
+        $v = $velhas[$n.Id]
+        if ($v -and $v.Estado -in 'Ignorada', 'Desfeita') {
+            $volta = [datetime]::MaxValue
+            if ($v.VoltaEm) { $volta = [datetime]::Parse((ConvertTo-MDIsoText $v.VoltaEm), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+            if ($agora -lt $volta -and -not ($n.Vezes -gt 0 -and $n.Vezes -ge 2 * [Math]::Max(1, [int]$v.Vezes))) { $fica.Add($v); continue }
+        } elseif ($v -and $v.Estado -eq 'Adiada') {
+            if ($v.VoltaEm -and $agora -lt [datetime]::Parse((ConvertTo-MDIsoText $v.VoltaEm), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)) { $fica.Add($v); continue }
+        } elseif ($v -and $v.Estado -eq 'Nova') { $n.Criada = ConvertTo-MDIsoText $v.Criada }
+        if ($abertas -ge 10) { continue }
+        $abertas++
+        $fica.Add($n)
+    }
+    # Nova que não faz mais sentido some; decisão tomada fica 180 dias no histórico.
+    foreach ($v in $velhas.Values) {
+        if ($vistos.ContainsKey([string]$v.Id) -or $v.Estado -eq 'Nova') { continue }
+        $q = ConvertTo-MDIsoText $v.Mudada
+        if ($v.Estado -ne 'Aplicada' -and $q -and $q.Substring(0, 10) -lt $agora.AddDays(-180).ToString('yyyy-MM-dd')) { continue }
+        $fica.Add($v)
+    }
+    Save-MDRecommendation $fica.ToArray()
+    return $fica.ToArray()
+}
+
+function Get-MDRecommendation {
+    [CmdletBinding()]
+    param([string]$Id)
+    $l = @(Read-MDRecommendation)
+    if ($Id) { return @($l | Where-Object { $_.Id -eq $Id })[0] }
+    return $l
+}
+
+function Test-MDRecommendationLowering {
+    # Verdadeiro se a ação diminui a proteção (pede a senha).
+    param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Acao)
+    $i = Get-MDRecommendation -Id $Id
+    if (-not $i) { throw 'Esta sugestão não existe mais. Atualize a tela.' }
+    if ($Acao -eq 'Aplicar') { return [bool]$i.Afrouxa }
+    if ($Acao -eq 'Desfazer') { return (-not [bool]$i.Afrouxa) }
+    return $false
+}
+
+function Set-MDRecommendation {
+    <#
+    .SYNOPSIS
+        Decide uma sugestão: Aplicar, Ignorar (volta em 90 dias ou se dobrar), Adiar (7 dias) ou Desfazer. O efeito sai sempre do que está gravado aqui.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][ValidateSet('Aplicar', 'Ignorar', 'Adiar', 'Desfazer')][string]$Acao, [string]$Usuario = '')
+    $i = Get-MDRecommendation -Id $Id
+    if (-not $i) { throw 'Esta sugestão não existe mais. Atualize a tela.' }
+    $agora = Get-Date
+    if ($Acao -eq 'Desfazer') {
+        if ($i.Estado -ne 'Aplicada') { throw 'Esta sugestão não está aplicada.' }
+        switch ([string]$i.Tipo) {
+            'liberar' { Remove-MDRuleException -Id ([string]$i.Antes.Novo) -Usuario $Usuario | Out-Null }
+            'limite' { Remove-MDUploadLimit -Id ([string]$i.Antes.Novo) -Usuario $Usuario | Out-Null }
+            'ativar' {
+                if ((Get-MDRuleStage -Id ([int]$i.Regra) -Policy (Import-MDPolicy)) -ne 'Ativado') { throw "A regra $($i.Regra) já foi mudada depois, na tela Regras." }
+                Set-MDRule -Estagios @{ [int]$i.Regra = [string]$i.Antes.Estagio } -Usuario $Usuario -Confirm:$false | Out-Null
+            }
+            'retirar' {
+                $pol = Import-MDPolicy
+                if (-not (Test-MDRuleException -Regra ([int]$i.Antes.Excecao.Regra) -Alvo ([string]$i.Antes.Excecao.Alvo) -Policy $pol)) {
+                    $pol.Regras.Excecoes = @(@($pol.Regras.Excecoes | Where-Object { $_ }) + $i.Antes.Excecao)
+                    Save-MDPolicyObject -Policy $pol | Out-Null
+                }
+            }
+        }
+        $i.Estado = 'Desfeita'; $i.VoltaEm = $agora.AddDays(90).ToString('o')
+    } else {
+        if ($i.Estado -eq 'Aplicada') { throw 'Esta sugestão já foi aplicada.' }
+        switch ($Acao) {
+            'Ignorar' { $i.Estado = 'Ignorada'; $i.VoltaEm = $agora.AddDays(90).ToString('o') }
+            'Adiar' { $i.Estado = 'Adiada'; $i.VoltaEm = $agora.AddDays(7).ToString('o') }
+            'Aplicar' {
+                # A situação pode ter mudado desde que a sugestão apareceu (ataque, regra mudada à mão).
+                $vale = @(Find-MDRecommendation | Where-Object { $_.Id -eq $Id })
+                if ($vale.Count -eq 0) { throw 'A situação desta máquina mudou e esta sugestão não vale mais. Nada foi alterado.' }
+                $i.Dados = $vale[0].Dados
+                switch ([string]$i.Tipo) {
+                    'liberar' { $e = Add-MDRuleException -Regra ([int]$i.Regra) -Alvo ([string]$i.Alvo) -Rotulo ([string]$i.Dados.Rotulo) -Motivo ([string]$i.Motivo) -Usuario $Usuario; $i.Antes = [pscustomobject]@{ Novo = $e.Id } }
+                    'limite' { $e = Set-MDUploadLimit -Caminho ([string]$i.Alvo) -Bytes ([long]$i.Dados.Bytes) -De ([int]$i.Dados.De) -Ate ([int]$i.Dados.Ate) -Motivo ([string]$i.Motivo) -Usuario $Usuario; $i.Antes = [pscustomobject]@{ Novo = $e.Id } }
+                    'ativar' { $i.Antes = [pscustomobject]@{ Estagio = 'Observar' }; Set-MDRule -Estagios @{ [int]$i.Regra = 'Ativado' } -Usuario $Usuario -Confirm:$false | Out-Null }
+                    'retirar' { $e = Remove-MDRuleException -Id ([string]$i.Alvo) -Usuario $Usuario; $i.Antes = [pscustomobject]@{ Excecao = $e } }
+                }
+                $i.Estado = 'Aplicada'; $i.VoltaEm = ''
+            }
+        }
+    }
+    $i.Mudada = $agora.ToString('o'); $i.Usuario = $Usuario
+    # Relê antes de gravar: a Sentinela pode ter refeito a lista.
+    $l = @(@(Read-MDRecommendation | Where-Object { $_.Id -ne $Id }) + $i)
+    Save-MDRecommendation $l
+    $feito = @{ Aplicar = 'aplicada'; Ignorar = 'ignorada'; Adiar = 'adiada por 7 dias'; Desfazer = 'desfeita' }[$Acao]
+    Write-MDRegistro -Tipo 'Configuração' -Regra ([int]$i.Regra) -Acao 'Configuração' -Usuario $Usuario -Mensagem "Recomendação ${feito}: $($i.Titulo)."
+    return $i
+}
+
+function Invoke-MDLearningMinute {
+    # Conferência de cada minuto: marca o dia, grava o perfil e, uma vez por dia, refaz as sugestões.
+    param([object]$Policy)
+    $s = Get-MDBehaviorProfile
+    $hoje = (Get-Date).ToString('yyyy-MM-dd')
+    if (-not $s.Dias.ContainsKey($hoje)) { $s.Dias[$hoje] = $true; $s.Mudou = $true }
+    Save-MDBehaviorProfile
+    if ((Get-Date) -lt $script:MDRecomendaProx) { return }
+    $primeira = $script:MDRecomendaProx -eq [datetime]::MinValue
+    $script:MDRecomendaProx = (Get-Date).AddHours(24)
+    if ($primeira) { $script:MDRecomendaProx = (Get-Date).AddMinutes(20); return }   # Windows acabou de ligar: deixa assentar
+    [void](Update-MDRecommendation -Perfil $s -Policy $Policy)
+}
+
 Export-ModuleMember -Function @(
     'Import-MDPolicy', 'Install-MDPolicy',
     'Get-MDExposedPort', 'Block-MDPort', 'Invoke-MDPortPolicy', 'Invoke-MDPortWatch',
@@ -6566,9 +11874,11 @@ Export-ModuleMember -Function @(
     'Get-MDProtectionStatus', 'Get-MDSuggestedAllowlist', 'Install-MDProtection', 'Uninstall-MDProtection', 'Unblock-MDIP',
     'Get-MDProtectAlert', 'Update-MDThreatList', 'Get-MDThreatListStatus',
     'Install-MDCanary', 'Install-MDRansomwareProtection', 'Start-MDRansomwareWatch', 'Invoke-MDRansomwareResponse',
-    'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDMiningStatus', 'Get-MDMiningScan', 'Invoke-MDMiningResponse', 'Test-MDMinerCommand', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig',
+    'Suspend-MDProcess', 'Get-MDRansomwareStatus', 'Get-MDMiningStatus', 'Get-MDMiningScan', 'Start-MDMinerTest', 'Update-MDMinerTest', 'Invoke-MDMiningResponse', 'Test-MDMinerCommand', 'Get-MDSignatureStatus', 'Set-MDBlockingConfig',
     'Stop-MDBlocking', 'Start-MDBlocking',
     'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
     'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder',
-    'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand'
+    'Test-MDProgram', 'Get-MDProgram', 'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Invoke-MDPanelWatchdog', 'Restart-MDPanel', 'Set-MDPanelPause', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
+    'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret',
+    'Get-MDLearningStatus', 'Get-MDRecommendation', 'Update-MDRecommendation', 'Set-MDRecommendation', 'Test-MDRecommendationLowering', 'Add-MDRuleException', 'Remove-MDRuleException', 'Set-MDUploadLimit', 'Remove-MDUploadLimit'
 )

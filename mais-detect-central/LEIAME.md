@@ -1,15 +1,23 @@
-# Mais Detect Central v0.3.8
+# Mais Detect Central v0.4.1
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
+
+Novo na 0.4.1:
+
+- **Layout novo,** igual ao da janela do Mais Detect: moldura azul, painéis com título, menu com os clientes (dá para recolher) e tema claro ou escuro no botão do topo. Tema e menu ficam guardados no navegador.
+- **No próprio servidor a Central abre sem senha.** Ao abrir `http://localhost:8800` no servidor, você entra direto. Qualquer outro caminho continua pedindo a senha (veja "Senha do painel"). Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Clientes, máquinas, histórico e tokens continuam como estão.
+- **Relatório em PDF:** o botão dava erro em servidores com o Edge atual. Agora a Central usa o Google Chrome, se ele estiver instalado.
+
+Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Detect 0.23.0 nas máquinas). Na página do cliente, em "Entre as máquinas deste cliente", aparecem o IP que atacou uma máquina e foi bloqueado em todas (com o botão **Liberar em todas**), a conta que entrou em várias máquinas em poucos minutos e a máquina que parou de responder. Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Nada muda no envio já configurado nas máquinas.
 
 ## Por que essa tecnologia
 
 - **PowerShell puro (3.0 ou mais novo), igual ao resto do Mais Detect.** Roda em qualquer Windows Server 2012 a 2025 ou Windows 10/11, sem instalar Python, Node, banco de dados ou IIS. Você mantém uma linguagem só.
 - **Dados em arquivos JSON** em `C:\ProgramData\MaisDetectCentral`. Backup é copiar a pasta.
 - **HTTPS direto pelo IP público,** com certificado próprio criado na instalação e conferido pelos clientes de análise (pin SHA-256). Não precisa de domínio, túnel nem programa extra.
-- **PDF com o Microsoft Edge ou o Google Chrome** (modo headless), sem biblioteca extra. No Server 2012/2012 R2 instale um deles: o painel não abre no Internet Explorer.
+- **PDF com o Google Chrome** (modo headless; o Edge só entra se não houver Chrome, e as versões atuais dele não geram PDF em segundo plano), sem biblioteca extra. No Server 2012/2012 R2 instale um deles: o painel não abre no Internet Explorer.
 
 Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se preferir algo fora do escritório, uma VPS Windows pequena (2 GB de RAM) também serve. Para algumas centenas de máquinas isso é suficiente. Se crescer muito além disso, dá para migrar o mesmo formato de dados para um servidor mais robusto.
 
@@ -17,7 +25,7 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
-| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). Pede a senha do painel na primeira vez. |
+| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). Abre sem senha no próprio servidor. |
 | `Instalar-Central.cmd` | servidor | Instala para rodar sempre em segundo plano (tarefa agendada SYSTEM) e cria o atalho "Mais Detect Central". |
 | `Desinstalar-Central.cmd` | servidor | Remove a tarefa. Os dados ficam. |
 | `agente\Configurar-Envio.cmd` | cada máquina do cliente | Configura o envio para o central com o token do cliente (tarefa a cada 5 min). |
@@ -27,8 +35,8 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 ### 1. No servidor central
 
-1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador e a senha do painel (mínimo 10 caracteres).
-2. Abra `http://localhost:8800` (atalho na Área de Trabalho) e entre com a senha.
+1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador.
+2. Abra `http://localhost:8800` (atalho na Área de Trabalho). O painel abre direto, sem senha.
 3. Clique em **Novo cliente**, informe o nome e **copie o token** (ele aparece uma vez só; se perder, gere outro na página do cliente).
 
 ### 2. Liberar o acesso pelo IP público (HTTPS na porta 8443)
@@ -44,7 +52,7 @@ O que falta fazer à mão, uma vez:
 1. **Na nuvem:** libere a TCP 8443 de entrada. Na Oracle Cloud: *Networking > Virtual Cloud Networks > (sua VCN) > Security Lists > Default Security List > Add Ingress Rules*, Source CIDR `0.0.0.0/0` (ou só os IPs dos clientes, se forem fixos), IP Protocol TCP, Destination Port Range `8443`.
 2. **Teste de fora:** `https://IP-PUBLICO:8443/saude` deve responder `ok` com a versão da Central (o navegador avisa do certificado próprio; é esperado).
 
-Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem senha forte e bloqueio após 5 erros, mas fica exposto).
+Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem bloqueio após 5 erros de senha, mas fica exposto). Esse acesso sempre pede a senha: se ela ainda não existir, o `Instalar-Central.cmd` pede para criar uma.
 
 Outra porta: `Instalar-Central.ps1 -PortaHttps 9443`. Sem HTTPS (só para testes locais): `-SemHttps`.
 
@@ -73,12 +81,25 @@ O painel mostra esse comando pronto ao criar o cliente. Ele testa o envio na hor
 
 Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e configure o envio com `http://localhost:8800` (endereço `http` só é aceito para localhost).
 
+## Senha do painel
+
+| Como o painel é aberto | Pede senha? |
+|---|---|
+| No próprio servidor, por `http://localhost:8800` | Não |
+| Pela internet (só existe com `PainelNaInternet`) | Sim, sempre |
+| Por túnel ou proxy que aponte para a porta 8800 | Sim, sempre |
+
+O envio das máquinas não mudou: cada uma continua usando o token do cliente.
+
+**Atenção:** sem a senha, qualquer pessoa que entre nesse servidor, inclusive um usuário comum da Área de Trabalho Remota, consegue abrir a Central, ver os clientes e excluir. Se outras pessoas usam o servidor, volte a pedir a senha também nele: `Instalar-Central.ps1 -ComSenha`. A escolha fica guardada nas próximas atualizações. Para tirar de novo, ponha `"SenhaNoServidor": false` no `config.json` e reinicie a Central.
+
 ## O painel
 
 - **Visão geral:** totais do parque e uma linha por cliente, ordenada pelos que mais precisam de atenção: críticos, máquinas sem coletar, pontuação.
 - **Cliente:** gráfico de 30 dias, máquinas (clique para ver os problemas e como resolver), IPs bloqueados agora, relatório mensal, troca de token e desativação do cliente.
 - **Sem coletar:** máquina cuja última verificação tem mais de 60 minutos (ajuste `MinutosSemColeta` no `config.json`). Isso pega tanto máquina desligada quanto o Mais Detect parado.
 - **Monitor em segundo plano e alertas da proteção (agente 0.2):** na coluna Proteção aparece "monitor 24h" (ou "monitor parado" em vermelho), e o cliente e a máquina mostram os alertas da proteção das últimas 24 h (força bruta, ransomware). Alerta novo da proteção é enviado na hora, sem esperar a próxima coleta. Atualize o agente nas máquinas copiando o `agente\Enviar-Central.ps1` novo e rodando `Configurar-Envio.cmd` de novo.
+- **Parou de responder:** máquina com o Mais Detect 0.23.0 que não fala com a Central há mais de 10 minutos (ajuste `MinutosSemResposta` no `config.json`). É mais rápido que o "sem coletar". Outra máquina do mesmo cliente manda o alerta por e-mail ou Telegram, conforme a regra 42 dela.
 - **Remover máquina do painel:** para máquina formatada ou aposentada. O histórico mensal continua.
 
 ## Máquinas separadas e relatório por máquina
@@ -112,6 +133,7 @@ O relatório traz: pontuação média do início e do fim do mês, gráfico diá
 
 - **Token por cliente:** a máquina só envia com o token do cliente, e o central grava a coleta no cliente dono do token, ignorando o nome de cliente que vem da máquina. Assim, um cliente não consegue mandar dados como se fosse outro. O central guarda só o hash SHA-256 do token.
 - **Na máquina do cliente,** o token fica em `C:\ProgramData\MaisDetect\central-envio.json`, legível só por SYSTEM e Administradores.
+- **Troca entre máquinas:** cada máquina só recebe IPs do próprio cliente. A Central recusa redes inteiras e endereços das próprias máquinas, aceita até 50 IPs por hora de cada máquina e 100 por cliente, e o token dos agentes de análise baixados não vale para isso. Quem tiver o token do envio consegue mandar bloquear IPs nas máquinas daquele cliente: se vazar, gere outro.
 - **Painel:** senha com PBKDF2 (150 mil iterações), sessão em cookie HttpOnly e SameSite=Strict de 12 h, bloqueio de 15 minutos após 5 senhas erradas do mesmo IP, e proteção contra CSRF.
 - **O agente não envia** `alertas.json` (segredos de alertas) nem `journal.json` inteiro: só o `estado.json` e os bloqueios de IP ativos.
 - A pasta de dados do central fica acessível só para SYSTEM e Administradores.
@@ -125,6 +147,7 @@ C:\ProgramData\MaisDetectCentral\
   clientes\<id>\maquinas\         última coleta de cada máquina (.json) e o resumo (.resumo.json)
   clientes\<id>\historico-AAAA-MM.jsonl   pontos de pontuação (quando muda, ou a cada 6 h)
   clientes\<id>\bloqueios.json    registro dos IPs bloqueados
+  clientes\<id>\troca.json        IPs passados entre as máquinas, avisos e último contato
   relatorios\<id>\AAAA-MM.pdf     relatórios mensais
   central.log
 ```
@@ -140,7 +163,7 @@ C:\ProgramData\MaisDetectCentral\
 ## Suposições desta versão
 
 - Ainda **não foi testado num Windows real**: foi escrito para o PowerShell 5.1 e o visual do painel e do relatório foi conferido no navegador com dados de exemplo.
-- O PDF automático usa o Edge rodando como SYSTEM. Se o seu servidor não gerar o PDF por esse caminho, o botão **Ver relatório > Imprimir ou salvar em PDF** funciona sempre.
+- O PDF automático precisa do Google Chrome no servidor: as versões atuais do Edge não rodam em segundo plano como SYSTEM. Sem o Chrome, use **Ver relatório > Imprimir ou salvar em PDF**, que funciona sempre.
 - As datas das máquinas são convertidas para UTC no agente, e o painel mostra no horário do navegador.
 - O histórico começa a contar a partir da instalação do central: o primeiro relatório completo é o do primeiro mês cheio.
 - Um processo só atende todos os pedidos, um por vez. Para dezenas de clientes com coletas a cada 5 minutos isso sobra. Gerar um PDF pausa o painel por alguns segundos.
