@@ -1,0 +1,35 @@
+Para a Sentinela, grava um perfil de 20 dias e a foto de uma conta parada ha 120, e liga de novo
+ja tinha: programas 6 internet 0 RedeDesde 
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2026-12-29T13:51:26.3914981+00:00
+SegundosDesdePulso : 3
+Versao             : 0.16.0
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\Users}
+Contadores         : @{Mineradores=0; FalhasLogin=0; ArquivosCifrados=0; IpsBloqueados=0; EventosArquivo=0; RespostasRansomware=0; ArquivosVerificados=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : Rede: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (Só observou)
+UltimaDeteccaoEm   : 2026-12-29T13:51:15.0042057+00:00
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min False
+
+
+Id   : 52
+Nota : 
+
+Id   : 57
+Nota : 
+
+
+

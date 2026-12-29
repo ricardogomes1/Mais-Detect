@@ -1,0 +1,40 @@
+2026-12-29T14:59:01.4692011+00:00 | R58 | Alerta | Só observou |  | O programa chama.exe chama o mesmo endereço (8.8.4.4:443) a cada 60 segundos. Foram 61 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\chama.exe (PID 1620). Regra em Observar: nada foi bloqueado.
+2026-12-29T14:53:00.6725401+00:00 | R58 | Alerta | Só observou |  | O programa fixo60.exe chama o mesmo endereço (1.1.1.1:443) a cada 60 segundos. Foram 62 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\fixo60.exe (PID 2484). Regra em Observar: nada foi bloqueado.
+2026-12-29T14:52:21.0650216+00:00 | R58 | Alerta | Só observou |  | O programa medio.exe chama o mesmo endereço (1.0.0.1:443) a cada 20 segundos. Foram 182 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\medio.exe (PID 2404). Regra em Observar: nada foi bloqueado.
+2026-12-29T14:52:21.0400187+00:00 | R58 | Alerta | Só observou |  | O programa curto.exe chama o mesmo endereço (9.9.9.9:443) a cada 20 segundos. Foram 181 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\curto.exe (PID 4376). Regra em Observar: nada foi bloqueado.
+2026-12-29T14:38:06.5324426+00:00 | R57 | Info | Só registrou |  | O programa CollectGuestLogs.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 168.63.129.16:80. Programa: C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_211148\CollectGuestLogs.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T14:37:49.9338690+00:00 | R57 | Info | Só registrou |  | O programa WaSecAgentProv.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 168.63.129.16:80. Programa: C:\WindowsAzure\SecAgent\WaSecAgentProv.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T14:05:47.9418129+00:00 | R57 | Info | Só registrou |  | O programa svchost.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 135.18.128.213:443. Programa: C:\Windows\system32\svchost.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:59:00.9114509+00:00 | R57 | Info | Só registrou |  | O programa chama.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 8.8.4.4:443. Programa: C:\md\chama.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:52:20.7550529+00:00 | R57 | Alerta | Só observou |  | O programa curto.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 9.9.9.9:443. Programa: C:\md\curto.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:52:01.1088235+00:00 | R57 | Info | Só registrou |  | O programa lsass.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 142.250.73.131:80. Programa: C:\Windows\system32\lsass.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:52:01.0798150+00:00 | R57 | Alerta | Só observou |  | O programa medio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.0.0.1:443. Programa: C:\md\medio.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:52:01.0458325+00:00 | R57 | Alerta | Só observou |  | O programa sorteio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\sorteio.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:52:01.0008244+00:00 | R57 | Alerta | Só observou |  | O programa fixo60.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\fixo60.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:38.8197058+00:00 | R57 | Alerta | Só observou |  | O programa provjobd.exe1395751181 usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.112.24:443. Programa: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1395751181 Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:14.9902003+00:00 | R57 | Alerta | Só observou |  | O programa hosted-compute-agent usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.112.24:443. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:10.5990095+00:00 | R57 | Info | Só registrou |  | O programa smartscreen.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 13.91.96.185:443. Programa: C:\Windows\System32\smartscreen.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:10.4590199+00:00 | R57 | Alerta | Só observou |  | O programa Runner.Worker.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.22:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:10.3970010+00:00 | R57 | Alerta | Só observou |  | O programa Runner.Listener.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 20.85.130.105:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:10.3334425+00:00 | R57 | Info | Só registrou |  | O programa WaAppAgent.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 168.63.129.16:32526. Programa: C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_211148\WaAppAgent.exe Regra em Observar: nada foi bloqueado.
+2026-12-29T13:51:10.2014625+00:00 | R57 | Info | Só registrou |  | O programa WindowsAzureGuestAgent.exe usou a internet pela primeira vez nesta máquina. Assinado e instalado em pasta protegida. Falou com 168.63.129.16:32526. Programa: C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_211148\WindowsAzureGuestAgent.exe Regra em Observar: nada foi bloqueado.
+== fixo60 chamadas de verdade: 69
+13:54:00.443 1512 ms ok
+13:55:00.443 1507 ms ok
+13:56:00.443 1511 ms ok
+== sorteio chamadas de verdade: 81
+13:53:34.363 1513 ms ok
+13:53:52.207 1506 ms ok
+13:54:52.899 1506 ms ok
+== curto chamadas de verdade: 205
+13:52:40.462 73 ms ok
+13:53:00.462 71 ms ok
+13:53:20.462 70 ms ok
+== medio chamadas de verdade: 205
+13:52:40.483 406 ms ok
+13:53:00.483 406 ms ok
+13:53:20.483 409 ms ok
+== chama chamadas de verdade: 69
+13:54:00.717 52 ms
+13:55:00.727 53 ms
+13:56:00.738 51 ms
