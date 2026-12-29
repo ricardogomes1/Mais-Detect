@@ -88,6 +88,8 @@ type SOC struct {
 	maqs                map[int64]*Maquina
 	chaves              map[string]int64 // hash da chave -> máquina
 	clientes            map[int64]string
+	pedidos             map[string]*pedidoMaq // hash da chave -> máquina esperando ser aceita
+	recusados           map[string]int64
 	fila                chan pedidoGravar
 	inicio              time.Time
 	recebidos, bytesRec atomic.Int64
@@ -122,7 +124,7 @@ func novoSOC(pasta string, cfg Config) (*SOC, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &SOC{cfg: cfg, pasta: pasta, b: b, maqs: map[int64]*Maquina{}, chaves: map[string]int64{}, clientes: map[int64]string{},
+	s := &SOC{cfg: cfg, pasta: pasta, b: b, maqs: map[int64]*Maquina{}, chaves: map[string]int64{}, clientes: map[int64]string{}, pedidos: map[string]*pedidoMaq{}, recusados: map[string]int64{},
 		fila: make(chan pedidoGravar, 256), inicio: time.Now(), senhaSem: make(chan struct{}, 1), fim: make(chan struct{})}
 	s.tent.m = map[string]*tentativa{}
 	s.ses.m = map[string]*sessao{}
@@ -224,6 +226,7 @@ func lerCorpo(w http.ResponseWriter, r *http.Request, max int64, v any) bool {
 func (s *SOC) rotasMaquinas() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /api/v1/entrar", s.entrarMaquina)
+	m.HandleFunc("POST /api/v1/pedir", s.pedirEntrada)
 	m.HandleFunc("POST /api/v1/envio", s.envio)
 	return m
 }
@@ -257,35 +260,42 @@ func (s *SOC) entrarMaquina(w http.ResponseWriter, r *http.Request) {
 	}
 	chave := "mdm_" + sorteia(32)
 	h := hashTxt(chave)
-	agora := time.Now().UnixMilli()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var id int64
-	var velha string
-	err = s.b.w.QueryRow("SELECT id, chave FROM maquinas WHERE cliente = ? AND guid = ?", cliente, p.Guid).Scan(&id, &velha)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		var res sql.Result
-		if res, err = s.b.w.Exec("INSERT INTO maquinas(cliente, guid, nome, chave, versao, criada, ultimo, ip) VALUES(?,?,?,?,?,?,?,?)", cliente, p.Guid, p.Maquina, h, p.Versao, agora, agora, ip); err == nil {
-			id, _ = res.LastInsertId()
-			s.maqs[id] = &Maquina{ID: id, Cliente: cliente, Guid: p.Guid, Nome: p.Maquina, Versao: p.Versao, Ultimo: agora, Ip: ip, criada: agora}
-		}
-	case err == nil:
-		// Mesma máquina ligada de novo: a chave antiga deixa de valer.
-		if _, err = s.b.w.Exec("UPDATE maquinas SET chave = ?, nome = ? WHERE id = ?", h, p.Maquina, id); err == nil {
-			delete(s.chaves, velha)
-			if m := s.maqs[id]; m != nil {
-				m.Nome = p.Maquina
-			}
-		}
-	}
-	if err != nil {
+	if err := s.registrarMaquina(cliente, p.Guid, p.Maquina, p.Versao, ip, h, time.Now().UnixMilli()); err != nil {
 		log.Printf("entrada de máquina: %v", err)
 		erro(w, 503, "Não consegui gravar.")
 		return
 	}
+	responde(w, 200, map[string]any{"Chave": chave, "Cliente": s.clientes[cliente]})
+}
+
+// Cria a máquina no cliente, ou troca a chave se ela já existe. Chamar com s.mu travado.
+func (s *SOC) registrarMaquina(cliente int64, guid, nome, versao, ip, h string, agora int64) error {
+	var id int64
+	var velha string
+	err := s.b.w.QueryRow("SELECT id, chave FROM maquinas WHERE cliente = ? AND guid = ?", cliente, guid).Scan(&id, &velha)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		var res sql.Result
+		if res, err = s.b.w.Exec("INSERT INTO maquinas(cliente, guid, nome, chave, versao, criada, ultimo, ip) VALUES(?,?,?,?,?,?,?,?)", cliente, guid, nome, h, versao, agora, agora, ip); err == nil {
+			id, _ = res.LastInsertId()
+			s.maqs[id] = &Maquina{ID: id, Cliente: cliente, Guid: guid, Nome: nome, Versao: versao, Ultimo: agora, Ip: ip, criada: agora}
+		}
+	case err == nil:
+		// Mesma máquina ligada de novo: a chave antiga deixa de valer.
+		if _, err = s.b.w.Exec("UPDATE maquinas SET chave = ?, nome = ? WHERE id = ?", h, nome, id); err == nil {
+			delete(s.chaves, velha)
+			if m := s.maqs[id]; m != nil {
+				m.Nome = nome
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
 	s.chaves[h] = id
-	responde(w, 200, map[string]any{"Chave": chave, "Id": id, "Cliente": s.clientes[cliente]})
+	return nil
 }
 
 func gravidade(t string) int {
@@ -602,6 +612,7 @@ func (s *SOC) rotina() {
 		s.gravarPulsos(false)
 		s.verSemSinal()
 		s.tent.limpar()
+		s.limparPedidos()
 		s.ses.limpar()
 		if time.Now().After(limpa) {
 			limpa = time.Now().Add(time.Hour)

@@ -1,10 +1,12 @@
-# Mais Detect v0.27.0: monitor contínuo
+# Mais Detect v0.27.1: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.27.0: **envio ao Mais Detect SOC.** A máquina ligada ao SOC manda para lá as ações, os alertas, os logs e a situação dela. Sem ligar, nada muda e nada é enviado. Veja "Mais Detect SOC".
+Novo na 0.27.1: **ligar ao SOC pela aba Sistema.** Basta digitar o endereço do servidor do SOC. A máquina entra sozinha, no cliente com o nome dado na instalação.
+
+Na 0.27.0: **envio ao Mais Detect SOC.** A máquina ligada ao SOC manda para lá as ações, os alertas, os logs e a situação dela. Sem ligar, nada muda e nada é enviado. Veja "Mais Detect SOC".
 
 Na 0.26.0: **7 regras novas (52 a 58), que comparam o que acontece com o normal da máquina.** Login fora do costume, conta parada que volta a entrar, programa novo na internet e programa que chama o mesmo endereço em intervalos regulares. No controlador de domínio: roubo de senhas de serviço (Kerberoasting), cópia das senhas do domínio (DCSync) e política de grupo alterada. Só a 55 vem em Ativado; as outras começam em Observar. Nenhuma delas bloqueia ou pausa nada: só avisam. **As três do domínio ainda não foram testadas num domínio de verdade.** Também corrigido: no Windows Server 2025, ligar duas auditorias do Windows no mesmo segundo podia falhar, e desfazer uma delas mexia nas outras.
 
@@ -387,11 +389,12 @@ Na mesma pasta ficam `alertas.json`, `estado.json`, `historico.json`, `eventos.j
 
 O SOC é um painel separado, onde a equipe acompanha as máquinas de todos os clientes. A Mais Detect Central continua igual e as duas podem ser usadas juntas.
 
-- **Ligar:** no SOC, em Clientes, baixe o arquivo `Ligar-ao-SOC.cmd` do cliente e dê dois cliques nele na máquina. Ele vale por 7 dias. A máquina aparece no SOC em até 1 minuto.
+- **Ligar:** na aba Sistema, em "Mais Detect SOC", digite o IP ou o nome do servidor do SOC e clique em Ligar ao SOC. A porta é a 9443, a não ser que você escreva outra (`servidor:porta`). A máquina entra no cliente com o nome dado na instalação e aparece em até 1 minuto. Precisa do SOC 0.1.1 ou mais novo.
+- **Muitas máquinas de uma vez:** no SOC, em Clientes, baixe o arquivo `Ligar-ao-SOC.cmd` do cliente e rode em cada uma. Ele vale por 7 dias.
 - **O que vai:** os eventos do menu Logs, o resultado da última verificação e o uso de CPU, memória e disco. Alertas e críticos vão em segundos; o resto vai uma vez por minuto. Os logs brutos do Windows ficam na máquina.
 - **Sem internet ou com o SOC parado:** nada se perde. A máquina guarda e envia quando voltar. A proteção não depende do SOC para agir.
 - **Segurança:** a conexão sai da máquina (nenhuma porta é aberta), sempre por HTTPS, e só com o certificado do seu SOC. Cada máquina tem uma chave própria.
-- **Desligar:** `Ligar-SOC.ps1 -Desligar`, em `C:\Program Files\MaisDetect`.
+- **Desligar:** botão Desligar do SOC, na aba Sistema, ou `Ligar-SOC.ps1 -Desligar`, em `C:\Program Files\MaisDetect`.
 
 Nesta versão o SOC só recebe e mostra: ele não manda comandos para a máquina.
 

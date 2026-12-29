@@ -67,7 +67,13 @@ func (s *SOC) rotasPainel() http.Handler {
 	com("POST /api/equipe", true, s.apiNovoUsuario)
 	com("POST /api/equipe/{id}/convite", true, s.apiNovoConvite)
 	com("DELETE /api/equipe/{id}", true, s.apiExcluirUsuario)
+	com("GET /api/pedidos", true, s.apiPedidos)
+	com("POST /api/pedidos/aceitar", true, s.apiAceitar)
+	com("POST /api/pedidos/recusar", true, s.apiRecusar)
 	com("GET /api/sistema", true, s.apiSistema)
+	com("POST /api/sistema/endereco", true, s.apiEndereco)
+	com("POST /api/sistema/aceite", true, s.apiAceite)
+	com("POST /api/maquinas/{id}/cliente", true, s.apiMudarCliente)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
@@ -374,8 +380,9 @@ func (s *SOC) apiLigar(w http.ResponseWriter, r *http.Request, u *sessao) {
 		erro(w, 404, "Cliente não encontrado.")
 		return
 	}
-	if s.cfg.EnderecoPublico == "" {
-		erro(w, 409, "Falta o endereço do SOC. Rode Instalar-SOC.cmd de novo e informe o IP ou nome que as máquinas dos clientes vão usar.")
+	ender := s.endereco()
+	if ender == "" {
+		erro(w, 409, "Falta o endereço do SOC. Informe em Sistema o IP ou nome deste servidor.")
 		return
 	}
 	t := "mds_" + sorteia(24)
@@ -385,7 +392,7 @@ func (s *SOC) apiLigar(w http.ResponseWriter, r *http.Request, u *sessao) {
 		return
 	}
 	s.auditar(u.nome, ipDe(r), "Gerou o arquivo para ligar máquinas do cliente "+nome)
-	url := fmt.Sprintf("https://%s:%d", s.cfg.EnderecoPublico, s.cfg.PortaMaquinas)
+	url := fmt.Sprintf("https://%s:%d", ender, s.cfg.PortaMaquinas)
 	cmd := "@echo off\r\n" +
 		"rem Mais Detect SOC - liga esta maquina ao SOC. Vale ate " + ate.Format("02/01/2006") + ".\r\n" +
 		"set \"LIGAR=%ProgramFiles%\\MaisDetect\\Ligar-SOC.ps1\"\r\n" +
@@ -637,5 +644,5 @@ func (s *SOC) apiSistema(w http.ResponseWriter, r *http.Request, u *sessao) {
 	responde(w, 200, map[string]any{"Versao": Versao, "Ligado": int(seg), "MemoriaMB": float64(ms.Sys-ms.HeapReleased) / 1048576, "TetoMemoriaMB": s.cfg.TetoMemoriaMB,
 		"DiscoMB": s.b.usadoMB(), "TetoDiscoMB": s.cfg.TetoDiscoMB, "Eventos": n, "MaisAntigo": antigo, "GuardarDias": s.cfg.GuardarDias,
 		"Envios": s.recebidos.Load(), "RecebidoMB": float64(s.bytesRec.Load()) / 1048576, "PorSegundo": float64(s.recebidos.Load()) / max(seg, 1),
-		"Endereco": s.cfg.EnderecoPublico, "PortaMaquinas": s.cfg.PortaMaquinas, "PortaPainel": s.cfg.PortaPainel, "Pin": s.pin})
+		"PedirAceite": s.pedirAceite(), "Endereco": s.endereco(), "PortaMaquinas": s.cfg.PortaMaquinas, "PortaPainel": s.cfg.PortaPainel, "Pin": s.pin})
 }

@@ -12500,14 +12500,24 @@ function Get-MDSocStatePath { Join-Path (Get-MDRegistroFolder) 'soc-estado-envio
 function Connect-MDSoc {
     <#
     .SYNOPSIS
-        Liga esta máquina ao SOC: troca o código do cliente por uma chave só desta máquina. O código não fica guardado aqui.
+        Liga esta máquina ao SOC. Só com o endereço, ela entra no cliente com o nome dado na instalação e guarda o certificado
+        que viu na primeira vez. Com o arquivo gerado no SOC, o código do cliente e o certificado já vêm prontos.
     #>
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Codigo, [Parameter(Mandatory)][string]$Pin)
-    $Url = $Url.Trim().TrimEnd('/')
-    if ($Url -notmatch '^https://[^/\s]+$') { throw 'O endereço do SOC precisa começar com https://.' }
-    if ($Codigo -notmatch '^mds_[0-9a-f]{48}$') { throw 'O código do cliente está incompleto. Gere o arquivo de novo no SOC.' }
-    if ($Pin -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Falta a impressão digital do SOC. Gere o arquivo de novo no SOC.' }
+    [CmdletBinding(DefaultParameterSetName = 'Endereco')]
+    param(
+        [Parameter(Mandatory, ParameterSetName = 'Endereco')][string]$Endereco,
+        [Parameter(ParameterSetName = 'Endereco')][string]$Cliente = '',
+        [Parameter(Mandatory, ParameterSetName = 'Arquivo')][string]$Url,
+        [Parameter(Mandatory, ParameterSetName = 'Arquivo')][string]$Codigo,
+        [Parameter(Mandatory, ParameterSetName = 'Arquivo')][string]$Pin)
+    $soEndereco = ($PSCmdlet.ParameterSetName -eq 'Endereco')
+    if ($soEndereco) { $Url = Resolve-MDSocAddress $Endereco }
+    else {
+        $Url = $Url.Trim().TrimEnd('/')
+        if ($Url -notmatch '^https://[^/\s]+$') { throw 'O endereço do SOC precisa começar com https://.' }
+        if ($Codigo -notmatch '^mds_[0-9a-f]{48}$') { throw 'O código do cliente está incompleto. Gere o arquivo de novo no SOC.' }
+        if ($Pin -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Falta a impressão digital do SOC. Gere o arquivo de novo no SOC.' }
+    }
     if (-not ('MaisDetect.CentralHttp' -as [type])) { [void](Import-MDNative) }
     if (-not ('MaisDetect.CentralHttp' -as [type])) { throw 'O componente de envio não abriu nesta máquina. Instale o Mais Detect de novo.' }
     $guid = [guid]::NewGuid().ToString()
@@ -12517,14 +12527,89 @@ function Connect-MDSoc {
     if (Test-Path -LiteralPath $arqId) {
         try { $v = [IO.File]::ReadAllText($arqId).Trim().Split('|'); if ($v.Count -eq 2 -and $v[1] -eq $env:COMPUTERNAME -and $v[0] -match '^[0-9a-f-]{36}$') { $guid = $v[0] } } catch { }
     }
-    $corpo = [pscustomobject]@{ Guid = $guid; Maquina = $env:COMPUTERNAME; Versao = [string]$ExecutionContext.SessionState.Module.Version }
-    $r = [MaisDetect.CentralHttp]::Enviar("$Url/api/v1/entrar", $Codigo, $Pin, (ConvertTo-MDJson -InputObject $corpo -Depth 2 -Compress)).Result
+    $corpo = [pscustomobject]@{ Guid = $guid; Maquina = $env:COMPUTERNAME; Versao = [string]$ExecutionContext.SessionState.Module.Version; Cliente = $Cliente }
+    $rota = 'entrar'; $chave = ''; $espera = $false
+    if ($soEndereco) { $rota = 'pedir'; $Pin = Get-MDSocCertificate $Url; $chave = New-MDSocKey; $Codigo = $chave }
+    $r = [MaisDetect.CentralHttp]::Enviar("$Url/api/v1/$rota", $Codigo, $Pin, (ConvertTo-MDJson -InputObject $corpo -Depth 2 -Compress)).Result
+    if ($soEndereco -and $r[0] -eq '404') { throw 'Este SOC é de uma versão antiga. Atualize o SOC no servidor e tente de novo.' }
     if ($r[0] -eq '401') { throw 'O SOC recusou o código: ele vale 7 dias. Gere o arquivo de novo no SOC.' }
     if ($r[0] -eq '429') { throw 'O SOC recebeu tentativas demais deste endereço. Aguarde 10 minutos.' }
     if ($r[0] -ne '200') { throw "O SOC não respondeu em $Url ($($r[1])). Confira a internet desta máquina e se a porta está liberada no servidor do SOC." }
     $j = $r[1] | ConvertFrom-Json
-    if (-not (Get-MDField $j 'Chave')) { throw 'O SOC respondeu de um jeito inesperado. Confira se ele está atualizado.' }
-    $cfg = [pscustomobject]@{ Url = $Url; Pin = $Pin.ToUpperInvariant(); Chave = [string]$j.Chave; Guid = $guid; Maquina = $env:COMPUTERNAME; Cliente = [string](Get-MDField $j 'Cliente'); LigadoEm = (Get-Date).ToString('o') }
+    if ($soEndereco) {
+        $espera = ((Get-MDField $j 'Estado') -eq 'aguardando')
+        if (-not $espera -and (Get-MDField $j 'Estado') -ne 'aceita') { $chave = '' }
+    } else { $chave = [string](Get-MDField $j 'Chave') }
+    if (-not $chave) { throw 'O SOC respondeu de um jeito inesperado. Confira se ele está atualizado.' }
+    $nomeCli = [string](Get-MDField $j 'Cliente')
+    if ($espera) { $nomeCli = $Cliente }
+    $cfg = [pscustomobject]@{ Url = $Url; Pin = $Pin.ToUpperInvariant(); Chave = $chave; Guid = $guid; Maquina = $env:COMPUTERNAME; Cliente = $nomeCli; LigadoEm = (Get-Date).ToString('o'); Aguardando = $espera; Codigo = '' }
+    if ($espera) { $cfg.Codigo = Get-MDSocCheckCode $cfg.Pin $chave }
+    Save-MDSocConfig $cfg
+    [IO.File]::WriteAllText($arqId, "$guid|$env:COMPUTERNAME")
+    # O erro da ligação anterior não vale mais; a fila continua de onde parou.
+    $e = New-MDSocState
+    if ($e.Erro -and $e.Dia) { $e.Erro = ''; Save-MDSocState $e }
+    $msg = "Esta máquina passou a enviar as informações ao Mais Detect SOC ($Url)."
+    if ($espera) { $msg = "Esta máquina pediu para entrar no Mais Detect SOC ($Url) e espera a equipe aceitar." }
+    Write-MDRegistro -Tipo 'Configuração' -Acao 'Ligou' -Mensagem $msg
+    return $cfg.Cliente
+}
+
+function Resolve-MDSocAddress([string]$Endereco) {
+    # Aceita IP ou nome, com ou sem https:// e porta. Sem porta, usa a 9443.
+    $t = $Endereco.Trim() -replace '^https?://', ''
+    $t = $t.TrimEnd('/')
+    if ($t -notmatch '^(?<h>[A-Za-z0-9]([A-Za-z0-9.\-]{0,251}[A-Za-z0-9])?)(:(?<p>\d{1,5}))?$') { throw 'Informe o IP ou o nome do servidor do SOC. Exemplo: 200.10.20.30 ou soc.suaempresa.com.br.' }
+    $h = $Matches['h']; $porta = 9443
+    if ($Matches['p']) { $porta = [int]$Matches['p'] }
+    if ($porta -eq 9444) { throw 'A porta 9444 é a do painel. Informe só o IP ou o nome do servidor, sem porta.' }
+    if ($porta -lt 1 -or $porta -gt 65535) { throw 'A porta informada não existe.' }
+    return "https://${h}:$porta"
+}
+
+function New-MDSocKey {
+    $b = New-Object byte[] 32
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    try { $rng.GetBytes($b) } finally { $rng.Dispose() }
+    return 'mdm_' + [BitConverter]::ToString($b).Replace('-', '').ToLowerInvariant()
+}
+
+function Get-MDSocCertificate([string]$Url) {
+    # Impressão digital do certificado que o SOC apresenta agora. Daqui em diante a máquina só conversa com ele.
+    $u = [uri]$Url
+    $c = New-Object Net.Sockets.TcpClient
+    try {
+        $ar = $c.BeginConnect($u.Host, $u.Port, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne(8000)) { throw 'sem resposta em 8 segundos' }
+        $c.EndConnect($ar)
+        $c.ReceiveTimeout = 10000; $c.SendTimeout = 10000
+        $s = New-Object Net.Security.SslStream($c.GetStream(), $false, [Net.Security.RemoteCertificateValidationCallback] { $true })
+        try {
+            $s.AuthenticateAsClient($u.Host, $null, [Security.Authentication.SslProtocols]3072, $false)
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { return [BitConverter]::ToString($sha.ComputeHash($s.RemoteCertificate.GetRawCertData())).Replace('-', '') } finally { $sha.Dispose() }
+        } finally { $s.Dispose() }
+    } catch {
+        $m = $_.Exception
+        while ($m.InnerException) { $m = $m.InnerException }
+        throw "O SOC não respondeu em $($u.Host), porta $($u.Port) ($($m.Message)). Confira o endereço e se essa porta está liberada no servidor do SOC."
+    } finally { $c.Close() }
+}
+
+function Get-MDSocCheckCode([string]$Pin, [string]$Chave) {
+    # O mesmo código aparece no SOC: se forem diferentes, há alguém no meio do caminho.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $h = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$($Pin.ToUpperInvariant())|$Chave")) } finally { $sha.Dispose() }
+    $bits = ''
+    foreach ($b in $h[0..4]) { $bits += [Convert]::ToString([int]$b, 2).PadLeft(8, '0') }
+    $c = ''
+    for ($i = 0; $i -lt 40; $i += 5) { $c += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[[Convert]::ToInt32($bits.Substring($i, 5), 2)] }
+    return $c.Substring(0, 4) + '-' + $c.Substring(4)
+}
+
+function Save-MDSocConfig($Cfg) {
+    $arq = Get-MDSocConfigPath
     # A permissão entra antes do conteúdo: a chave nunca fica legível para usuário comum.
     $novo = "$arq.novo"
     [IO.File]::WriteAllText($novo, '')
@@ -12532,12 +12617,9 @@ function Connect-MDSoc {
         & icacls.exe $novo /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $novo -Force -ErrorAction SilentlyContinue; throw "Não consegui proteger o arquivo da chave (icacls $LASTEXITCODE)." }
     }
-    [IO.File]::WriteAllText($novo, (ConvertTo-MDJson -InputObject $cfg -Depth 2 -Compress), (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($novo, (ConvertTo-MDJson -InputObject $Cfg -Depth 2 -Compress), (New-Object Text.UTF8Encoding($false)))
     Remove-Item -LiteralPath $arq -Force -ErrorAction SilentlyContinue
     [IO.File]::Move($novo, $arq)
-    [IO.File]::WriteAllText($arqId, "$guid|$env:COMPUTERNAME")
-    Write-MDRegistro -Tipo 'Configuração' -Acao 'Ligou' -Mensagem "Esta máquina passou a enviar as informações ao Mais Detect SOC ($Url)."
-    return $cfg.Cliente
 }
 
 function Disconnect-MDSoc {
@@ -12562,10 +12644,10 @@ function Get-MDSocStatus {
     #>
     [CmdletBinding()]
     param()
-    $o = [pscustomobject]@{ Ligado = $false; Cliente = ''; Url = ''; UltimoOk = ''; Erro = '' }
+    $o = [pscustomobject]@{ Ligado = $false; Cliente = ''; Url = ''; UltimoOk = ''; Erro = ''; Aguardando = $false; Codigo = '' }
     $arq = Get-MDSocConfigPath
     if (-not (Test-Path -LiteralPath $arq)) { return $o }
-    try { $c = [IO.File]::ReadAllText($arq) | ConvertFrom-Json; $o.Ligado = $true; $o.Cliente = [string](Get-MDField $c 'Cliente'); $o.Url = [string]$c.Url } catch { $o.Erro = 'Configuração ilegível.'; return $o }
+    try { $c = [IO.File]::ReadAllText($arq) | ConvertFrom-Json; $o.Ligado = $true; $o.Cliente = [string](Get-MDField $c 'Cliente'); $o.Url = [string]$c.Url; if (Get-MDField $c 'Aguardando') { $o.Aguardando = $true; $o.Codigo = [string](Get-MDField $c 'Codigo') } } catch { $o.Erro = 'Configuração ilegível.'; return $o }
     $e = New-MDSocState
     $o.UltimoOk = $e.UltimoOk; $o.Erro = $e.Erro
     return $o
@@ -12701,6 +12783,25 @@ function Step-MDSoc {
         try { $r = $Soc.Tarefa.Result } catch { $r = @('0', $_.Exception.Message) }
         $Soc.Tarefa = $null
         $antes = $Soc.Erro
+        if ($Soc.Indo['Pedido'] -and $r[0] -in '200', '403') {
+            $Soc.Indo = $null; $Soc.Falhas = 0; $Soc.Erro = ''; $Soc.Prox = $agora.AddSeconds(30)
+            if ($r[0] -eq '403') { $Soc.Erro = 'a equipe do SOC recusou esta máquina'; $Soc.Prox = $agora.AddHours(1) }
+            else {
+                try {
+                    $j = $r[1] | ConvertFrom-Json
+                    # A pessoa pode ter desligado ou trocado o endereço enquanto a resposta vinha.
+                    $c = [IO.File]::ReadAllText((Get-MDSocConfigPath)) | ConvertFrom-Json
+                    if ((Get-MDField $j 'Estado') -eq 'aceita' -and [string]$c.Chave -eq [string]$Soc.Cfg.Chave) {
+                        $c.Aguardando = $false; $c.Cliente = [string](Get-MDField $j 'Cliente')
+                        Save-MDSocConfig $c
+                        $Soc.ProxCfg = $agora
+                        Write-MDRegistro -Tipo 'Configuração' -Acao 'Ligou' -Mensagem "O SOC aceitou esta máquina no cliente $($c.Cliente)."
+                    }
+                } catch { Write-MDLog "SOC: resposta do pedido não aproveitada: $($_.Exception.Message)" }
+            }
+            Save-MDSocState $Soc
+            return
+        }
         if ($r[0] -eq '200') {
             $Soc.Falhas = 0; $Soc.Erro = ''; $Soc.UltimoOk = $agora.ToString('o'); $Soc.Conferir = $false; $Soc.PedirResumo = $false
             $Soc.Dia = $Soc.Indo.Dia; $Soc.Pos = $Soc.Indo.Pos
@@ -12716,7 +12817,7 @@ function Step-MDSoc {
             $Soc.Falhas++
             # Espera cada vez maior, com sorteio: quando o SOC volta, as máquinas não chegam todas juntas.
             $esp = [Math]::Min(600, 30 * $Soc.Falhas) + (Get-Random -Minimum 0 -Maximum 30)
-            if ($r[0] -in '401', '403') { $Soc.Erro = 'o SOC recusou a chave desta máquina. Ligue de novo com o arquivo gerado no SOC'; $esp = 1800 }
+            if ($r[0] -in '401', '403') { $Soc.Erro = 'o SOC recusou a chave desta máquina. Ligue de novo na aba Sistema'; $esp = 1800 }
             elseif ($r[0] -in '400', '413') { $Soc.Erro = "o SOC não entendeu o envio ($($r[0]))"; $Soc.Conferir = $true }
             elseif ($r[0] -eq '0') { $Soc.Erro = "não respondeu ($($r[1]))" }
             else { $Soc.Erro = "respondeu com erro $($r[0])" }
@@ -12741,6 +12842,13 @@ function Step-MDSoc {
         }
     }
     if (-not $Soc.Cfg -or -not (Get-MDField $Soc.Cfg 'Url') -or -not (Get-MDField $Soc.Cfg 'Chave') -or -not (Get-MDField $Soc.Cfg 'Pin') -or -not ('MaisDetect.CentralHttp' -as [type])) { return }
+    if (Get-MDField $Soc.Cfg 'Aguardando') {
+        if ($agora -lt $Soc.Prox) { return }
+        $corpo = [pscustomobject]@{ Guid = [string](Get-MDField $Soc.Cfg 'Guid'); Maquina = $env:COMPUTERNAME; Versao = [string]$ExecutionContext.SessionState.Module.Version; Cliente = [string](Get-MDField $Soc.Cfg 'Cliente') }
+        $Soc.Indo = @{ Pedido = $true }
+        $Soc.Tarefa = [MaisDetect.CentralHttp]::Enviar("$(([string]$Soc.Cfg.Url).TrimEnd('/'))/api/v1/pedir", [string]$Soc.Cfg.Chave, [string]$Soc.Cfg.Pin, (ConvertTo-MDJson -InputObject $corpo -Depth 2 -Compress))
+        return
+    }
     if ($agora -lt $Soc.Prox) {
         # Alerta e crítico não esperam o próximo sinal de vida, a não ser que o SOC esteja fora do ar.
         if ($Soc.Falhas -gt 0 -or $agora -lt $Soc.ProxUrgente) { return }

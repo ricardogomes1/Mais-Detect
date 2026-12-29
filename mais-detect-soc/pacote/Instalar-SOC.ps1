@@ -29,19 +29,8 @@ try {
         Write-Host 'Para apagar também os dados recebidos, apague a pasta acima.'
     } else {
         $cfg = Join-Path $env:ProgramData 'MaisDetectSOC\config.json'
-        $atual = ''
-        if (Test-Path -LiteralPath $cfg) { try { $atual = [string]([IO.File]::ReadAllText($cfg) | ConvertFrom-Json).EnderecoPublico } catch { } }
-        if (-not $Endereco) {
-            Write-Host 'As máquinas dos clientes chegam a este servidor pelo IP público ou por um nome (exemplo: soc.suaempresa.com.br).'
-            $dica = ''
-            if ($atual) { $dica = " [Enter mantém $atual]" }
-            while (-not $Endereco) {
-                $Endereco = ([string](Read-Host "IP ou nome deste servidor$dica")).Trim()
-                if (-not $Endereco) { $Endereco = $atual }
-            }
-        }
         Write-Host 'Instalando, leva alguns segundos...'
-        & $exe instalar $Endereco
+        if ($Endereco) { & $exe instalar $Endereco } else { & $exe instalar }
         if ($LASTEXITCODE -ne 0) { throw 'A instalação não terminou.' }
         & $exe primeiro
         if ($LASTEXITCODE -eq 0) {
@@ -58,7 +47,8 @@ try {
             Write-Host "Atualizado. O painel abre em https://localhost:$porta" -ForegroundColor Green
         }
         Write-Host ''
-        Write-Host 'Falta só liberar a porta 9443 (TCP) no roteador ou no firewall da nuvem, apontando para este servidor.' -ForegroundColor Yellow
+        Write-Host 'Depois de entrar, informe em Sistema o IP ou o nome deste servidor. É ele que você digita no Mais Detect das máquinas.' -ForegroundColor Yellow
+        Write-Host 'Para máquinas de fora da rede, libere a porta 9443 (TCP) no roteador ou no firewall da nuvem, apontando para este servidor.' -ForegroundColor Yellow
         Write-Host 'A porta 9444, do painel, NÃO deve ser aberta para a internet.' -ForegroundColor Yellow
     }
 } catch { Write-Host "Não deu certo: $($_.Exception.Message)" -ForegroundColor Red; $cod = 1 }

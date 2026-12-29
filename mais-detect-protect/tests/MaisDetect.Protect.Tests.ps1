@@ -2130,6 +2130,17 @@ Describe 'Envio ao SOC' {
             Test-MDSocUrgent $s | Should -BeFalse
         }
     }
+    It 'Entende o endereco digitado na aba Sistema' {
+        InModuleScope MaisDetect.Protect {
+            Resolve-MDSocAddress ' 200.10.20.30 ' | Should -Be 'https://200.10.20.30:9443'
+            Resolve-MDSocAddress 'https://soc.empresa.com.br/' | Should -Be 'https://soc.empresa.com.br:9443'
+            Resolve-MDSocAddress 'soc:9500' | Should -Be 'https://soc:9500'
+            foreach ($x in '', 'a b', 'x"&calc', 'http://a/b', '1.2.3.4:99999') { { Resolve-MDSocAddress $x } | Should -Throw }
+            { Resolve-MDSocAddress '1.2.3.4:9444' } | Should -Throw '*painel*'
+            New-MDSocKey | Should -Match '^mdm_[0-9a-f]{64}$'
+            Get-MDSocCheckCode 'ABC' ('mdm_' + 'a' * 64) | Should -Be 'JFGI-KKJ2'
+        }
+    }
     It 'Recusa endereco sem HTTPS, codigo cortado e falta da impressao digital' {
         { Connect-MDSoc -Url 'http://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin ('A' * 64) } | Should -Throw '*https*'
         { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo 'mds_123' -Pin ('A' * 64) } | Should -Throw '*incompleto*'

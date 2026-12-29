@@ -51,3 +51,4 @@ dialog h2{font-size:19px;margin-bottom:8px}dialog p{margin:8px 0}dialog label{di
 .faixa{background:var(--als);color:var(--al);border-radius:10px;padding:10px 14px;margin-bottom:16px}
 @media(max-width:1000px){.c2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.casca{flex-direction:column;padding:0}.lado{width:auto;height:auto;position:static;padding:10px 12px;flex-direction:row;flex-wrap:wrap;gap:4px;align-items:center}.marca{margin:0 8px 0 0;flex:1}.grupo{display:none}.eu{order:1;margin:0;padding:4px 10px}.eu>.ic{display:none}.navs{order:2;display:flex;overflow-x:auto;width:100%;padding:6px 0}.nav{border-radius:12px;flex:none;height:36px}.folha{border-radius:18px 18px 0 0;padding:0 12px 20px}.k{grid-template-columns:1fr 1fr;gap:14px 0}.k>div:nth-child(3){border:0}.some{display:none}}
+[hidden]{display:none!important}

@@ -260,6 +260,7 @@ public partial class Painel {
             // Enquanto o pedido não termina, a chave fica onde a pessoa deixou: a tela se redesenha sozinha a cada verificação
             var ch = Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", saQuer != null ? "Aplicando..." : "Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.", saQuer ?? !st["SenhaAbrir"].Falso, SenhaAbrir); ch.IsEnabled = saQuer == null;
             Add(Ui.Box(Ui.T("Senha para abrir", 15, "tx", true), ch));
+            PainelSoc(st["Soc"]);
         }
         Add(Ui.Box(Ui.T("Sistema", 15, "tx", true), kv(I["Sistema"]))); Add(Ui.Box(Ui.T("Defender", 15, "tx", true), kv(I["Defender"])));
         Add(Ui.H3("Firewall")); Add(Ui.Tabela("Perfil|Ativo|Entrada padrão", "*|*|*", I["Firewall"].L.Select(f => new object[] { f["Perfil"].S, f["Ativo"].B ? Ui.T("Sim") : Ui.T("Não", 13, "critico", true), f["EntradaPadrao"].S }).ToList()));
@@ -276,6 +277,23 @@ public partial class Painel {
             var av = des.Where(c => c["Sessao"].B).Select(c => c["Nome"].S + " está com sessão aberta: ela continua até sair, depois não entra mais.").Concat(des.Where(c => c["Servicos"].B).Select(c => "Os serviços que usam " + c["Nome"].S + " param de iniciar: " + c["Servicos"].S + ".")).ToList(); if (des.Count > 0) av.Add("Quem estiver desabilitado não entra mais nesta máquina, nem pela Área de Trabalho Remota.");
             Add(Ui.Aviso("al", Ui.Junta(" · ", des.Count > 0 ? "Desabilitar: " + nm(des) : "", hab.Count > 0 ? "Habilitar: " + nm(hab) : ""), string.Join("\n", av), Ui.Linha(Ui.Btn(contasOcup ? "Aplicando..." : "Aplicar", AplicarContas, true, !contasOcup), Ui.Btn("Cancelar", delegate { contasMud.Clear(); Render(); }, false, !contasOcup))));
         }
+    }
+    // ---- Envio ao Mais Detect SOC: so o endereco; a maquina entra no cliente com o nome dado na instalacao
+    Msg socMsg; bool socOcup; string socEnd = "", marcaSoc = "";
+    void PainelSoc(J s) {
+        Add(Ui.Aviso(socMsg));
+        if (!s["Ligado"].B) {
+            var c = Campo("socEnd", socEnd, v => socEnd = v, 300, !socOcup); System.Windows.Automation.AutomationProperties.SetName(c, "Endereço do SOC");
+            c.KeyDown += (o, e) => { if (e.Key == System.Windows.Input.Key.Enter) LigarSoc(); };
+            Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Det("Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Exemplo: 200.10.20.30. Ela entra no cliente com o nome dado na instalação."), Ui.Linha(c, Ui.Btn(socOcup ? "Ligando..." : "Ligar ao SOC", LigarSoc, true, !socOcup)))); return;
+        }
+        string sit = s["Erro"].B ? "Sem enviar: " + s["Erro"].S : s["Aguardando"].B ? "Esperando a equipe do SOC aceitar. Código para conferir: " + s["Codigo"].S : s["UltimoOk"].B ? "Enviando. Último envio em " + Ui.Data(s["UltimoOk"]) : "Ligado, primeiro envio em até 1 minuto";
+        Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Kv("Endereço", s["Url"].S.Replace("https://", ""), "Cliente", s["Cliente"].Ou("-"), "Situação", sit), Ui.Linha(Ui.Btn(socOcup ? "Desligando..." : "Desligar do SOC", delegate { EnviarSoc(new Obj().P("Desligar", true), "Desligada do SOC"); }, false, !socOcup))));
+    }
+    void LigarSoc() { if (socEnd.Trim() != "" && !socOcup) EnviarSoc(new Obj().P("Endereco", socEnd), "Ligada ao SOC"); }
+    async void EnviarSoc(Obj corpo, string bom) {
+        socOcup = true; socMsg = null; Render(); var r = await Post("api/soc", corpo); socMsg = new Msg(r["Ok"].B ? "ok" : "er", r["Ok"].B ? bom : "Nada foi alterado", r["Mensagem"].S);
+        if (r["Ok"].B) socEnd = ""; try { st = await Get("api/status", 30000); } catch (Exception e) { Log("SOC: " + e.Message); } socOcup = false; Render();
     }
     Msg saMsg; bool? saQuer;
     async void SenhaAbrir(bool v) {

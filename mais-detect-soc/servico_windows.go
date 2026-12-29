@@ -128,12 +128,12 @@ func instalar(pasta, endereco string) error {
 	if err != nil {
 		return fmt.Errorf("config.json: %w", err)
 	}
-	endereco = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(endereco, "https://"), "/"))
-	if endereco != "" {
-		if strings.ContainsAny(endereco, ":/\\\"' %&") {
+	if endereco != "" { // opcional: o normal é informar na tela Sistema
+		e, ok := limparEndereco(endereco)
+		if !ok {
 			return errors.New("informe só o IP ou o nome, sem porta")
 		}
-		cfg.EnderecoPublico = endereco
+		cfg.EnderecoPublico = e
 	}
 	if err := gravarConfig(pasta, cfg); err != nil {
 		return err

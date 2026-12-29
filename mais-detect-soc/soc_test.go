@@ -133,7 +133,7 @@ func TestPainelFechado(t *testing.T) {
 			t.Error(r, c)
 		}
 	}
-	for _, r := range [][2]string{{"POST", "clientes"}, {"DELETE", "clientes/1"}, {"POST", "clientes/1/ligar"}, {"POST", "clientes/1/renomear"}, {"DELETE", "maquinas/1"}, {"GET", "equipe"}, {"POST", "equipe"}, {"POST", "equipe/1/convite"}, {"DELETE", "equipe/1"}, {"GET", "sistema"}} {
+	for _, r := range [][2]string{{"POST", "clientes"}, {"DELETE", "clientes/1"}, {"POST", "clientes/1/ligar"}, {"POST", "clientes/1/renomear"}, {"DELETE", "maquinas/1"}, {"POST", "maquinas/1/cliente"}, {"GET", "pedidos"}, {"POST", "pedidos/aceitar"}, {"POST", "pedidos/recusar"}, {"POST", "sistema/endereco"}, {"POST", "sistema/aceite"}, {"GET", "equipe"}, {"POST", "equipe"}, {"POST", "equipe/1/convite"}, {"DELETE", "equipe/1"}, {"GET", "sistema"}} {
 		if c := pede(r[0], "/api/"+r[1], ck, "1"); c != 403 {
 			t.Error("analista pôde", r, c)
 		}
@@ -209,4 +209,102 @@ func TestVolume(t *testing.T) {
 	mede("busca que acha", "e.msg LIKE ?", "%203.0.7.9%")
 	mede("busca sem nada, tudo", "(e.msg LIKE ? OR e.origem LIKE ?)", "%nada disso%", "%nada disso%")
 	mede("busca sem nada, 7 dias", "e.quando > ? AND (e.msg LIKE ? OR e.origem LIKE ?)", time.Now().AddDate(0, 0, -7).UnixMilli(), "%nada disso%", "%nada disso%")
+}
+
+func pedeEntrada(s *SOC, chave, guid, nome, cliente string) *httptest.ResponseRecorder {
+	return manda(s, "/api/v1/pedir", chave, fmt.Sprintf(`{"Guid":%q,"Maquina":%q,"Cliente":%q}`, guid, nome, cliente))
+}
+
+func admin(t *testing.T, s *SOC) func(m, r, corpo string) *httptest.ResponseRecorder {
+	x, err := s.b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, criado) VALUES('adm',1,'x',0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := x.LastInsertId()
+	ck := "__Host-soc=" + s.ses.nova(n, "adm", true)
+	return func(m, r, corpo string) *httptest.ResponseRecorder {
+		q := httptest.NewRequest(m, r, strings.NewReader(corpo))
+		q.Header.Set("Cookie", ck)
+		q.Header.Set("X-Soc", "1")
+		w := httptest.NewRecorder()
+		s.rotasPainel().ServeHTTP(w, q)
+		return w
+	}
+}
+
+func TestEntraSozinha(t *testing.T) {
+	s := novoTeste(t)
+	k := func(c string) string { return "mdm_" + strings.Repeat(c, 64) }
+	for _, x := range [][3]string{{"a", "guid-000000000001", "Clínica Boa"}, {"b", "guid-000000000002", " CLÍNICA  boa "}, {"c", "guid-000000000003", ""}} {
+		if w := pedeEntrada(s, k(x[0]), x[1], "PC-"+x[0], x[2]); w.Code != 200 || !strings.Contains(w.Body.String(), "aceita") {
+			t.Fatal(w.Code, w.Body)
+		}
+		if w := manda(s, "/api/v1/envio", k(x[0]), `{}`); w.Code != 200 {
+			t.Fatal("envio", w.Code)
+		}
+	}
+	if len(s.clientes) != 2 || len(s.maqs) != 3 {
+		t.Fatal(s.clientes, len(s.maqs))
+	}
+	if pedeEntrada(s, "mdm_curta", "guid-000000000009", "X", "").Code != 400 || manda(s, "/api/v1/envio", k("d"), `{}`).Code != 401 {
+		t.Fatal("deveria recusar")
+	}
+	adm := admin(t, s)
+	var alvo, dela, id int64
+	for i, n := range s.clientes {
+		if n == semCliente {
+			alvo = i
+		}
+	}
+	for _, m := range s.maqs {
+		if m.Nome == "PC-a" {
+			id, dela = m.ID, m.Cliente
+		}
+	}
+	if w := adm("POST", fmt.Sprintf("/api/maquinas/%d/cliente", id), fmt.Sprintf(`{"Cliente":%d}`, alvo)); w.Code != 200 || s.maqs[id].Cliente != alvo || dela == alvo {
+		t.Fatal(w.Code, w.Body)
+	}
+	// Ligou de novo: mesma máquina, no cliente para onde a equipe mudou, e a chave antiga para de valer.
+	pedeEntrada(s, k("e"), "guid-000000000001", "PC-a", "Clínica Boa")
+	if len(s.maqs) != 3 || s.maqs[id].Cliente != alvo || manda(s, "/api/v1/envio", k("a"), `{}`).Code != 401 || manda(s, "/api/v1/envio", k("e"), `{}`).Code != 200 {
+		t.Fatal("religar")
+	}
+	for i := range maxNovasIP + 5 {
+		pedeEntrada(s, fmt.Sprintf("mdm_%064x", i), fmt.Sprintf("guid-de-enchente-%d", i), "F", "Falso")
+	}
+	if len(s.maqs) != maxNovasIP {
+		t.Fatal("limite por IP:", len(s.maqs))
+	}
+}
+
+func TestAceite(t *testing.T) {
+	s := novoTeste(t)
+	s.pin = "ABC"
+	adm := admin(t, s)
+	if w := adm("POST", "/api/sistema/aceite", `{"Pedir":true}`); w.Code != 200 || !s.cfg.PedirAceite {
+		t.Fatal(w.Code, w.Body)
+	}
+	for e, c := range map[string]int{"https://200.1.2.3/": 200, "soc.x.com.br": 200, "": 400, "a b": 400, "1.2.3.4:9443": 400, "x\"&y": 400} {
+		if w := adm("POST", "/api/sistema/endereco", fmt.Sprintf(`{"Endereco":%q}`, e)); w.Code != c {
+			t.Fatal(e, w.Code, w.Body)
+		}
+	}
+	if c, _ := lerConfig(s.pasta); !c.PedirAceite || c.EnderecoPublico == "" {
+		t.Fatal("config não gravada")
+	}
+	a, b := "mdm_"+strings.Repeat("a", 64), "mdm_"+strings.Repeat("b", 64)
+	pedeEntrada(s, a, "guid-000000000001", "PC1", "Loja")
+	pedeEntrada(s, b, "guid-000000000002", "PC2", "Loja")
+	if len(s.maqs) != 0 || len(s.pedidos) != 2 || manda(s, "/api/v1/envio", a, `{}`).Code != 401 {
+		t.Fatal("entrou sem aceite")
+	}
+	if !strings.Contains(adm("GET", "/api/pedidos", "").Body.String(), codigoConferir("ABC", a)) {
+		t.Fatal("código")
+	}
+	adm("POST", "/api/clientes", `{"Nome":"Loja"}`)
+	adm("POST", "/api/pedidos/aceitar", fmt.Sprintf(`{"Ids":[%q],"Cliente":1}`, hashTxt(a)[:16]))
+	adm("POST", "/api/pedidos/recusar", fmt.Sprintf(`{"Ids":[%q]}`, hashTxt(b)[:16]))
+	if !strings.Contains(pedeEntrada(s, a, "guid-000000000001", "PC1", "Loja").Body.String(), "aceita") || manda(s, "/api/v1/envio", a, `{}`).Code != 200 || pedeEntrada(s, b, "guid-000000000002", "PC2", "").Code != 403 {
+		t.Fatal("aceite ou recusa")
+	}
 }

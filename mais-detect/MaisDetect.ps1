@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.27.0'
+$VersaoAgente = '0.27.1'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2734,14 +2734,27 @@ function render(){
  }else{
   const NM={Maquina:'Máquina',Dominio:'Domínio',ParteDeDominio:'Faz parte de domínio',SO:'Windows',Versao:'Versão',UltimoBoot:'Ligada desde',MemoriaGB:'Memória (GB)',Antivirus:'Antivírus',TempoReal:'Tempo real',ProtecaoAdulteracao:'Proteção contra adulteração',IdadeAssinaturas:'Idade das assinaturas (dias)',UltimaVarreduraDias:'Última varredura (dias)'},vl=v=>Array.isArray(v)?v.join(', '):v===true?'Sim':v===false?'Não':v==null||v===''?'-':/^\d{4}-\d\d-\d\dT/.test(v)?fmt(v):v;
   const kv=o=>`<div class="kv">${Object.entries(o||{}).map(([k,v])=>`<div>${NM[k]||esc(k)}</div><div>${esc(vl(v))}</div>`).join('')}</div>`;
-  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${(saQuer!==null?saQuer:!(st&&st.SenhaAbrir===false))?'checked':''} ${saQuer!==null?'disabled':''}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
+  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${(saQuer!==null?saQuer:!(st&&st.SenhaAbrir===false))?'checked':''} ${saQuer!==null?'disabled':''}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>${htmlSoc()}`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
    `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
    `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
    `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
-  ligarContas(C);if($('#saLig'))$('#saLig').onchange=async e=>{const v=e.target.checked;saQuer=v;e.target.disabled=true;const r=await postJson('/api/senhaabrir',{Ligada:v});saQuer=null;if(r.Ok&&st)st.SenhaAbrir=v;saMsg=caixaMsg(r,v?'Senha para abrir ligada':'Senha para abrir desligada','Nada foi alterado');render()};
+  ligarContas(C);ligarSoc();if($('#saLig'))$('#saLig').onchange=async e=>{const v=e.target.checked;saQuer=v;e.target.disabled=true;const r=await postJson('/api/senhaabrir',{Ligada:v});saQuer=null;if(r.Ok&&st)st.SenhaAbrir=v;saMsg=caixaMsg(r,v?'Senha para abrir ligada':'Senha para abrir desligada','Nada foi alterado');render()};
  }
 }
 let saMsg='',saQuer=null;
+// ---------- Envio ao Mais Detect SOC
+let socMsg='',socOcup=false,socEnd='',marcaSoc='';
+function htmlSoc(){
+ const s=(st&&st.Soc)||{};let h=`${socMsg}<div class="box"><h3>Mais Detect SOC</h3>`;
+ if(!s.Ligado)h+=`<p class="det">Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Ela entra no cliente com o nome dado na instalação.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="text" id="socEnd" aria-label="Endereço do SOC" placeholder="Exemplo: 200.10.20.30" value="${esc(socEnd)}" ${socOcup?'disabled':''} style="width:280px"><button class="pri" id="socLigar" ${socOcup?'disabled':''}>${socOcup?'Ligando...':'Ligar ao SOC'}</button></div>`;
+ else h+=`<div class="kv"><div>Endereço</div><div>${esc(s.Url.replace('https://',''))}</div><div>Cliente</div><div>${esc(s.Cliente||'-')}</div><div>Situação</div><div>${s.Erro?'Sem enviar: '+esc(s.Erro):s.Aguardando?'Esperando a equipe do SOC aceitar. Código para conferir: <b>'+esc(s.Codigo)+'</b>':s.UltimoOk?'Enviando. Último envio em '+esc(fmt(s.UltimoOk)):'Ligado, primeiro envio em até 1 minuto'}</div></div><p style="margin-bottom:0"><button id="socSair" ${socOcup?'disabled':''}>${socOcup?'Desligando...':'Desligar do SOC'}</button></p>`;
+ return h+'</div>';
+}
+function ligarSoc(){
+ const e=$('#socEnd'),vai=async(corpo,bom)=>{socOcup=true;socMsg='';render();const r=await postJson('/api/soc',corpo);socOcup=false;if(r.Ok)socEnd='';socMsg=caixaMsg(r,bom,'Nada foi alterado');try{st=await (await fetch('/api/status')).json()}catch(x){}render()};
+ if(e){e.oninput=()=>{socEnd=e.value};const f=()=>{if(socEnd.trim())vai({Endereco:socEnd},'Ligada ao SOC')};e.onkeydown=k=>{if(k.key==='Enter')f()};$('#socLigar').onclick=f}
+ if($('#socSair'))$('#socSair').onclick=()=>vai({Desligar:true},'Desligada do SOC');
+}
 
 // ---------- Detalhes do achado e falso positivo. A opção fica dentro dos detalhes, de propósito: não é para clicar sem pensar.
 const chAch=a=>a.Categoria+'|'+a.Item;
@@ -4019,6 +4032,7 @@ async function status(){
   if(limp&&limp.Rodando)carregarLimp();
   if(st.UltimaVerificacao!==ultVista||!E){ultVista=st.UltimaVerificacao;carregar();if(corr&&(aba==='correcoes'||aba==='portas'))carregarCorr()}
   mostrarErro();barrasRecursos();
+  const ms=JSON.stringify(st.Soc||0);if(ms!==marcaSoc){marcaSoc=ms;if(aba==='sistema'&&!socOcup)render()}
   if(aba==='regras'&&reg&&Date.now()-reg._t>30000&&!regOcup)carregarRegras();
   if(!MODO_ANALISE&&!recOcup&&(!rec||Date.now()-rec._t>(aba==='recomendacoes'?60000:900000)))carregarRec();
   if(aba==='implantacao'&&imp&&!impOcup&&Date.now()-imp._t>(imp.Lendo||(imp.Trabalho&&imp.Trabalho.Andamento)?3000:20000))carregarImp();
@@ -5404,6 +5418,45 @@ $Recepcao = {
         $script:FalhasSenha = 0; $script:SenhaBloqueadaAte = [datetime]::MinValue; $script:SemRegistro = @()
         foreach ($n in @($d.Funcoes.Keys)) { Set-Item -Path "function:$n" -Value ([scriptblock]::Create($d.Funcoes[$n])) }
     }
+    # Trabalho que demora roda à parte e responde sozinho, sem passar pela fila do laço principal nem segurar as outras telas.
+    function Rodar-AParte([string]$script, $ctx, $extra) {
+        $livre = $false
+        [Threading.Monitor]::Enter($sync.SyncRoot)
+        try {
+            foreach ($k in @($sync.Buscas.Keys)) { if ($sync.Buscas[$k].Handle.IsCompleted) { try { $sync.Buscas[$k].PS.Dispose() } catch {}; $sync.Buscas.Remove($k) } }
+            if ($sync.Buscas.Count -lt 3) {
+                # Reaproveita o espaço da busca anterior, que já está com o módulo carregado
+                $esp = $null
+                foreach ($e in @($sync.BuscaEspacos)) { if ("$($e.RunspaceAvailability)" -eq 'Available') { $esp = $e; break } }
+                if (-not $esp) { $esp = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace(); $esp.Open(); [void]$sync.BuscaEspacos.Add($esp) }
+                $busca = [powershell]::Create()
+                $busca.Runspace = $esp
+                [void]$busca.AddScript($script).AddArgument($ctx).AddArgument($d).AddArgument($extra)
+                $sync.Buscas[[guid]::NewGuid().ToString()] = @{ PS = $busca; Handle = $busca.BeginInvoke() }
+                $livre = $true
+            }
+        } finally { [Threading.Monitor]::Exit($sync.SyncRoot) }
+        return $livre
+    }
+    # Situação do envio ao SOC, para a aba Sistema. A chave da máquina nunca sai daqui.
+    function Get-SocPainel {
+        $o = New-Object System.Collections.Specialized.OrderedDictionary
+        foreach ($n in 'Ligado', 'Aguardando') { $o.Add($n, $false) }
+        foreach ($n in 'Url', 'Cliente', 'Codigo', 'UltimoOk', 'Erro') { $o.Add($n, '') }
+        try {
+            $a = Join-Path $d.DirDados 'soc-envio.json'
+            if (-not [IO.File]::Exists($a)) { return $o }
+            $c = [IO.File]::ReadAllText($a) | ConvertFrom-Json
+            $o['Ligado'] = $true; $o['Url'] = "$($c.Url)"; $o['Cliente'] = "$($c.Cliente)"; $o['Aguardando'] = [bool]$c.Aguardando; $o['Codigo'] = "$($c.Codigo)"
+            $a = Join-Path $d.DirDados 'registros\soc-estado-envio.json'
+            if ([IO.File]::Exists($a)) {
+                $t = [IO.File]::ReadAllText($a); $e = $t | ConvertFrom-Json
+                $o['Erro'] = "$($e.Erro)"
+                if ($t -match '"UltimoOk":"([^"]+)"') { $o['UltimoOk'] = $Matches[1] }
+            }
+        } catch { $o['Erro'] = 'não consegui ler a situação do envio' }
+        return $o
+    }
     $trava = @{ Falhas = 0; Ate = [datetime]::MinValue }
     function Test-Sessao($req) {
         $ch = "$($req.Headers['X-MaisDetect-Sessao'])"
@@ -5487,12 +5540,27 @@ $Recepcao = {
                     $obj.Add('Status', "$($sync.Status)"); $obj.Add('Proxima', "$($sync.Proxima)"); $obj.Add('UltimaVerificacao', "$($sync.UltimaVerificacao)")
                     $obj.Add('Completa', [bool]$sync.Completa); $obj.Add('Etapa', "$($sync.Etapa)"); $obj.Add('Erro', "$($sync.ErroPainel)"); $obj.Add('Tamanho', $tam)
                     $obj.Add('Ocupado', $ocupado); $obj.Add('OcupadoSegundos', $seg)
-                    $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador); $obj.Add('SenhaAbrir', (-not $sync.SemSenha))
+                    $obj.Add('Recursos', $sync.Recursos); $obj.Add('Controlador', [bool]$sync.Controlador); $obj.Add('SenhaAbrir', (-not $sync.SemSenha)); $obj.Add('Soc', (Get-SocPainel))
                     Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $obj)
                 }
                 '/api/senhaabrir' {
                     if (-not $d.Trancar -or $req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
                     Enviar $ctx 200 'application/json; charset=utf-8' (Invoke-SenhaAbrirPainel $req)
+                }
+                '/api/soc' {
+                    if (-not $d.Trancar -or $req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
+                    $msg = ''; $quer = $null
+                    try {
+                        if (-not $d.ProtectOk) { throw 'A proteção não carregou nesta máquina, e é ela que envia. Instale o Mais Detect de novo.' }
+                        $c = Read-Corpo $req
+                        if ($null -eq $c -or -not ("$($c.Endereco)".Trim() -or $c.Desligar -eq $true)) { throw 'Informe o endereço do SOC.' }
+                        Assert-SenhaPainel $req
+                        $quer = @{ Endereco = "$($c.Endereco)"; Desligar = ($c.Desligar -eq $true) }
+                    } catch { $msg = "$($_.Exception.Message)" }
+                    if ($quer) { if (Rodar-AParte $d.LigaSoc $ctx $quer) { break }; $msg = 'O Mais Detect está ocupado com outro pedido. Tente de novo em alguns segundos.' }
+                    $o = New-Object System.Collections.Specialized.OrderedDictionary
+                    $o.Add('Ok', $false); $o.Add('Mensagem', $msg)
+                    Enviar $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject $o)
                 }
                 '/api/verificar' {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
@@ -5504,23 +5572,7 @@ $Recepcao = {
                     if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; break }
                     # Não passa pela fila: se o monitor estiver no meio de uma verificação, a busca começa na hora do mesmo jeito.
                     $livre = $false
-                    if ($d.ProtectOk) {
-                        [Threading.Monitor]::Enter($sync.SyncRoot)
-                        try {
-                            foreach ($k in @($sync.Buscas.Keys)) { if ($sync.Buscas[$k].Handle.IsCompleted) { try { $sync.Buscas[$k].PS.Dispose() } catch {}; $sync.Buscas.Remove($k) } }
-                            if ($sync.Buscas.Count -lt 3) {
-                                # Reaproveita o espaço da busca anterior, que já está com o módulo carregado
-                                $esp = $null
-                                foreach ($e in @($sync.BuscaEspacos)) { if ("$($e.RunspaceAvailability)" -eq 'Available') { $esp = $e; break } }
-                                if (-not $esp) { $esp = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace(); $esp.Open(); [void]$sync.BuscaEspacos.Add($esp) }
-                                $busca = [powershell]::Create()
-                                $busca.Runspace = $esp
-                                [void]$busca.AddScript($d.BuscaIps).AddArgument($ctx).AddArgument($d)
-                                $sync.Buscas[[guid]::NewGuid().ToString()] = @{ PS = $busca; Handle = $busca.BeginInvoke() }
-                                $livre = $true
-                            }
-                        } finally { [Threading.Monitor]::Exit($sync.SyncRoot) }
-                    }
+                    if ($d.ProtectOk) { $livre = Rodar-AParte $d.BuscaIps $ctx $null }
                     if (-not $livre) { $sync.Fila.Enqueue(@{ Ctx = $ctx; Em = (Get-Date) }); [void]$sync.Sinal.Set() }
                 }
                 default {
@@ -5532,6 +5584,36 @@ $Recepcao = {
             try { $ctx.Response.Abort() } catch {}
         }
     }
+}
+# Liga ou desliga o envio ao SOC pela aba Sistema
+$LigaSoc = {
+    param($ctx, $d, $quer)
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    try {
+        if (-not (Get-Module MaisDetect.Protect)) { Import-Module $d.Protect -ErrorAction Stop }
+        if ($quer.Desligar) { [void](Disconnect-MDSoc -ErrorAction Stop); $m = 'Esta máquina não envia mais nada ao SOC.' }
+        else {
+            $cli = "$($d.Cfg.Cliente)"
+            if ($cli -eq 'SemCliente') { $cli = '' }
+            [void](Connect-MDSoc -Endereco $quer.Endereco -Cliente $cli -ErrorAction Stop)
+            $s = Get-MDSocStatus
+            $m = "Esta máquina entrou no SOC, no cliente $($s.Cliente). Ela aparece lá com dados em até 1 minuto."
+            if ($s.Aguardando) { $m = "O pedido chegou ao SOC. Falta a equipe aceitar lá. Código para conferir: $($s.Codigo)." }
+            if (-not (Get-MDSentinelStatus).Rodando) { $m += ' Atenção: a proteção está desligada, e é ela que envia. Ligue na aba Proteção.' }
+        }
+        $o.Add('Ok', $true); $o.Add('Mensagem', $m)
+    } catch { $o.Clear(); $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject $o))
+        $h = $ctx.Response
+        $h.ContentType = 'application/json; charset=utf-8'
+        $h.Headers.Add('Cache-Control', 'no-store')
+        $h.Headers.Add('X-MaisDetect-Versao', $d.Versao)
+        $h.Headers.Add('X-Content-Type-Options', 'nosniff')
+        $h.ContentLength64 = $bytes.Length
+        $h.OutputStream.Write($bytes, 0, $bytes.Length)
+        $h.Close()
+    } catch { try { $ctx.Response.Abort() } catch {} }
 }
 # Busca de IPs do botão "Descobrir IPs": roda à parte e responde sozinha
 $BuscaIps = {
@@ -5567,7 +5649,7 @@ function Start-Recepcao {
     foreach ($n in 'Invoke-SenhaAbrirPainel', 'Assert-SenhaPainel', 'Read-Corpo', 'Add-EventoExterno') { $funcoes[$n] = (Get-Item -LiteralPath "function:$n").ScriptBlock.ToString() }
     $dados = @{ Cfg = $cfg; ArqConfig = $ArqConfig; Funcoes = $funcoes; Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
         Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
-        ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); Log = (Join-Path $DirDados 'maisdetect.log') }
+        ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); LigaSoc = $LigaSoc.ToString(); DirDados = $DirDados; Log = (Join-Path $DirDados 'maisdetect.log') }
     $ps = [powershell]::Create()
     [void]$ps.AddScript($Recepcao.ToString()).AddArgument($listener).AddArgument($sync).AddArgument($dados)
     return @{ PS = $ps; Handle = $ps.BeginInvoke() }

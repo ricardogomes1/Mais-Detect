@@ -156,11 +156,11 @@ async function rota() {
 
 // ---- visão geral
 async function telaGeral(_, primeira, vale) {
-  const g = await api("geral"); if (!vale()) return;
+  const [g, ped] = await Promise.all([api("geral"), pedidos()]); if (!vale()) return;
   caminho(["Visão geral"]); aoVivo(g.AoVivo, g.Maquinas);
   const sem = g.Maquinas - g.AoVivo;
   const kp = (r, v, s) => el("div", {}, el("span", { class: "mu" }, r), el("strong", {}, num(v)), s);
-  miolo.replaceChildren(
+  miolo.replaceChildren(painelPedidos(ped) || "",
     painel("Todos os clientes agora", el("span", { class: "mu" }, "Últimas 24 horas"), el("div", { class: "k" },
       kp("Críticos", g.Criticos24h, g.Criticos24h ? selo("cr", "Confira") : selo("ok", "Tudo calmo")), kp("Alertas", g.Alertas24h, el("span", { class: "mu" }, "pedem um olhar")),
       kp("Bloqueados sozinho", g.Bloqueios24h, el("span", { class: "mu" }, "sem ação da equipe")), kp("Sem enviar dados", sem, sem ? selo("al", "Há mais de 5 min") : el("span", { class: "mu" }, "todas falando")))),
@@ -189,8 +189,10 @@ function novoCliente() {
 }
 async function ligar(c) {
   let r;
-  const d = janela("Ligar máquinas de " + c.Nome, el("div", {}, el("p", {}, "Vou gerar um arquivo para rodar em cada máquina deste cliente que já tem o Mais Detect 0.27.0 ou mais novo."),
-    el("p", {}, "Ele vale 7 dias e serve para quantas máquinas você quiser. Guarde bem: quem tiver o arquivo consegue ligar uma máquina a este cliente.")), [{ t: "Cancelar" }, { t: "Baixar Ligar-ao-SOC.cmd", c: "p", f: async () => {
+  const s = await api("sistema").catch(() => ({}));
+  if (!s.Endereco) { janela("Falta o endereço do SOC", el("p", {}, "Informe em Sistema o IP ou o nome deste servidor. É ele que você digita nas máquinas."), [{ t: "Cancelar" }, { t: "Ir para Sistema", c: "p", f: async () => { location.hash = "#sistema"; } }]); return; }
+  const d = janela("Ligar máquinas de " + c.Nome, el("div", {}, el("p", {}, "No Mais Detect da máquina, abra Sistema, digite este endereço em Mais Detect SOC e clique em Ligar ao SOC:"), el("div", { class: "cod" }, ondeLigar(s)),
+    el("p", {}, "A máquina entra sozinha no cliente com o nome dado na instalação dela."), el("p", {}, el("b", {}, "Muitas máquinas de uma vez? "), "Baixe o arquivo e rode em cada uma: ele já entra em " + c.Nome + ". Vale 7 dias.")), [{ t: "Fechar" }, { t: "Baixar Ligar-ao-SOC.cmd", c: "p", f: async () => {
       r = await api("clientes/" + c.Id + "/ligar", "POST", {});
       const u = URL.createObjectURL(new Blob([r.Arquivo], { type: "application/octet-stream" }));
       const a = el("a", { href: u, download: "Ligar-ao-SOC-" + c.Nome.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".cmd" }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 9999);
@@ -198,10 +200,38 @@ async function ligar(c) {
     } }]);
 }
 
+const ondeLigar = s => s.Endereco + (s.PortaMaquinas === 9443 ? "" : ":" + s.PortaMaquinas);
+
+// ---- máquinas esperando a equipe aceitar (só quando essa opção está ligada em Sistema)
+const pedidos = () => eu.Admin ? api("pedidos").catch(() => []) : [];
+function painelPedidos(l) {
+  return l.length > 0 && painel("Máquinas novas pedindo para entrar", el("button", { class: "bt p", onclick: () => aceitar(l) }, l.length > 1 ? "Aceitar as " + num(l.length) : "Aceitar"),
+    tabela(["Máquina", "Cliente informado nela", "Código", "Pediu", ""], l.map(p => ({ c: [[el("b", {}, p.Nome), el("div", { class: "mu" }, p.Ip)], p.Sugestao || "–", el("b", { class: "nw" }, p.Codigo), el("span", { class: "nw" }, ha(p.Desde)), el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => aceitar([p]) }, "Aceitar"), el("button", { class: "bt", onclick: () => recusar(p) }, "Recusar"))] }))));
+}
+async function escolheCliente(sugestao) {
+  const cs = await api("clientes"), igual = cs.find(c => c.Nome.toLowerCase() === (sugestao || "").trim().toLowerCase());
+  const [n, ln] = campo("Nome do cliente novo", { maxlength: "80" }), s = el("select", { class: "cp", "aria-label": "Cliente", onchange: () => { ln.hidden = s.value !== ""; } }, cs.map(c => el("option", { value: c.Id }, c.Nome)), el("option", { value: "" }, "Cliente novo..."));
+  s.value = igual ? igual.Id : sugestao || !cs.length ? "" : cs[0].Id; n.value = igual ? "" : sugestao || ""; ln.hidden = s.value !== "";
+  return [el("div", {}, el("label", {}, "Cliente", s), ln), async () => s.value ? Number(s.value) : (await api("clientes", "POST", { Nome: n.value })).Id];
+}
+async function aceitar(l) {
+  const [corpo, qual] = await escolheCliente(l.every(p => p.Sugestao === l[0].Sugestao) ? l[0].Sugestao : "");
+  const cx = l.map(p => { const c = el("input", { type: "checkbox" }); c.checked = true; return [p, c]; });
+  janela(l.length > 1 ? "Aceitar máquinas" : "Aceitar " + l[0].Nome, el("div", {}, el("p", {}, "Confira se o código é o mesmo que aparece na aba Sistema da máquina."), cx.map(([p, c]) => el("label", { class: "lin" }, c, el("span", {}, el("b", {}, p.Nome), " " + p.Codigo + ", IP " + p.Ip))), corpo),
+    [{ t: "Cancelar" }, { t: "Aceitar", c: "p", f: async () => { const ids = cx.filter(x => x[1].checked).map(x => x[0].Id); if (!ids.length) throw new Error("Marque pelo menos uma máquina."); await api("pedidos/aceitar", "POST", { Ids: ids, Cliente: await qual() }); rota(); } }]);
+}
+function recusar(p) {
+  janela("Recusar " + p.Nome + "?", el("p", {}, "Ela não entra no SOC. Para pedir de novo, é preciso ligar outra vez na máquina."), [{ t: "Cancelar" }, { t: "Recusar", c: "r", f: async () => { await api("pedidos/recusar", "POST", { Ids: [p.Id] }); rota(); } }]);
+}
+async function mudarCliente(m) {
+  const [corpo, qual] = await escolheCliente(m.NomeCliente);
+  janela("Mudar " + m.Nome + " de cliente", el("div", {}, corpo, el("p", { class: "mu" }, "O histórico vai junto.")), [{ t: "Cancelar" }, { t: "Mudar", c: "p", f: async () => { await api("maquinas/" + m.Id + "/cliente", "POST", { Cliente: await qual() }); rota(); } }]);
+}
+
 // ---- máquinas
 let filtroMaq = "";
 async function telaMaquinas(id, primeira, vale) {
-  const [l, cs] = await Promise.all([api("maquinas" + (id ? "?cliente=" + encodeURIComponent(id) : "")), id ? api("clientes") : null]); if (!vale()) return;
+  const [l, cs, ped] = await Promise.all([api("maquinas" + (id ? "?cliente=" + encodeURIComponent(id) : "")), id ? api("clientes") : null, id ? [] : pedidos()]); if (!vale()) return;
   const c = cs && cs.find(x => x.Id == id);
   if (id && !c) throw new Error("Este cliente não existe mais.");
   if (id) caminho(["Clientes", "#clientes"], [c.Nome]); else caminho(["Máquinas"]);
@@ -210,14 +240,14 @@ async function telaMaquinas(id, primeira, vale) {
   const pinta = () => {
     const f = filtroMaq.toLowerCase(), v = l.filter(m => !f || [m.Nome, m.NomeCliente, m.SO, m.Ip].some(x => (x || "").toLowerCase().includes(f)));
     corpo.replaceChildren(v.length ? tabela(["Máquina", ...(id ? [] : ["Cliente"]), "CPU", "Memória", "Pontuação", "Situação", "Último envio"], v.map(m => ({ ir: "#maquina/" + m.Id, c: [[el("b", {}, m.Nome), el("div", { class: "mu" }, m.SO || "Aguardando a primeira verificação")], ...(id ? [] : [m.NomeCliente]), m.AoVivo ? pct(m.Cpu) : "–", m.AoVivo ? pct(m.Ram) : "–", m.TemEstado ? num(m.Pontuacao) : "–", situacao(m), el("span", { class: "nw" }, ha(m.Ultimo))] })))
-      : vazio(l.length ? "Nenhuma máquina com esse texto." : "Nenhuma máquina ligada ainda.", !l.length && c && eu.Admin && el("button", { class: "bt p", onclick: () => ligar(c) }, "Ligar máquinas")));
+      : vazio(l.length ? "Nenhuma máquina com esse texto." : "Nenhuma máquina ligada ainda.", !l.length && c && eu.Admin && el("button", { class: "bt p", onclick: () => ligar(c) }, "Como ligar máquinas")));
   };
   const velho = miolo.querySelector("input.busca"), foco = velho && document.activeElement === velho, pos = velho && velho.selectionStart;
   if (primeira) filtroMaq = "";
   const b = el("input", { class: "cp g busca", placeholder: "Procurar por nome, IP ou Windows", "aria-label": "Procurar máquina", oninput: ev => { filtroMaq = ev.target.value; pinta(); } }); b.value = filtroMaq;
   pinta();
   miolo.replaceChildren(...[id && el("div", { class: "tit" }, el("h1", {}, c.Nome), eu.Admin && el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => renomear(c) }, "Renomear"), el("button", { class: "bt", onclick: () => excluirCliente(c) }, "Excluir"), el("button", { class: "bt p", onclick: () => ligar(c) }, "Ligar máquinas"))),
-    el("div", { class: "filtros" }, b), el("section", { class: "pn" }, el("div", { class: "cb" }, el("b", {}, plural(l.length, "máquina", "máquinas"))), corpo)].filter(Boolean));
+    painelPedidos(ped), el("div", { class: "filtros" }, b), el("section", { class: "pn" }, el("div", { class: "cb" }, el("b", {}, plural(l.length, "máquina", "máquinas"))), corpo)].filter(Boolean));
   if (foco) { b.focus(); b.setSelectionRange(pos, pos); }
 }
 function situacao(m) {
@@ -246,8 +276,8 @@ async function telaMaquina(id, primeira, vale) {
   const med = (n, v) => el("div", { class: "med" }, el("div", {}, el("b", {}, n), pct(v)), el("div", { class: "bar" }, el("i", { largura: (v || 0) + "%" })));
   const kv = (k, v) => v !== "" && v != null && el("div", { class: "kv" }, el("span", {}, k), el("b", {}, v));
   miolo.replaceChildren(...[
-    el("div", { class: "tit" }, el("div", {}, el("h1", {}, m.Nome), el("div", { class: "mu" }, (m.SO || "Aguardando a primeira verificação") + ", último envio " + ha(m.Ultimo))), situacao(m), eu.Admin && el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => excluirMaquina(m) }, "Tirar do SOC"))),
-    m.Duplicada && el("div", { class: "faixa" }, "Duas máquinas estão usando a mesma chave, o que acontece quando uma máquina é copiada. Rode o arquivo Ligar-ao-SOC.cmd de novo em uma delas."),
+    el("div", { class: "tit" }, el("div", {}, el("h1", {}, m.Nome), el("div", { class: "mu" }, (m.SO || "Aguardando a primeira verificação") + ", último envio " + ha(m.Ultimo))), situacao(m), eu.Admin && el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => mudarCliente(m) }, "Mudar de cliente"), el("button", { class: "bt", onclick: () => excluirMaquina(m) }, "Tirar do SOC"))),
+    m.Duplicada && el("div", { class: "faixa" }, "Duas máquinas estão usando a mesma chave, o que acontece quando uma máquina é copiada. Em uma delas, abra Sistema no Mais Detect, desligue do SOC e ligue de novo."),
     m.Descartados > 0 && el("div", { class: "faixa" }, "Esta máquina passou do limite do dia e " + plural(m.Descartados, "evento comum ficou", "eventos comuns ficaram") + " só na tela Logs dela."),
     el("div", { class: "c2" }, el("div", {},
       painel("O que pede atenção", ach.length > 0 && el("span", { class: "mu" }, plural(ach.length, "item", "itens")), ach.length ? tabela(["Status", "Item", "O que fazer"], ach.map(a => ({ c: [selo(a.Status === "Critico" ? "cr" : "al", a.Status === "Critico" ? "Crítico" : "Alerta"), [el("b", {}, a.Item), el("div", { class: "mu" }, a.Detalhe)], el("span", { class: "mu" }, a.Recomendacao)] }))) : vazio(m.TemEstado ? "Nada fora de ordem na última verificação." : "A primeira verificação ainda não chegou.")),
@@ -325,9 +355,13 @@ async function telaSistema(_, primeira, vale) {
   const med = (n, v, t, u) => el("div", { class: "med" }, el("div", {}, el("b", {}, n), f(v) + " de " + f(t) + " " + u), el("div", { class: "bar" }, el("i", { largura: Math.min(100, 100 * v / t) + "%" })));
   const kv = (k, v) => el("div", { class: "kv" }, el("span", {}, k), el("b", {}, v));
   const t = s.Ligado, lig = t < 3600 ? Math.round(t / 60) + " min" : t < 172800 ? Math.round(t / 3600) + " h" : Math.round(t / 86400) + " dias";
-  miolo.replaceChildren(...[!s.Endereco && el("div", { class: "faixa" }, "Falta o endereço que as máquinas dos clientes vão usar. Rode Instalar-SOC.cmd de novo neste servidor e informe o IP ou nome."),
+  const mudaEnd = () => { const [n, ln] = campo("IP ou nome deste servidor", { maxlength: "253", placeholder: "Exemplo: 200.10.20.30" }); n.value = s.Endereco || (/^(localhost|127\.)/.test(location.hostname) ? "" : location.hostname);
+    janela("Endereço do SOC", el("div", {}, ln, el("p", { class: "mu" }, "É o endereço que as máquinas dos clientes usam para chegar até aqui. Libere a porta " + s.PortaMaquinas + " (TCP) no roteador ou no firewall da nuvem.")), [{ t: "Cancelar" }, { t: "Salvar", c: "p", f: async () => { await api("sistema/endereco", "POST", { Endereco: n.value }); rota(); } }]); };
+  const ace = el("input", { type: "checkbox", onchange: async ev => { ev.target.disabled = true; try { await api("sistema/aceite", "POST", { Pedir: !ev.target.checked }); } catch { ev.target.checked = !ev.target.checked; } ev.target.disabled = false; } }); ace.checked = !s.PedirAceite;
+  miolo.replaceChildren(...[painel("Endereço do SOC", el("button", { class: s.Endereco ? "bt" : "bt p", onclick: mudaEnd }, s.Endereco ? "Mudar" : "Informar"), el("div", { class: "med" }, s.Endereco ? [el("div", { class: "cod" }, ondeLigar(s)), el("p", { class: "mu" }, "Digite este endereço no Mais Detect de cada máquina, em Sistema, Mais Detect SOC.")] : el("p", {}, "Informe o IP ou o nome deste servidor. É ele que você digita nas máquinas."),
+      el("label", { class: "lin" }, ace, "Máquina nova entra sozinha, no cliente com o nome dado na instalação"), el("p", { class: "mu" }, "Desmarque para a equipe aceitar cada máquina nova."))),
     el("div", { class: "c2" }, painel("Quanto o SOC está usando", null, med("Memória", s.MemoriaMB, s.TetoMemoriaMB, "MB"), med("Disco", s.DiscoMB, s.TetoDiscoMB, "MB"), kv("Envios por segundo", f(s.PorSegundo, 1)), kv("Recebido desde que ligou", f(s.RecebidoMB, 1) + " MB"), kv("Ligado há", lig)),
-      el("div", {}, painel("Histórico", null, kv("Eventos guardados", f(s.Eventos)), kv("Mais antigo", cheio(s.MaisAntigo)), kv("Guarda por", s.GuardarDias + " dias")), painel("Conexão", null, kv("Endereço das máquinas", s.Endereco ? s.Endereco + ":" + s.PortaMaquinas : "não informado"), kv("Porta deste painel", String(s.PortaPainel)), el("div", { class: "med mu" }, "Impressão digital do certificado", el("div", { class: "cod" }, s.Pin)))))].filter(Boolean));
+      el("div", {}, painel("Histórico", null, kv("Eventos guardados", f(s.Eventos)), kv("Mais antigo", cheio(s.MaisAntigo)), kv("Guarda por", s.GuardarDias + " dias")), painel("Conexão", null, kv("Porta das máquinas", String(s.PortaMaquinas)), kv("Porta deste painel", String(s.PortaPainel)), el("div", { class: "med mu" }, "Impressão digital do certificado", el("div", { class: "cod" }, s.Pin)))))].filter(Boolean));
 }
 
 aplicaTema();

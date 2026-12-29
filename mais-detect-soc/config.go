@@ -7,7 +7,7 @@ import (
 	"runtime"
 )
 
-const Versao = "0.1.0"
+const Versao = "0.1.1"
 
 type Config struct {
 	PortaMaquinas   int    // recebe os dados das máquinas (aberta para a internet)
@@ -18,6 +18,7 @@ type Config struct {
 	TetoMemoriaMB   int
 	PastaBackup     string // vazio = pasta backup dentro dos dados
 	Intervalo       int    // segundos entre sinais de vida
+	PedirAceite     bool   // true = máquina nova espera alguém da equipe aceitar
 }
 
 func configPadrao() Config {
