@@ -1,8 +1,10 @@
-# Mais Detect v0.25.3: monitor contínuo
+# Mais Detect v0.26.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Novo na 0.26.0: **7 regras novas (52 a 58), que comparam o que acontece com o normal da máquina.** Login fora do costume, conta parada que volta a entrar, programa novo na internet e programa que chama o mesmo endereço em intervalos regulares. No controlador de domínio: roubo de senhas de serviço (Kerberoasting), cópia das senhas do domínio (DCSync) e política de grupo alterada. Só a 55 vem em Ativado; as outras começam em Observar. Nenhuma delas bloqueia ou pausa nada: só avisam. **As três do domínio ainda não foram testadas num domínio de verdade.**
 
 Na 0.25.3: **o painel no navegador ganhou o mesmo layout da janela.** Moldura azul, painéis com título, menu que pode ser recolhido e tema claro ou escuro no botão do topo (as duas escolhas ficam guardadas). Todas as telas e botões continuam os mesmos.
 
@@ -191,6 +193,18 @@ Sem a Central, essas três regras mostram o motivo na própria tela e não fazem
 - **49, programa do Windows usado para rodar vírus:** certutil, mshta, rundll32, regsvr32 e outros abrindo arquivo estranho. Em Ativado, pausa o programa.
 - **50, Word, Excel ou PDF abrindo o prompt:** pausa só o prompt aberto, nunca o Word ou o Excel.
 - **51, registro de eventos do Windows parado:** religa o serviço, porque sem ele a proteção não enxerga as senhas erradas.
+
+**Contas e domínio (52 a 56):**
+
+- **52, login fora do horário ou do lugar de costume:** começa depois de 14 dias de aprendizado e só para contas com 10 logins ou mais. Vê os logins pela rede e pela Área de Trabalho Remota, não os feitos no teclado da máquina. Um aviso por conta e motivo por dia. Contas de serviço ficam de fora.
+- **53, conta parada há 90 dias ou mais que voltou a entrar:** compara com uma foto diária do último login. Em servidor comum, vale para as contas da própria máquina; no controlador, para o domínio inteiro (o Windows atualiza essa data com até 14 dias de atraso).
+- **54, Kerberoasting,** e **55, DCSync:** só em controlador de domínio. Ligam duas auditorias do Windows, se estiverem desligadas, com Desfazer na aba Correções. A 54 só enxerga pedidos com a criptografia antiga (RC4), que é a que os invasores preferem. A 55 reconhece os controladores pela lista do domínio e avisa uma vez sobre a conta do Microsoft Entra Connect, que copia as senhas para sincronizar com a nuvem.
+- **56, política de grupo alterada:** só em controlador de domínio, confere a cada 5 minutos. A política da nossa Implantação em rede não conta, mas só na versão exata que o Mais Detect gravou.
+
+**Comportamento da máquina (57 e 58):**
+
+- **57, programa novo falando com a internet:** começa 14 dias depois de instalar a 0.26.0, para conhecer primeiro quem já usa. Programa assinado em Arquivos de Programas ou no Windows só vai para os Logs; sem assinatura ou em pasta de usuário, avisa. Versão nova de programa conhecido e assinado não conta.
+- **58, chamadas em intervalos regulares:** 12 ou mais conexões para o mesmo endereço, em 1 hora ou mais, com intervalo de 10 segundos a 30 minutos quase igual. Monitoramento e sincronização também fazem isso, por isso começa em Observar. Conexão muito curta pode não ser vista, e programa que mantém uma conexão só, aberta o tempo todo, não aparece aqui.
 
 ## Recomendações
 

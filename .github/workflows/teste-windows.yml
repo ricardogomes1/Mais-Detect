@@ -10,20 +10,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [web]
+        caso: [habitos]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 38
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.caso == 'web'
+        if: matrix.caso == 'habitos'
         with:
-          ref: 05056ac7f23197c2d7dcc68e4e94b9e766b6331c
+          ref: a61ea07c24057492476475677d22fbfb32a9fc3d
           path: velha
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
-        timeout-minutes: 27
+        timeout-minutes: 100
         run: .\.github\testar-${{ matrix.caso }}.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()

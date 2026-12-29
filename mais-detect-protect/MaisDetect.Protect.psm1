@@ -20,6 +20,8 @@ $script:MDRuleGroup = 'MaisDetect'
 $script:MDLogonAuditGuid = '{0CCE9215-69AE-11D9-BED3-505054503030}'   # Logon (subcategoria de auditoria)
 $script:MDProcessAuditGuid = '{0CCE922B-69AE-11D9-BED3-505054503030}' # Criação de processo (evento 4688)
 $script:MDTaskAuditGuid = '{0CCE9227-69AE-11D9-BED3-505054503030}'    # Outros eventos de acesso a objeto (4698, tarefa criada)
+$script:MDKerberosAuditGuid = '{0CCE9240-69AE-11D9-BED3-505054503030}' # Operações de tíquete de serviço Kerberos (4769, só em controlador de domínio)
+$script:MDDirectoryAuditGuid = '{0CCE923B-69AE-11D9-BED3-505054503030}' # Acesso ao serviço de diretório (4662, só em controlador de domínio)
 $script:MDFileAuditGuid = '{0CCE921D-69AE-11D9-BED3-505054503030}'    # Sistema de arquivos (4663, só nas pastas de chaves)
 $script:MDIpRulePrefix = 'MaisDetect-BloqueioIPs-'   # regras agrupadas de bloqueio de IP
 $script:MDIpRuleChunk = 500
@@ -1955,6 +1957,32 @@ $script:MDHardening = [ordered]@{
             @{ Mecanismo = 'Auditoria'; Backup = $backup }
         }
     }
+    'AuditoriaKerberos' = @{
+        Titulo    = 'Auditar pedidos de senha de serviço no domínio (evento 4769)'
+        Descricao = 'No controlador de domínio, permite ver quem pede muitos tíquetes de contas de serviço, sinal de roubo de senhas.'
+        Testar    = { (-not (Test-MDDomainController)) -or ((Get-MDLogonAuditSetting -Guid $script:MDKerberosAuditGuid) -band 1) }
+        Atual     = { if (Test-MDDomainController) { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDKerberosAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" } else { 'não se aplica: só vale em controlador de domínio' } }
+        Aplicar   = {
+            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
+            & auditpol.exe /backup "/file:$backup" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
+            Set-MDAuditSubcategory -Guid $script:MDKerberosAuditGuid -Bits 1
+            @{ Mecanismo = 'Auditoria'; Backup = $backup }
+        }
+    }
+    'AuditoriaDiretorio' = @{
+        Titulo    = 'Auditar a cópia das senhas do domínio (evento 4662)'
+        Descricao = 'No controlador de domínio, permite ver quem pede uma cópia do Active Directory, com as senhas.'
+        Testar    = { (-not (Test-MDDomainController)) -or ((Get-MDLogonAuditSetting -Guid $script:MDDirectoryAuditGuid) -band 1) }
+        Atual     = { if (Test-MDDomainController) { "SettingValue=$(Get-MDLogonAuditSetting -Guid $script:MDDirectoryAuditGuid) (0 nada, 1 sucesso, 2 falha, 3 ambos)" } else { 'não se aplica: só vale em controlador de domínio' } }
+        Aplicar   = {
+            $backup = Join-Path (Get-MDDataPath) ("auditpol-backup-{0:yyyyMMddHHmmss}.csv" -f (Get-Date))
+            & auditpol.exe /backup "/file:$backup" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /backup falhou ($LASTEXITCODE)" }
+            Set-MDAuditSubcategory -Guid $script:MDDirectoryAuditGuid -Bits 1
+            @{ Mecanismo = 'Auditoria'; Backup = $backup }
+        }
+    }
     'ConvidadoDesligado' = @{
         Titulo    = 'Desabilitar a conta Convidado'
         Descricao = 'Conta Convidado ativa permite acesso sem senha.'
@@ -3632,7 +3660,7 @@ namespace MaisDetect
             {
                 EventLogPropertySelector sel = new EventLogPropertySelector(new string[] {
                     "Event/EventData/Data[@Name='IpAddress']", "Event/EventData/Data[@Name='TargetUserName']",
-                    "Event/EventData/Data[@Name='LogonType']", "Event/EventData/Data[@Name='TargetLogonId']" });
+                    "Event/EventData/Data[@Name='LogonType']", "Event/EventData/Data[@Name='TargetLogonId']", "Event/EventData/Data[@Name='TargetDomainName']" });
                 EventLogWatcher w = new EventLogWatcher(new EventLogQuery("Security", PathType.LogName, xpath));
                 w.EventRecordWritten += delegate(object s, EventRecordWrittenEventArgs e)
                 {
@@ -3645,7 +3673,7 @@ namespace MaisDetect
                     {
                         Interlocked.Increment(ref f.Recebidos);
                         IList<object> v = ((EventLogRecord)e.EventRecord).GetPropertyValues(sel);
-                        GuardarLogon(Convert.ToString(v[0]), Convert.ToString(v[1]), Convert.ToString(v[2]), Hexa(v[3]));
+                        GuardarLogon(Convert.ToString(v[0]), Convert.ToString(v[1]), Convert.ToString(v[2]), Hexa(v[3]), Convert.ToString(v[4]));
                     }
                     catch (Exception ex) { f.Erro = ex.Message; }
                     finally { e.EventRecord.Dispose(); }
@@ -3718,11 +3746,11 @@ namespace MaisDetect
             try { return "0x" + Convert.ToUInt64(v).ToString("x"); } catch { return ""; }
         }
 
-        public void GuardarLogon(string ip, string usuario, string tipo, string logonId)
+        public void GuardarLogon(string ip, string usuario, string tipo, string logonId, string dominio)
         {
             if (String.IsNullOrEmpty(ip) || ip == "-" || ip == "127.0.0.1" || ip == "::1") return;
             long agora = DateTime.Now.Ticks;
-            string[] r = new string[] { ip, usuario, tipo, agora.ToString() };
+            string[] r = new string[] { ip, usuario, tipo, agora.ToString(), dominio ?? "" };
             lock (origem)
             {
                 if (logonId.Length > 0)
@@ -3735,7 +3763,7 @@ namespace MaisDetect
                 recentes.RemoveAll(delegate(string[] x) { return Int64.Parse(x[3]) < corte; });
                 if (recentes.Count < 2000) recentes.Add(r);
                 // Para o histórico basta uma vez a cada 10 minutos por máquina e conta.
-                string k = ip + "|" + usuario;
+                string k = ip + "|" + dominio + "|" + usuario;
                 long ultimo;
                 if (visto.TryGetValue(k, out ultimo) && agora - ultimo < 600 * TimeSpan.TicksPerSecond) return;
                 if (visto.Count > 20000) visto.Clear();
@@ -3744,7 +3772,7 @@ namespace MaisDetect
             if (Logons.Count < MaxFila) Logons.Enqueue(r);
         }
 
-        // { ip, usuário, tipo, ticks } da sessão, ou null
+        // { ip, usuário, tipo, ticks, domínio } da sessão, ou null
         public string[] OrigemLogon(string logonId)
         {
             string[] r;
@@ -3908,7 +3936,8 @@ using System.Security.Cryptography.X509Certificates;
 namespace MaisDetect
 {
     // Olha a tabela de conexões do Windows: quem fala com o serviço de metadados da cloud (4 vezes por segundo),
-    // quem chega da internet nas portas de administração (1 vez por segundo) e quanto cada programa envia para fora (a cada 5 s).
+    // quem chega da internet nas portas de administração (1 vez por segundo), quanto cada programa envia para fora (a cada 5 s)
+    // e quando cada programa abre conexão para fora (4 vezes por segundo; conexão mais curta que isso pode escapar).
     public class VigiaRede : IDisposable
     {
         [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr tabela, ref int tam, bool ordem, int familia, int classe, uint res);
@@ -3931,7 +3960,8 @@ namespace MaisDetect
         public readonly ConcurrentDictionary<string, long> Limites = new ConcurrentDictionary<string, long>();
         readonly HashSet<int> portas;
         readonly long limite;
-        readonly bool verMeta, verPortas, verEnvio;
+        readonly bool verMeta, verPortas, verEnvio, verSaida;
+        public bool VeSaida { get { return verSaida; } }
         readonly Dictionary<string, DateTime> vistos = new Dictionary<string, DateTime>();
         readonly Dictionary<string, Medida> medidas = new Dictionary<string, Medida>();
         readonly Dictionary<string, Envio> envios = new Dictionary<string, Envio>();
@@ -3941,10 +3971,10 @@ namespace MaisDetect
         int memTam = 0;
         int volta = 0;
 
-        public VigiaRede(int[] portasAdmin, long limiteBytes, bool metadados, bool porta, bool envio)
+        public VigiaRede(int[] portasAdmin, long limiteBytes, bool metadados, bool porta, bool envio, bool saida)
         {
             portas = new HashSet<int>(portasAdmin);
-            limite = limiteBytes; verMeta = metadados; verPortas = porta; verEnvio = envio;
+            limite = limiteBytes; verMeta = metadados; verPortas = porta; verEnvio = envio; verSaida = saida;
         }
 
         public void Iniciar()
@@ -4025,10 +4055,11 @@ namespace MaisDetect
                 {
                     volta++;
                     bool umSeg = volta % 4 == 0;
-                    if (verMeta || (umSeg && (verPortas || (verEnvio && volta % 20 == 0))))
+                    if (verMeta || verSaida || (umSeg && (verPortas || (verEnvio && volta % 20 == 0))))
                     {
                         List<Cx> l = Ler();
                         if (verMeta) VerMetadados(l);
+                        if (verSaida && (umSeg || l.Count < 4000)) VerSaidas(l);
                         if (verPortas && umSeg) VerPortas(l);
                         if (verEnvio && volta % 20 == 0) VerEnvio(l);
                     }
@@ -4093,11 +4124,108 @@ namespace MaisDetect
             foreach (string x in velhas) medidas.Remove(x);
         }
 
-        readonly Dictionary<int, string> caminhos = new Dictionary<int, string>();
+        // Caminho do programa, guardado por 1 minuto: o Windows reaproveita os números de processo.
+        readonly Dictionary<int, KeyValuePair<string, DateTime>> caminhos = new Dictionary<int, KeyValuePair<string, DateTime>>();
+        string CaminhoDe(int pid)
+        {
+            KeyValuePair<string, DateTime> v;
+            DateTime agora = DateTime.UtcNow;
+            if (caminhos.TryGetValue(pid, out v) && v.Value > agora) return v.Key;
+            if (caminhos.Count > 2000) caminhos.Clear();
+            string cam = Caminho(pid);
+            caminhos[pid] = new KeyValuePair<string, DateTime>(cam, agora.AddSeconds(60));
+            return cam;
+        }
+
+        // Início das conexões por programa e destino. Estático: a Sentinela refaz a escuta a cada 6 horas e a contagem continua.
+        class Batida { public List<long> Quando = new List<long>(); public long Avisado; }
+        static readonly Dictionary<string, Batida> batidas = new Dictionary<string, Batida>();
+        HashSet<string> abertas;
+
+        void VerSaidas(List<Cx> l)
+        {
+            HashSet<int> escuta = new HashSet<int>();
+            foreach (Cx c in l) if (c.L.Estado == 2) escuta.Add(Porta(c.L.PortaLocal));
+            HashSet<string> agora = new HashSet<string>();
+            foreach (Cx c in l)
+            {
+                uint e = c.L.Estado;
+                if (e < 3 || e == 4 || e > 10 || c.Pid <= 4 || !DeFora(c.L.IpRemoto) || escuta.Contains(Porta(c.L.PortaLocal))) continue;
+                string k = c.Pid + "|" + c.L.PortaLocal + "|" + c.L.IpRemoto + "|" + c.L.PortaRemota;
+                agora.Add(k);
+                if (abertas != null && abertas.Contains(k)) continue;
+                // Na primeira leitura não dá para saber quando cada conexão começou: só vale como uso da internet.
+                Conexao(c.Pid, CaminhoDe(c.Pid), Texto(c.L.IpRemoto) + ":" + Porta(c.L.PortaRemota), abertas == null ? 0 : DateTime.UtcNow.Ticks);
+            }
+            abertas = agora;
+        }
+
+        public void Conexao(int pid, string cam, string destino, long ticks)
+        {
+            if (cam.Length == 0) return;
+            string id = cam.ToLowerInvariant();
+            if (Novo("n" + id, 1440)) Achados.Enqueue(new string[] { "novo", pid.ToString(), cam, destino });
+            if (ticks == 0) return;
+            string[] r = null;
+            lock (batidas)
+            {
+                string k = id + "|" + destino;
+                Batida b;
+                if (!batidas.TryGetValue(k, out b))
+                {
+                    if (batidas.Count > 5000)
+                    {
+                        List<string> velhas = new List<string>();
+                        foreach (KeyValuePair<string, Batida> x in batidas) if (ticks - x.Value.Quando[x.Value.Quando.Count - 1] > TimeSpan.TicksPerHour) velhas.Add(x.Key);
+                        foreach (string x in velhas) batidas.Remove(x);
+                        if (batidas.Count > 5000) batidas.Clear();
+                    }
+                    b = new Batida();
+                    batidas[k] = b;
+                }
+                // Duas conexões juntas contam como uma chamada.
+                if (b.Quando.Count > 0 && ticks - b.Quando[b.Quando.Count - 1] < 2 * TimeSpan.TicksPerSecond) return;
+                b.Quando.Add(ticks);
+                while (b.Quando.Count > 400 || ticks - b.Quando[0] > 7 * TimeSpan.TicksPerHour) b.Quando.RemoveAt(0);
+                if (ticks - b.Avisado < TimeSpan.TicksPerDay) return;
+                r = Ritmo(b.Quando);
+                if (r != null) b.Avisado = ticks;
+            }
+            if (r != null) Achados.Enqueue(new string[] { "batida", pid.ToString(), cam, destino, r[0], r[1], r[2], r[3] });
+        }
+
+        // null = sem ritmo. Senão { quantas, intervalo em segundos, variação em %, minutos do começo ao fim }.
+        // 12 ou mais chamadas em pelo menos 1 hora, de 10 s a 30 min entre elas, com até 15% de variação.
+        // A leitura pode perder uma conexão curta: um intervalo de 2 ou 3 vezes o normal vale como chamada perdida, até 1 em cada 4.
+        public static string[] Ritmo(List<long> q)
+        {
+            int n = q.Count - 1;
+            if (n < 11 || q[n] - q[0] < TimeSpan.TicksPerHour) return null;
+            double[] d = new double[n];
+            for (int i = 0; i < n; i++) d[i] = (q[i + 1] - q[i]) / (double)TimeSpan.TicksPerSecond;
+            double[] o = (double[])d.Clone();
+            Array.Sort(o);
+            double meio = o[n / 2];
+            if (meio < 10 || meio > 1800) return null;
+            int perdidas = 0;
+            double soma = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int k = (int)Math.Round(d[i] / meio);
+                if (k == 2 || k == 3) { d[i] /= k; perdidas++; }
+                soma += d[i];
+            }
+            if (perdidas * 4 > n) return null;
+            double media = soma / n, v = 0;
+            foreach (double x in d) v += (x - media) * (x - media);
+            double desvio = Math.Sqrt(v / n) / media;
+            if (media < 10 || media > 1800 || desvio > 0.15) return null;
+            return new string[] { q.Count.ToString(), ((int)Math.Round(media)).ToString(), ((int)Math.Round(desvio * 100)).ToString(), ((int)((q[n] - q[0]) / TimeSpan.TicksPerMinute)).ToString() };
+        }
+
         public void Somar(int pid, string ip, long bytes)
         {
-            string cam;
-            if (!caminhos.TryGetValue(pid, out cam)) { if (caminhos.Count > 2000) caminhos.Clear(); cam = Caminho(pid); caminhos[pid] = cam; }
+            string cam = CaminhoDe(pid);
             if (cam.Length == 0) return;
             if (uso.Count < 2000 || uso.ContainsKey(cam)) uso.AddOrUpdate(cam, bytes, delegate(string k, long v) { return v + bytes; });
             Envio e;
@@ -5182,7 +5310,7 @@ function Start-MDSentinel {
             }
             foreach ($f in $script:MDLoginSources) { [void]$sent.VigiarLog($f.Nome, $f.Log, $f.XPath) }
             $regEstado = New-MDRuleState
-            if (Test-MDRulesWanted $Policy (@(1..13) + @(38, 40))) {
+            if (Test-MDRulesWanted $Policy $script:MDRegrasLogon) {
                 # Quem entra com senha certa: diz a origem das sessões e quais contas cada máquina já usa.
                 if ($script:MDSentinelModo -eq 'nativo') {
                     $semLocal = "Data[@Name='IpAddress']!='-' and Data[@Name='IpAddress']!='127.0.0.1' and Data[@Name='IpAddress']!='::1'"
@@ -5195,11 +5323,16 @@ function Start-MDSentinel {
                 [void]$sent.VigiarLog('Tarefa nova (4698)', 'Security', '*[System[(EventID=4698)]]')
             }
             if ((Get-MDRuleStage -Id 17 -Policy $Policy) -eq 'Ativado') { [void]$sent.VigiarLog('Defender (5001)', 'Microsoft-Windows-Windows Defender/Operational', '*[System[(EventID=5001)]]') }
+            if (Test-MDDomainController) {
+                if (Test-MDRulesWanted $Policy (54, 55)) { try { Enable-MDDomainAudit $Policy } catch { Write-MDLog "Regras 54 e 55: auditoria do domínio não foi ligada: $($_.Exception.Message)" } }
+                if (Test-MDRulesWanted $Policy (, 54)) { [void]$sent.VigiarLog('Tíquete de serviço (4769)', 'Security', "*[System[(EventID=4769)]] and *[EventData[Data[@Name='TicketEncryptionType']='0x17' or Data[@Name='TicketEncryptionType']='0x18']]") }
+                if (Test-MDRulesWanted $Policy (, 55)) { [void]$sent.VigiarLog('Cópia do diretório (4662)', 'Security', "*[System[(EventID=4662)]] and *[EventData[Data[@Name='AccessMask']='0x100']]") }
+            }
             if ($script:MDSentinelModo -eq 'nativo') {
                 if (Test-MDRulesWanted $Policy (, 33)) { [void]$sent.VigiarLeitura('Arquivo de chave (4663)', "*[System[(EventID=4663)]] and *[EventData[Data[@Name='ObjectType']='File']]", $script:MDChaveLinha) }
-                $q32 = Test-MDRulesWanted $Policy (, 32); $q35 = Test-MDRulesWanted $Policy (, 35); $q39 = Test-MDRulesWanted $Policy (, 39)
-                if ($q32 -or $q35 -or $q39) {
-                    try { $rede = New-Object MaisDetect.VigiaRede -ArgumentList ([int[]]@(Get-MDWatchedAdminPort)), ([long]$script:MDEnvioLimite), $q32, $q35, $q39; $rede.Iniciar() }
+                $q32 = Test-MDRulesWanted $Policy (, 32); $q35 = Test-MDRulesWanted $Policy (, 35); $q39 = Test-MDRulesWanted $Policy (, 39); $q57 = Test-MDRulesWanted $Policy (57, 58)
+                if ($q32 -or $q35 -or $q39 -or $q57) {
+                    try { $rede = New-Object MaisDetect.VigiaRede -ArgumentList ([int[]]@(Get-MDWatchedAdminPort)), ([long]$script:MDEnvioLimite), $q32, $q35, $q39, $q57; $rede.Iniciar() }
                     catch { Write-MDLog "Sentinela: vigia de rede não iniciou: $($_.Exception.Message)" }
                 }
             }
@@ -5287,6 +5420,11 @@ function Start-MDSentinel {
                             if ($fz) { $ultimaDeteccao = "$($ev[0]): $fz"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                             continue
                         }
+                        if ($ev[0] -like 'Tíquete de serviço*' -or $ev[0] -like 'Cópia do diretório*') {
+                            $fz = Invoke-MDDomainEvent -Fonte $ev[0] -XmlTexto $ev[1] -Policy $Policy -Estado $regEstado -Sentinela $sent
+                            if ($fz) { $ultimaDeteccao = "$($ev[0]): $fz"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                            continue
+                        }
                         if ($ev[0] -like 'Arquivo de chave*') {
                             $fz = Invoke-MDKeyFileRead -Evento $ev -Policy $Policy -Estado $regEstado
                             if ($fz) { $ultimaDeteccao = "Chave de acesso lida: $($ev[1]) ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
@@ -5313,7 +5451,7 @@ function Start-MDSentinel {
                             $lg = $sent.ProximoLogon()
                             if ($null -eq $lg) { break }
                             $fz = Invoke-MDLogonRule -Logon $lg -Policy $Policy -Estado $regEstado
-                            if ($fz) { $ultimaDeteccao = "Login de $($lg[0]) depois de várias senhas erradas ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
+                            if ($fz) { $ultimaDeteccao = "Login de $($lg[1]) a partir de $($lg[0]) ($fz)"; $ultimaDeteccaoEm = (Get-Date).ToString('o') }
                         }
                     }
                     foreach ($falha in @(Step-MDFtpLog -SemIp $regEstado.SemIp)) {
@@ -5422,7 +5560,7 @@ function Start-MDSentinel {
                     $proxMinuto = (Get-Date).AddSeconds(60)
                     Set-MDSentinelEtapa 'regras (conferência por minuto)'
                     try { Invoke-MDRuleMinute -Policy $Policy -Estado $regEstado -Sentinela $sent } catch { Write-MDLog "Sentinela: erro na conferência das regras: $($_.Exception.Message)" }
-                    try { Sync-MDNetworkLearning -Rede $rede -Policy $Policy } catch { Write-MDLog "Aprendizado: rede: $($_.Exception.Message)" }
+                    try { Sync-MDNetworkLearning -Rede $rede -Policy $Policy -Estado $regEstado } catch { Write-MDLog "Aprendizado: rede: $($_.Exception.Message)" }
                     if ($minAtivo -and (Get-MDRuleStage -Id 27 -Policy $Policy) -ne 'Desligado') {
                         Set-MDSentinelEtapa 'mineração (processos e conexões)'
                         try {
@@ -8525,6 +8663,13 @@ $script:MDRegras = @(
     @{ Id = 49; Grupo = 'Invasor se escondendo'; Titulo = 'Programa do Windows usado para rodar vírus'; Descricao = 'certutil, rundll32, msiexec, wscript e outros abrindo arquivo estranho'; Acao = 'Pausa o programa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
     @{ Id = 50; Grupo = 'Invasor se escondendo'; Titulo = 'Word, Excel ou PDF abrindo o prompt'; Descricao = 'Sinal de documento infectado'; Acao = 'Pausa o prompt aberto, nunca o Word ou o Excel'; Padrao = 'Ativado'; Gravidade = 'Critico' }
     @{ Id = 51; Grupo = 'Invasor se escondendo'; Titulo = 'Registro de eventos do Windows parado'; Descricao = 'Serviço de logs parado ou registro desligado'; Acao = 'Avisa e religa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 52; Grupo = 'Contas e domínio'; Titulo = 'Login fora do horário ou do lugar de costume'; Descricao = 'Conta entrando pela rede numa hora ou de uma rede que ela nunca usou. Precisa de 14 dias de aprendizado'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 53; Grupo = 'Contas e domínio'; Titulo = 'Conta parada há meses que voltou a entrar'; Descricao = 'Conta sem uso há 90 dias ou mais, como a de um ex-funcionário'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 54; Grupo = 'Contas e domínio'; Titulo = 'Roubo de senhas de contas de serviço (Kerberoasting)'; Descricao = 'Uma conta pedindo tíquetes fracos de 5 ou mais serviços em 10 minutos, para quebrar as senhas depois'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Critico' }
+    @{ Id = 55; Grupo = 'Contas e domínio'; Titulo = 'Cópia das senhas do domínio (DCSync)'; Descricao = 'Alguém que não é controlador de domínio pedindo uma cópia do Active Directory, com as senhas'; Acao = 'Avisa'; Padrao = 'Ativado'; Gravidade = 'Critico' }
+    @{ Id = 56; Grupo = 'Contas e domínio'; Titulo = 'Política de grupo (GPO) alterada'; Descricao = 'Política criada, alterada ou apagada. Invasores usam a GPO para espalhar vírus no domínio inteiro'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 57; Grupo = 'Comportamento da máquina'; Titulo = 'Programa novo falando com a internet'; Descricao = 'Programa sem assinatura, ou em pasta de usuário, que nunca tinha usado a internet aqui. Precisa de 14 dias de aprendizado'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
+    @{ Id = 58; Grupo = 'Comportamento da máquina'; Titulo = 'Programa chamando o mesmo endereço em intervalos regulares'; Descricao = 'Jeito de um vírus pedir ordens ao dono: 12 ou mais chamadas em 1 hora, sempre com o mesmo intervalo'; Acao = 'Avisa'; Padrao = 'Observar'; Gravidade = 'Alerta' }
 )
 $script:MDRegraPorId = @{}
 foreach ($r in $script:MDRegras) { $script:MDRegraPorId[[int]$r.Id] = $r }
@@ -8559,6 +8704,8 @@ function Get-MDRule {
     $pausado = Test-MDPaused $Policy
     $semCentral = Get-MDCentralNote
     $semDefender = @(Get-Service -Name WinDefend -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Running' }).Count -eq 0
+    $semDominio = -not (Test-MDDomainController)
+    $faltaDias = Get-MDLearningLeft
     foreach ($r in $script:MDRegras) {
         $id = [int]$r.Id
         $est = Get-MDRuleStage -Id $id -Policy $Policy
@@ -8568,6 +8715,9 @@ function Get-MDRule {
         elseif ($id -eq 22 -and -not $li) { $nota = 'Sem efeito: as listas estão desligadas na aba Bloqueio.' }
         elseif ($id -in 40, 41, 42 -and $semCentral) { $nota = $semCentral }
         elseif ($pausado -and ($id -in 1, 2, 3, 4, 5, 20, 21, 22, 23, 38, 40, 41)) { $nota = 'Bloqueios parados na aba Bloqueio: por enquanto só avisa.' }
+        elseif ($id -in 54, 55, 56 -and $semDominio) { $nota = 'Só vale em controlador de domínio.' }
+        elseif ($id -eq 52 -and $faltaDias[0] -gt 0) { $nota = "Ainda aprendendo o normal desta máquina: começa a valer em $($faltaDias[0]) dia(s)." }
+        elseif ($id -eq 57 -and $faltaDias[1] -gt 0) { $nota = "Ainda aprendendo quais programas usam a internet aqui: começa a valer em $($faltaDias[1]) dia(s)." }
         elseif ($id -eq 48 -and $semDefender) { $nota = 'Sem efeito: o Defender não está rodando nesta máquina.' }
         $n = 0
         if ($cont.ContainsKey($id)) { $n = [int]$cont[$id] }
@@ -8912,6 +9062,7 @@ function New-MDRuleState {
         Falhas = @{}; Avisos = @{}; Comportamentos = @{}; Logons = @{}; PorMaquina = @{}; HistoricoPronto = $false; HistoricoMudou = $false; Leitura = $null; LeituraEm = [datetime]::MinValue
         Execucoes = @(); Portas = @{}; ProxVarredura = [datetime]::MinValue; Antivirus = @{}; PortProxy = $null; Firewall = $null; LsassPid = 0; Locais = @(); SemIp = $null
         Erros = (New-Object System.Collections.Generic.List[object]); Expostas = @{}; Agentes = $null; ProxChaves = [datetime]::MinValue; Central = $null; AvisosMarca = ''
+        FotoContas = $null; Tickets = @{}; ProxGpo = [datetime]::MinValue; GpoEspera = @{}
         ProxWmi = [datetime]::MinValue; TelaLogin = @{}; ExclusaoCmd = $null; LogParado = 0
     }
     # Silêncios longos (1 aviso por dia) valem mesmo quando a Sentinela reinicia.
@@ -9580,7 +9731,8 @@ function Invoke-MDRuleHit {
         }
     }
     # Comportamento da máquina de origem, para a regra 5 (só com a regra ativada).
-    if ($est -eq 'Ativado' -and $Origem -and -not $SoRegistro) {
+    # Login fora do costume (52 e 53) é estranho, mas não é ataque da máquina: não conta para bloquear.
+    if ($est -eq 'Ativado' -and $Origem -and -not $SoRegistro -and $Regra -notin 52, 53, 56) {
         $grupo = 'programa'
         if ($Regra -in 6, 7, 8, 9, 10) { $grupo = 'execucao' } elseif ($Regra -eq 13) { $grupo = 'varredura' }
         Add-MDBehavior -Estado $Estado -Ip $Origem -Grupo $grupo -Texto $r.Titulo
@@ -9856,6 +10008,7 @@ function Invoke-MDRuleMinute {
     Save-MDSilence $Estado
     Invoke-MDCloudMinute -Policy $Policy -Estado $Estado
     Invoke-MDHideMinute -Policy $Policy -Estado $Estado
+    Invoke-MDAccountMinute -Policy $Policy -Estado $Estado
     try { Invoke-MDLearningMinute -Policy $Policy } catch { Write-MDLog "Aprendizado: $($_.Exception.Message)" }
     foreach ($k in @($Estado.Falhas.Keys)) { $l = $Estado.Falhas[$k]; if ($l.Count -eq 0 -or ($agora - $l[$l.Count - 1].Quando).TotalMinutes -gt 15) { $Estado.Falhas.Remove($k) } }
 
@@ -9906,9 +10059,12 @@ function Invoke-MDRuleMinute {
     } catch { Write-MDLog "Regra 17: $($_.Exception.Message)" }
 }
 
+# Regras que precisam saber quem entrou com senha certa (evento 4624).
+$script:MDRegrasLogon = @(1..13) + @(38, 40, 52, 53)
+
 function Get-MDRuleSignature([object]$Policy) {
     # O que a Sentinela precisa escutar. Se mudar, ela refaz as assinaturas dos logs do Windows.
-    return (@((Test-MDRulesWanted $Policy (@(1..13) + @(38, 40))), (Test-MDRulesWanted $Policy (6, 10)), (Test-MDRulesWanted $Policy (9, 44)), ((Get-MDRuleStage -Id 17 -Policy $Policy) -eq 'Ativado'), (Test-MDRulesWanted $Policy (@(6, 7, 8, 11, 12, 32, 33, 34, 36, 37, 39, 47, 48, 49, 50, 51) + (14..19))), (Test-MDRulesWanted $Policy (, 32)), (Test-MDRulesWanted $Policy (, 33)), (Test-MDRulesWanted $Policy (, 35)), (Test-MDRulesWanted $Policy (, 39))) -join ',')
+    return (@((Test-MDRulesWanted $Policy $script:MDRegrasLogon), (Test-MDRulesWanted $Policy (, 54)), (Test-MDRulesWanted $Policy (, 55)), (Test-MDRulesWanted $Policy (57, 58)), (Test-MDRulesWanted $Policy (6, 10)), (Test-MDRulesWanted $Policy (9, 44)), ((Get-MDRuleStage -Id 17 -Policy $Policy) -eq 'Ativado'), (Test-MDRulesWanted $Policy (@(6, 7, 8, 11, 12, 32, 33, 34, 36, 37, 39, 47, 48, 49, 50, 51) + (14..19))), (Test-MDRulesWanted $Policy (, 32)), (Test-MDRulesWanted $Policy (, 33)), (Test-MDRulesWanted $Policy (, 35)), (Test-MDRulesWanted $Policy (, 39))) -join ',')
 }
 
 function Enable-MDTaskAudit([object]$Policy) {
@@ -9959,7 +10115,7 @@ function Invoke-MDLoginRule {
 }
 
 function Invoke-MDLogonRule {
-    # Entrada com senha certa { ip, usuário, tipo }: regra 38, entrada nova para a Central (regra 40) e histórico de contas.
+    # Entrada com senha certa { ip, usuário, tipo, ticks, domínio }: regras 38, 52 e 53, entrada nova para a Central (regra 40) e histórico de contas.
     param([string[]]$Logon, [object]$Policy, [hashtable]$Estado)
     $feito = ''
     $d = $null
@@ -9970,6 +10126,8 @@ function Invoke-MDLogonRule {
         $Estado.Central.Logons.Add([pscustomobject]@{ Conta = $u; Ip = $ip; Tipo = [string]$Logon[2] })
     }
     Add-MDKnownLogon -Estado $Estado -Ip $Logon[0] -Usuario $Logon[1]
+    # Antes de aprender: o login de agora ainda não é costume.
+    try { $feito = Invoke-MDAccountHabit -Logon $Logon -Ip $ip -Policy $Policy -Estado $Estado } catch { Write-MDLog "Regras 52 e 53: $($_.Exception.Message)" }
     try { Add-MDBehaviorSample -Tipo Logon -Conta $Logon[1] -Ip $ip } catch { }
     if ($d) { $feito = Invoke-MDLogonAfterErrors -Decisao $d -Policy $Policy -Estado $Estado }
     return $feito
@@ -10113,6 +10271,8 @@ function Invoke-MDNetworkFinding {
     $id = [int]$Achado[1]; $cam = [string]$Achado[2]
     $nome = $cam.Split('\')[-1]
     $base = ($nome -replace '(?i)\.exe$', '').ToLower()
+    if ($Achado[0] -eq 'novo') { return (Invoke-MDNewInternet -Caminho $cam -Destino $Achado[3] -Policy $Policy -Estado $Estado) }
+    if ($Achado[0] -eq 'batida') { return (Invoke-MDRegularCall -Achado $Achado -Policy $Policy -Estado $Estado) }
     if ($Achado[0] -eq 'meta') {
         if ($cam -match $script:MDAgenteCaminho) { return '' }
         $interp = $script:MDInterpretador -contains $base
@@ -11317,7 +11477,7 @@ $script:MDPerfil = $null
 $script:MDPerfilSalvo = [datetime]::MinValue
 
 function New-MDBehaviorState {
-    return @{ Inicio = (Get-Date).ToString('yyyy-MM-dd'); Dias = @{}; Programas = @{}; Contas = @{}; Envio = @{}; Mudou = $true }
+    return @{ Inicio = (Get-Date).ToString('yyyy-MM-dd'); Dias = @{}; Programas = @{}; Contas = @{}; Envio = @{}; RedeDesde = ''; RedeUltimo = ''; Mudou = $true }
 }
 
 function Read-MDBehaviorProfile {
@@ -11331,6 +11491,7 @@ function Read-MDBehaviorProfile {
         if ($txt.Length -lt 1500000) { $j = $txt | ConvertFrom-Json } else { $j = ConvertFrom-MDBigJson $txt }   # o ConvertFrom-Json antigo para em 2 MB
         if (-not ([string]$j.Inicio -match '^\d{4}-\d\d-\d\d$')) { throw 'sem data de início' }
         $s.Inicio = [string]$j.Inicio
+        $s.RedeDesde = [string](Get-MDField $j 'RedeDesde'); $s.RedeUltimo = [string](Get-MDField $j 'RedeUltimo')
         foreach ($d in @($j.Dias)) { if ($d) { $s.Dias[[string]$d] = $true } }
         foreach ($p in @($j.Programas)) { if ($p) { $s.Programas[([string]$p.Caminho).ToLower()] = @{ Caminho = [string]$p.Caminho; Primeiro = [string]$p.Primeiro; Ultimo = [string]$p.Ultimo; Dias = [int]$p.Dias; Internet = [bool]$p.Internet } } }
         foreach ($c in @($j.Contas)) {
@@ -11428,7 +11589,7 @@ function Save-MDBehaviorProfile {
         $ct.Add([pscustomobject]@{ Conta = $k; Horas = $c.Horas; DiasSemana = $c.DiasSemana; Origens = $or; Ultimo = $c.Ultimo })
     }
     $dias = [string[]]@($s.Dias.Keys | Sort-Object)
-    $o = [pscustomobject]@{ Versao = 1; Inicio = $s.Inicio; Dias = $dias; Programas = $pr.ToArray(); Contas = $ct.ToArray(); Envio = $env1.ToArray() }
+    $o = [pscustomobject]@{ Versao = 1; Inicio = $s.Inicio; RedeDesde = $s.RedeDesde; RedeUltimo = $s.RedeUltimo; Dias = $dias; Programas = $pr.ToArray(); Contas = $ct.ToArray(); Envio = $env1.ToArray() }
     $arq = Join-Path (Get-MDRegistroFolder) 'comportamento.json'
     [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
     Move-MDFileInto "$arq.novo" $arq
@@ -11591,11 +11752,18 @@ function Get-MDUploadLimit {
 
 function Sync-MDNetworkLearning {
     # Uma vez por minuto: tira do vigia de rede quanto cada programa enviou e entrega os limites próprios que valem agora.
-    param([object]$Rede, [object]$Policy)
+    param([object]$Rede, [object]$Policy, [hashtable]$Estado)
     if (-not $Rede) { return }
+    if ($Rede.VeSaida) {
+        # A regra 57 só vale depois de 14 dias vendo quem usa a internet. Muito tempo sem ver recomeça a contagem.
+        $s = Get-MDBehaviorProfile; $hoje = (Get-Date).ToString('yyyy-MM-dd')
+        if (-not $s.RedeDesde -or $s.RedeUltimo -lt (Get-Date).AddDays(-14).ToString('yyyy-MM-dd')) { $s.RedeDesde = $hoje; $s.Mudou = $true }
+        if ($s.RedeUltimo -ne $hoje) { $s.RedeUltimo = $hoje; $s.Mudou = $true }
+    }
     for ($i = 0; $i -lt 2000; $i++) {
         $u = $Rede.ProximoUso()
         if ($null -eq $u) { break }
+        if ($Estado) { [void](Invoke-MDNewInternet -Caminho $u[0] -Policy $Policy -Estado $Estado) }
         Add-MDBehaviorSample -Tipo Internet -Caminho $u[0]
         if ([long]$u[1] -gt 0) { Add-MDBehaviorSample -Tipo Envio -Caminho $u[0] -Bytes ([long]$u[1]) }
     }
@@ -11861,6 +12029,429 @@ function Invoke-MDLearningMinute {
     $script:MDRecomendaProx = (Get-Date).AddHours(24)
     if ($primeira) { $script:MDRecomendaProx = (Get-Date).AddMinutes(20); return }   # Windows acabou de ligar: deixa assentar
     [void](Update-MDRecommendation -Perfil $s -Policy $Policy)
+}
+
+# ---------------------------------------------------------------------------
+# 23) Contas e domínio (52 a 56) e comportamento da máquina (57 e 58)
+# ---------------------------------------------------------------------------
+
+$script:MDEhControlador = $null
+$script:MDContasServico = $null
+$script:MDContasServicoEm = [datetime]::MinValue
+$script:MDControladores = $null
+$script:MDControladoresEm = [datetime]::MinValue
+$script:MDContaParadaDias = 90
+$script:MDNavegadores = '(?i)^(chrome|msedge|msedgewebview2|firefox|opera|brave|vivaldi|iexplore|chromium)$'
+$script:MDInterpretadorRede = @('cmd', 'powershell', 'pwsh', 'cscript', 'wscript', 'mshta', 'rundll32', 'regsvr32', 'certutil', 'bitsadmin', 'msbuild', 'installutil')
+$script:MDPortasEmail = @('25', '110', '143', '465', '587', '993', '995')
+
+function Test-MDDomainController {
+    if ($null -eq $script:MDEhControlador) {
+        $script:MDEhControlador = $false
+        try { $script:MDEhControlador = ([string](Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions' 'ProductType').Valor -eq 'LanmanNT') } catch { }
+    }
+    return $script:MDEhControlador
+}
+
+function Enable-MDDomainAudit([object]$Policy) {
+    # Auditorias das regras 54 e 55, só em controlador de domínio. Uma vez cada: se a pessoa desfizer em Correções, não insiste.
+    if (-not (Test-MDDomainController)) { return }
+    $ja = @(Get-MDAction -Status Todas | Where-Object { $_.Tipo -eq 'Reforco' } | ForEach-Object { ([string]$_.Alvo).Split(' ')[0] })
+    foreach ($x in @(@(54, 'AuditoriaKerberos'), @(55, 'AuditoriaDiretorio'))) {
+        if ($ja -contains $x[1] -or (Get-MDRuleStage -Id $x[0] -Policy $Policy) -eq 'Desligado') { continue }
+        Set-MDHardening -Reforco $x[1] -Policy $Policy -Confirm:$false -ErrorAction Stop | Out-Null
+    }
+}
+
+# --- 52 e 53: logins ----------------------------------------------------------
+
+function Get-MDDaysLeft([string]$Inicio, [int]$Ligada) {
+    # Dias que faltam para o aprendizado valer: 14 corridos e a máquina ligada em 10 deles.
+    if ($Inicio -notmatch '^\d{4}-\d\d-\d\d$') { return $script:MDAprendeDias }
+    $ini = [datetime]::ParseExact($Inicio, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    return [int][Math]::Max(0, [Math]::Max($script:MDAprendeDias - [int]((Get-Date).Date - $ini).TotalDays, $script:MDAprendeLigada - $Ligada))
+}
+
+function Test-MDProfileReady([hashtable]$Perfil, [switch]$Rede) {
+    if ((Get-MDDaysLeft $Perfil.Inicio $Perfil.Dias.Count) -gt 0) { return $false }
+    if ($Rede) { return ((Get-MDDaysLeft ([string]$Perfil.RedeDesde) $script:MDAprendeLigada) -eq 0) }
+    return $true
+}
+
+function Get-MDLearningLeft {
+    # Quantos dias faltam para as regras 52 e 57, para a tela Regras.
+    try {
+        $p = $script:MDPerfil
+        if ($null -eq $p) { $p = Read-MDBehaviorProfile }
+        $a = Get-MDDaysLeft $p.Inicio $p.Dias.Count
+        return @($a, [Math]::Max($a, (Get-MDDaysLeft ([string]$p.RedeDesde) $script:MDAprendeLigada)))
+    } catch { return @(0, 0) }
+}
+
+function Get-MDNetworkOf([string]$Ip) {
+    # Rede de onde veio: /24 na rede interna, /16 na internet.
+    if ($Ip.IndexOf(':') -ge 0) { return ((@($Ip.ToLower().Split(':')) | Select-Object -First 3) -join ':') }
+    $p = $Ip.Split('.')
+    if ($p.Length -ne 4) { return $Ip }
+    if (Test-MDPrivateIp $Ip) { return "$($p[0]).$($p[1]).$($p[2])" }
+    return "$($p[0]).$($p[1])"
+}
+
+function Get-MDServiceAccount {
+    # Contas que rodam serviços nesta máquina: entram a qualquer hora, então não têm costume.
+    if ($null -ne $script:MDContasServico -and ((Get-Date) - $script:MDContasServicoEm).TotalHours -lt 6) { return $script:MDContasServico }
+    $h = @{}
+    try { foreach ($s in @(Get-CimInstance Win32_Service -Property StartName -OperationTimeoutSec 15 -ErrorAction Stop)) { $k = ConvertTo-MDAccountKey ([string]$s.StartName); if ($k) { $h[$k] = $true } } } catch { }
+    $script:MDContasServico = $h; $script:MDContasServicoEm = Get-Date
+    return $h
+}
+
+function Test-MDLogonHabit {
+    <#
+        Regra 52: compara o login com o que a conta costuma fazer. Devolve os motivos, @{ Tipo; Texto }.
+        Só com o aprendizado pronto e 10 logins ou mais da conta.
+    #>
+    param([string]$Conta, [string]$Ip, [datetime]$Quando, [hashtable]$Perfil, [string[]]$Locais = @())
+    if (-not $Perfil.Contas.ContainsKey($Conta) -or -not (Test-MDProfileReady $Perfil)) { return @() }
+    $c = $Perfil.Contas[$Conta]
+    $total = 0; foreach ($n in $c.Horas) { $total += $n }
+    if ($total -lt 10 -or $c.Horas.Count -lt 24) { return @() }
+    $r = @()
+    $h = $Quando.Hour
+    if ($c.Horas[$h] -eq 0 -and $c.Horas[($h + 1) % 24] -eq 0 -and $c.Horas[($h + 23) % 24] -eq 0) {
+        $j = Get-MDHourWindow ([int[]]@(0..23 | Where-Object { $c.Horas[$_] -gt 0 }))
+        $r += @{ Tipo = 'hora'; Texto = "a conta $Conta entrou às $($Quando.ToString('HH:mm')), hora em que nunca entra"; Detalhe = "Costuma entrar entre $($j[0])h e $(($j[0] + $j[1]) % 24)h." }
+    }
+    if ($Ip -and $Locais -notcontains $Ip -and $c.Origens.Count -gt 0) {
+        $rede = Get-MDNetworkOf $Ip
+        $sabe = $false
+        foreach ($o in $c.Origens.Keys) { if ((Get-MDNetworkOf $o) -eq $rede) { $sabe = $true; break } }
+        if (-not $sabe) { $r += @{ Tipo = 'lugar'; Texto = "a conta $Conta entrou de uma rede de onde nunca tinha entrado"; Detalhe = 'Se a pessoa mudou de lugar ou de internet, é normal.' } }
+    }
+    return $r
+}
+
+function Invoke-MDAccountHabit {
+    # Regras 52 e 53, com a entrada { ip, usuário, tipo, ticks, domínio }. Chamar antes de o login entrar no aprendizado.
+    param([string[]]$Logon, [string]$Ip, [object]$Policy, [hashtable]$Estado, [datetime]$Quando = [datetime]::MinValue)
+    $u = ConvertTo-MDAccountKey $Logon[1]
+    if (-not $u -or $u.EndsWith('$') -or $u -eq 'anonymous logon') { return '' }
+    $dom = ''
+    if ($Logon.Length -gt 4) { $dom = [string]$Logon[4] }
+    if ($dom -in 'Window Manager', 'Font Driver Host') { return '' }
+    if ($Quando -eq [datetime]::MinValue) { $Quando = Get-Date; if ($Logon.Length -gt 3 -and $Logon[3]) { $Quando = New-Object datetime ([long]$Logon[3]) } }
+    $feito = ''
+    $dono = $Logon[1]
+    if ($dom -and $dono.IndexOf('\') -lt 0 -and $dono.IndexOf('@') -lt 0) { $dono = "$dom\$dono" }
+    $perfil = Get-MDBehaviorProfile
+    if ((Get-MDRuleStage -Id 53 -Policy $Policy) -ne 'Desligado') {
+        # A foto diz de contas desta máquina (ou do domínio, no controlador). Conta de fora com o mesmo nome não serve.
+        $ult = ''
+        if ((Test-MDDomainController) -or $dom -eq $env:COMPUTERNAME) { $ult = [string](Get-MDLastLogonPhoto $Estado).Contas[$u] }
+        if ($ult) {
+            if ($perfil.Contas.ContainsKey($u) -and [string]$perfil.Contas[$u].Ultimo -gt $ult) { $ult = [string]$perfil.Contas[$u].Ultimo }
+            $d = [datetime]::ParseExact($ult, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+            $dias = [int]($Quando.Date - $d).TotalDays
+            if ($dias -ge $script:MDContaParadaDias) {
+                $feito = Invoke-MDRuleHit -Regra 53 -Policy $Policy -Estado $Estado -Texto "a conta $u, parada há $dias dias, voltou a entrar" -Detalhe "Último uso antes deste: $($d.ToString('dd/MM/yyyy')). Se for de quem saiu da empresa, desabilite a conta e troque a senha." -Origem $Ip -Usuario $dono -Chave $u -Silencio 1440
+            }
+        }
+    }
+    if ((Get-MDRuleStage -Id 52 -Policy $Policy) -ne 'Desligado') {
+        $m = @(Test-MDLogonHabit -Conta $u -Ip $Ip -Quando $Quando -Perfil $perfil -Locais $Estado.Locais)
+        if ($m.Count -gt 0 -and $u -notmatch '^(svc|srv|sql|service|servico)[-_.]' -and -not (Get-MDServiceAccount).ContainsKey($u)) {
+            foreach ($x in $m) {
+                $f = Invoke-MDRuleHit -Regra 52 -Policy $Policy -Estado $Estado -Texto $x.Texto -Detalhe $x.Detalhe -Origem $Ip -Usuario $dono -Chave "$u|$($x.Tipo)" -Silencio 1440
+                if ($f) { $feito = $f }
+            }
+        }
+    }
+    return $feito
+}
+
+function Get-MDLastLogonPhoto([hashtable]$Estado) {
+    # Último login de cada conta parada, como estava na última foto. O Windows apaga essa informação no próprio login, por isso a foto vem antes.
+    if ($null -ne $Estado.FotoContas) { return $Estado.FotoContas }
+    $f = @{ Dia = ''; Contas = @{} }
+    $arq = Join-Path (Get-MDRegistroFolder) 'contas-ultimo.json'
+    if (Test-Path -LiteralPath $arq) {
+        try {
+            $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            $f.Dia = [string]$j.Dia
+            foreach ($c in @($j.Contas)) { if ($c -and [string]$c.Ultimo -match '^\d{4}-\d\d-\d\d$') { $f.Contas[[string]$c.Conta] = [string]$c.Ultimo } }
+        } catch { Write-MDLog "Regra 53: foto das contas ilegível, tirando outra: $($_.Exception.Message)" }
+    }
+    $Estado.FotoContas = $f
+    return $f
+}
+
+function Read-MDLastLogon {
+    # { conta = último login }. No controlador, o domínio inteiro (o Windows atualiza esse campo com até 14 dias de atraso).
+    $h = @{}
+    if (Test-MDDomainController) {
+        $b = New-Object DirectoryServices.DirectorySearcher('(&(objectCategory=person)(objectClass=user)(lastLogonTimestamp=*))')
+        $b.PageSize = 500; $b.ClientTimeout = [TimeSpan]::FromSeconds(60)
+        foreach ($p in 'sAMAccountName', 'lastLogonTimestamp') { [void]$b.PropertiesToLoad.Add($p) }
+        $res = $b.FindAll()
+        try { foreach ($r in $res) { $h[([string]$r.Properties['samaccountname'][0]).ToLower()] = [datetime]::FromFileTime([long]$r.Properties['lastlogontimestamp'][0]) } } finally { $res.Dispose(); $b.Dispose() }
+        return $h
+    }
+    $m = [ADSI]"WinNT://$env:COMPUTERNAME,computer"
+    [void]$m.Children.SchemaFilter.Add('user')
+    foreach ($u in $m.Children) {
+        # Conta que nunca entrou não tem data.
+        try { $q = $u.Properties['LastLogin'].Value; if ($q) { $h[([string]$u.Name.Value).ToLower()] = [datetime]$q } } catch { }
+    }
+    return $h
+}
+
+function Update-MDLastLogonPhoto([hashtable]$Estado) {
+    $f = Get-MDLastLogonPhoto $Estado
+    $hoje = (Get-Date).ToString('yyyy-MM-dd')
+    if ($f.Dia -eq $hoje) { return }
+    $f.Dia = $hoje   # se falhar, tenta de novo amanhã com a foto velha
+    $corte = (Get-Date).AddDays(-60)
+    $nova = @{}
+    foreach ($p in (Read-MDLastLogon).GetEnumerator()) { if ($p.Value -lt $corte -and $p.Value.Year -gt 1970) { $nova[$p.Key] = $p.Value.ToString('yyyy-MM-dd') } }
+    $f.Contas = $nova
+    $l = @($nova.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Conta = $_; Ultimo = $nova[$_] } })
+    $arq = Join-Path (Get-MDRegistroFolder) 'contas-ultimo.json'
+    [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject ([pscustomobject]@{ Dia = $hoje; Contas = $l }) -Depth 4 -Compress), (New-Object Text.UTF8Encoding($false)))
+    Move-MDFileInto "$arq.novo" $arq
+}
+
+# --- 54 e 55: eventos do controlador de domínio --------------------------------
+
+function Get-MDDomainControllerName([switch]$DeNovo) {
+    # Contas de máquina dos controladores (grupos 516 e 521). $null = não deu para ler agora.
+    $idade = ((Get-Date) - $script:MDControladoresEm).TotalMinutes
+    if ($null -ne $script:MDControladores -and $idade -lt 60 -and -not ($DeNovo -and $idade -ge 1)) { return $script:MDControladores }
+    try {
+        $h = @{ "$env:COMPUTERNAME$".ToLower() = $true }
+        $b = New-Object DirectoryServices.DirectorySearcher('(&(objectCategory=computer)(|(primaryGroupID=516)(primaryGroupID=521)))')
+        $b.PageSize = 500; $b.ClientTimeout = [TimeSpan]::FromSeconds(20)
+        [void]$b.PropertiesToLoad.Add('sAMAccountName')
+        $res = $b.FindAll()
+        try { foreach ($r in $res) { $h[([string]$r.Properties['samaccountname'][0]).ToLower()] = $true } } finally { $res.Dispose(); $b.Dispose() }
+        $script:MDControladores = $h; $script:MDControladoresEm = Get-Date
+    } catch { Write-MDLog "Regra 55: lista de controladores não foi lida: $($_.Exception.Message)" }
+    return $script:MDControladores
+}
+
+function Invoke-MDDomainEvent {
+    # Eventos 4769 (tíquete de serviço, regra 54) e 4662 (cópia do diretório, regra 55).
+    param([string]$Fonte, [string]$XmlTexto, [object]$Policy, [hashtable]$Estado, [object]$Sentinela)
+    $d = Read-MDEventData $XmlTexto
+    if ($Fonte -like 'Tíquete*') {
+        $serv = ([string]$d['ServiceName']).ToLower()
+        if ([string]$d['TicketEncryptionType'] -notin '0x17', '0x18' -or [string]$d['Status'] -notin '0x0', '0x00000000' -or -not $serv -or $serv.EndsWith('$') -or $serv -like 'krbtgt*') { return '' }
+        $conta = ConvertTo-MDAccountKey ([string]$d['TargetUserName'])
+        if (-not $conta) { return '' }
+        $agora = Get-Date; $corte = $agora.AddMinutes(-10)
+        $l = @(@($Estado.Tickets[$conta]) | Where-Object { $_ -and $_.Quando -gt $corte -and $_.Servico -ne $serv }) + @{ Servico = $serv; Quando = $agora }
+        $Estado.Tickets[$conta] = $l
+        if ($l.Count -lt 5) { return '' }
+        $Estado.Tickets.Remove($conta)
+        $ip = ConvertTo-MDCleanIp ([string]$d['IpAddress'])
+        if (-not $ip -or @($Estado.Locais) -contains $ip) { $ip = '' }
+        $quais = (@($l | ForEach-Object { $_.Servico }) | Select-Object -First 8) -join ', '
+        return (Invoke-MDRuleHit -Regra 54 -Policy $Policy -Estado $Estado -Texto "a conta $conta pediu tíquetes fracos (RC4) de $($l.Count) contas de serviço em menos de 10 minutos" `
+                -Detalhe "Serviços: $quais. É o jeito de levar as senhas dessas contas para quebrar fora daqui. Se não foi varredura da sua equipe, troque a senha delas por uma longa." -Origem $ip -Usuario ([string]$d['TargetUserName']) -Chave $conta -Silencio 360 -Alvo "conta|$conta")
+    }
+    $prop = ([string]$d['Properties']).ToLower()
+    $senhas = $prop -match '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c'
+    if (-not $senhas -and $prop -notmatch '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2') { return '' }
+    $nome = [string]$d['SubjectUserName']; $sid = [string]$d['SubjectUserSid']
+    if (-not $nome -or $sid -eq 'S-1-5-18') { return '' }
+    if ($nome.EndsWith('$')) {
+        $dc = Get-MDDomainControllerName
+        if ($dc -and -not $dc.ContainsKey($nome.ToLower())) { $dc = Get-MDDomainControllerName -DeNovo }
+        # Sem a lista não dá para saber se é um controlador: não acusa.
+        if (-not $dc -or $dc.ContainsKey($nome.ToLower())) { return '' }
+    }
+    $orig = Find-MDLogonOrigin -Sentinela $Sentinela -LogonId ([string]$d['SubjectLogonId']) -Estado $Estado
+    $quem = "$($d['SubjectDomainName'])\$nome"
+    if ($nome -match '^(?i)(MSOL_|AAD_|ADSyncMSA)') {
+        return (Invoke-MDRuleHit -Regra 55 -Policy $Policy -Estado $Estado -Texto "a conta $nome copia as senhas do domínio" -Detalhe 'O nome é o do Microsoft Entra Connect, que faz isso para sincronizar com a nuvem. Se vocês usam essa sincronização, é normal e este aviso não se repete. Se não usam, é ataque.' -Gravidade 'Alerta' -Origem $orig -Usuario $quem -Chave "entra|$($nome.ToLower())" -Silencio 525600)
+    }
+    if (-not $senhas) {
+        # Só a permissão de ler mudanças, sem as senhas: SharePoint e ferramentas de inventário fazem isso.
+        return (Invoke-MDRuleHit -Regra 55 -Policy $Policy -Estado $Estado -Texto "a conta $nome pediu as mudanças do domínio como se fosse um controlador" -Detalhe 'Este pedido não inclui senhas. SharePoint e inventário podem fazer isso; confira se a conta é de uma ferramenta de vocês.' -Gravidade 'Alerta' -Origem $orig -Usuario $quem -Chave "mudancas|$($nome.ToLower())" -Silencio 10080)
+    }
+    return (Invoke-MDRuleHit -Regra 55 -Policy $Policy -Estado $Estado -Texto "a conta $nome pediu a cópia das senhas do domínio (DCSync)" -Detalhe 'Só controladores fazem isso. Desabilite a conta, troque a senha dos administradores e troque duas vezes a senha da conta krbtgt.' -Origem $orig -Usuario $quem -Chave "$($nome.ToLower())|$orig" -Silencio 60)
+}
+
+# --- 56: políticas de grupo ------------------------------------------------------
+
+function Get-MDSysvolPolicy {
+    # Políticas do SYSVOL: { guid = @{ Versao; Data } }, com a data do arquivo mais novo. $null = pasta indisponível.
+    param([string]$Raiz = '')
+    if (-not $Raiz) { $Raiz = [string](Get-MDRegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters' 'SysVol').Valor }
+    if (-not $Raiz -or -not [IO.Directory]::Exists($Raiz)) { return $null }
+    $h = @{}
+    foreach ($dom in [IO.Directory]::GetDirectories($Raiz)) {
+        $pol = Join-Path $dom 'Policies'
+        if (-not [IO.Directory]::Exists($pol)) { continue }
+        foreach ($g in [IO.Directory]::GetDirectories($pol)) {
+            $id = [IO.Path]::GetFileName($g).ToUpper()
+            if ($id -notmatch '^\{[0-9A-F-]{36}\}$') { continue }
+            $h[$id] = $null   # existe, mesmo que não dê para ler agora
+            try {
+                $ini = Join-Path $g 'gpt.ini'
+                if (-not [IO.File]::Exists($ini)) { $ini = Join-Path $g 'GPT.INI' }
+                if ([IO.File]::ReadAllText($ini) -notmatch '(?im)^\s*Version\s*=\s*(\d+)') { continue }
+                $ver = [long]$Matches[1]
+                $data = [long]0
+                foreach ($f in [IO.Directory]::GetFiles($g, '*', [IO.SearchOption]::AllDirectories)) { $q = [IO.File]::GetLastWriteTimeUtc($f).Ticks; if ($q -gt $data) { $data = $q } }
+                $h[$id] = @{ Versao = $ver; Data = $data }
+            } catch { }
+        }
+    }
+    if ($h.Count -eq 0) { return $null }
+    return $h
+}
+
+function Get-MDGpoName([string]$Id) {
+    try {
+        $dn = [string]([ADSI]'LDAP://RootDSE').Properties['defaultNamingContext'].Value
+        $n = [string]([ADSI]"LDAP://CN=$Id,CN=Policies,CN=System,$dn").Properties['displayName'].Value
+        if ($n) { return $n }
+    } catch { }
+    return $Id
+}
+
+function Get-MDGpoAuthor([string]$Id) {
+    # Quem mexeu, se a auditoria de mudanças do diretório (5136) estiver ligada.
+    try {
+        $x = "*[System[(EventID=5136) and TimeCreated[timediff(@SystemTime) <= 1800000]]] and *[EventData[Data[@Name='ObjectClass']='groupPolicyContainer']]"
+        foreach ($e in @(Get-WinEvent -LogName Security -FilterXPath $x -MaxEvents 50 -ErrorAction Stop)) {
+            $d = Read-MDEventData $e.ToXml()
+            if (([string]$d['ObjectDN']).ToUpper().Contains($Id)) { return "$($d['SubjectDomainName'])\$($d['SubjectUserName'])" }
+        }
+    } catch { }
+    return ''
+}
+
+function Get-MDOwnGpo {
+    # Última política gravada pela Implantação em rede: só esta versão, desta política, não é novidade.
+    $arq = Join-Path (Get-MDDataPath) 'gpo-propria.json'
+    if (-not [IO.File]::Exists($arq)) { return $null }
+    try { return ([IO.File]::ReadAllText($arq) | ConvertFrom-Json) } catch { return $null }
+}
+
+function Invoke-MDGpoMinute {
+    param([object]$Policy, [hashtable]$Estado)
+    if ((Get-Date) -lt $Estado.ProxGpo -or -not (Test-MDDomainController) -or (Get-MDRuleStage -Id 56 -Policy $Policy) -eq 'Desligado') { return }
+    $Estado.ProxGpo = (Get-Date).AddMinutes(5)
+    $minha = Get-MDOwnGpo
+    if ($minha -and [bool]$minha.Gravando -and ([datetime]::UtcNow.Ticks - [long]$minha.Em) -lt 10 * [TimeSpan]::TicksPerMinute) { $Estado.ProxGpo = (Get-Date).AddMinutes(1); return }
+    $tem = Get-MDSysvolPolicy
+    if ($null -eq $tem) { return }
+    $lida = Read-MDBase 'gpo'
+    $base = @{}
+    if ($lida) { foreach ($k in $lida.Keys) { $p = $k.Split('|'); if ($p.Length -eq 3) { $base[$p[0]] = @{ Versao = [long]$p[1]; Data = [long]$p[2] } } } }
+    $mudou = ($null -eq $lida)
+    foreach ($id in @($tem.Keys)) {
+        $n = $tem[$id]
+        if ($null -eq $n) { continue }
+        $v = $base[$id]
+        if ($v -and $v.Versao -eq $n.Versao -and $v.Data -eq $n.Data) { $Estado.GpoEspera.Remove($id); continue }
+        # Arquivo novo com a mesma versão: o editor grava os arquivos antes da versão, então espera mais uma conferência.
+        if ($v -and $v.Versao -eq $n.Versao -and -not $Estado.GpoEspera.ContainsKey($id)) { $Estado.GpoEspera[$id] = $true; continue }
+        $Estado.GpoEspera.Remove($id)
+        $base[$id] = $n; $mudou = $true
+        if ($null -eq $lida) { continue }
+        if ($minha -and ([string]$minha.Id).Trim('{}') -eq $id.Trim('{}') -and [long]$minha.Versao -eq $n.Versao -and $n.Data -le [long]$minha.Em + 2 * [TimeSpan]::TicksPerMinute) { Write-MDLog "Regra 56: política da Implantação em rede gravada (versão $($n.Versao))."; continue }
+        $nome = Get-MDGpoName $id
+        $oque = 'foi alterada'
+        $det = ''
+        if (-not $v) { $oque = 'foi criada' }
+        elseif ($v.Versao -eq $n.Versao) { $det = 'Os arquivos mudaram sem a versão mudar, o que o editor de políticas não faz. ' }
+        elseif (($v.Versao -band 0xFFFF) -ne ($n.Versao -band 0xFFFF)) { $det = 'Mudou a parte que vale para os computadores. ' }
+        else { $det = 'Mudou a parte que vale para os usuários. ' }
+        $quem = Get-MDGpoAuthor $id
+        if (-not $quem) { $det += 'O Windows não registrou quem fez. ' }
+        [void](Invoke-MDRuleHit -Regra 56 -Policy $Policy -Estado $Estado -Texto "a política de grupo '$nome' $oque" -Detalhe "${det}Se ninguém da equipe fez isso, confira a política agora: ela vale para as máquinas do domínio. Pasta: $id" -Usuario $quem -Chave $id -Silencio 30)
+    }
+    foreach ($id in @($base.Keys)) {
+        if ($tem.ContainsKey($id)) { continue }
+        $base.Remove($id); $mudou = $true
+        if ($minha -and ([string]$minha.Id).Trim('{}') -eq $id.Trim('{}') -and [long]$minha.Versao -eq -1) { continue }
+        [void](Invoke-MDRuleHit -Regra 56 -Policy $Policy -Estado $Estado -Texto "uma política de grupo foi apagada ($id)" -Detalhe 'Se ninguém da equipe apagou, confira o que ela protegia.' -Chave "$id|fim" -Silencio 30)
+    }
+    if ($mudou) { $s = @{}; foreach ($id in $base.Keys) { $s["$id|$($base[$id].Versao)|$($base[$id].Data)"] = $true }; Save-MDBase 'gpo' $s }
+}
+
+function Invoke-MDAccountMinute {
+    # Conferência de cada minuto das regras 53, 54 e 56. Uma falha não atrapalha as outras.
+    param([object]$Policy, [hashtable]$Estado)
+    try { if ((Get-MDRuleStage -Id 53 -Policy $Policy) -ne 'Desligado') { Update-MDLastLogonPhoto $Estado } } catch { Write-MDLog "Regra 53: $($_.Exception.Message)" }
+    try { Invoke-MDGpoMinute -Policy $Policy -Estado $Estado } catch { Write-MDLog "Regra 56: $($_.Exception.Message)" }
+    $corte = (Get-Date).AddMinutes(-10)
+    foreach ($k in @($Estado.Tickets.Keys)) { if (@($Estado.Tickets[$k] | Where-Object { $_.Quando -gt $corte }).Count -eq 0) { $Estado.Tickets.Remove($k) } }
+}
+
+# --- 57 e 58: programas e internet -------------------------------------------------
+
+function Get-MDPathShape([string]$Caminho) {
+    # Caminho sem os números: a pasta de muitos programas leva a versão no nome.
+    return ([regex]::Replace($Caminho.ToLower(), '\d+([._-]\d+)*', '#'))
+}
+
+function Test-MDInstalledPath([string]$Caminho) {
+    # Pasta onde só administrador grava: Arquivos de Programas ou Windows.
+    if (Test-MDUserWritablePath $Caminho) { return $false }
+    return ($Caminho -match '(?i)^[a-z]:\\program files( \(x86\))?\\' -or (Test-MDSystemPath $Caminho))
+}
+
+function Invoke-MDNewInternet {
+    # Regra 57: primeira vez que este programa usa a internet nesta máquina. Também anota no aprendizado.
+    param([string]$Caminho, [string]$Destino = '', [object]$Policy, [hashtable]$Estado)
+    if ($Caminho -notmatch '^[A-Za-z]:\\') { return '' }
+    $s = Get-MDBehaviorProfile
+    $k = $Caminho.ToLower()
+    if ($s.Programas.ContainsKey($k) -and $s.Programas[$k].Internet) { return '' }
+    # Outra versão do mesmo programa, já conhecida.
+    $forma = Get-MDPathShape $k
+    $irmao = $false
+    if ($forma -ne $k) { foreach ($p in $s.Programas.Keys) { if ($p -ne $k -and $s.Programas[$p].Internet -and (Get-MDPathShape $p) -eq $forma) { $irmao = $true; break } } }
+    Add-MDBehaviorSample -Tipo Internet -Caminho $Caminho
+    if ((Get-MDRuleStage -Id 57 -Policy $Policy) -eq 'Desligado' -or -not (Test-MDProfileReady $s -Rede) -or (Test-MDOwnProgram $Caminho) -or (Test-MDOwnFile $Caminho)) { return '' }
+    if ($Destino -and (Test-MDAllowlisted -IpAddress $Destino.Split(':')[0] -Allowlist $Policy.Allowlist)) { return '' }
+    $ass = Get-MDFileSignature $Caminho
+    if ($irmao -and $ass -eq 'Valida') { return '' }
+    $gravavel = (Test-MDUserWritablePath $Caminho) -or $Caminho -match $script:MDPastaEstranha
+    $so = (-not $gravavel) -and ($ass -eq 'Valida' -or ($ass -eq 'Duvidosa' -and (Test-MDInstalledPath $Caminho)))
+    $porque = 'O programa não tem assinatura válida.'
+    if ($ass -eq 'Valida') { $porque = 'É assinado, mas fica em pasta onde qualquer usuário grava.' }
+    if ($so) { $porque = 'Assinado e instalado em pasta protegida.' }
+    $para = ''
+    if ($Destino) { $para = " Falou com $Destino." }
+    $nome = $Caminho.Split('\')[-1]
+    return (Invoke-MDRuleHit -Regra 57 -Policy $Policy -Estado $Estado -Texto "o programa $nome usou a internet pela primeira vez nesta máquina" -Detalhe "$porque$para Programa: $Caminho" -Chave $k -Silencio 1440 -SoRegistro:$so)
+}
+
+function Invoke-MDRegularCall {
+    # Regra 58: achado { batida, pid, programa, ip:porta, quantas, segundos, variação %, minutos }.
+    param([string[]]$Achado, [object]$Policy, [hashtable]$Estado)
+    if ((Get-MDRuleStage -Id 58 -Policy $Policy) -eq 'Desligado') { return '' }
+    $id = [int]$Achado[1]; $cam = [string]$Achado[2]; $dest = [string]$Achado[3]
+    $ip = $dest.Split(':')[0]; $porta = $dest.Split(':')[-1]
+    $nome = $cam.Split('\')[-1]
+    $base = ($nome -replace '(?i)\.exe$', '').ToLower()
+    if ($script:MDPortasEmail -contains $porta -or (Test-MDAllowlisted -IpAddress $ip -Allowlist $Policy.Allowlist)) { return '' }
+    if ((Test-MDOwnProgram $cam) -or (Test-MDOwnFile $cam) -or $cam -match $script:MDAgenteCaminho) { return '' }
+    $det = "Programa: $cam (PID $id)."
+    if ($script:MDInterpretadorRede -contains $base) {
+        # O PowerShell e parecidos são assinados pela Microsoft, mas quem manda é o script.
+        $b = Get-MDProcessBrief $id
+        if ($b.Linha -match '(?i)MaisDetect' -or $b.PaiCaminho -match $script:MDAgenteCaminho) { return '' }
+        if ($b.Linha) { $det = "Comando: $(Get-MDShortLine $b.Linha)" }
+    } elseif ($cam -match '^[A-Za-z]:\\' -and (Get-MDFileSignature $cam) -eq 'Valida' -and ((Test-MDInstalledPath $cam) -or $base -match $script:MDNavegadores)) { return '' }
+    $cada = "$($Achado[5]) segundos"
+    if ([int]$Achado[5] -ge 120) { $cada = "$([int][Math]::Round([int]$Achado[5] / 60)) minutos" }
+    return (Invoke-MDRuleHit -Regra 58 -Policy $Policy -Estado $Estado -Texto "o programa $nome chama o mesmo endereço ($dest) a cada $cada" -Detalhe "Foram $($Achado[4]) chamadas em $($Achado[7]) minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. $det" `
+            -Chave "$($cam.ToLower())|$dest" -Silencio 1440 -Alvo "batida|$($cam.ToLower())|$(Get-MDFileIdentity $cam)|$dest")
 }
 
 Export-ModuleMember -Function @(

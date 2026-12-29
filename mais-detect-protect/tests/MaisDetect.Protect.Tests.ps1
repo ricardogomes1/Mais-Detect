@@ -1145,10 +1145,10 @@ Describe 'Listas prontas e reputação' {
 Describe 'Regras: estágios' {
     BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $env:MAISDETECT_HOME | Out-Null }
 
-    It 'tem 51 regras numeradas em ordem e só as combinadas com o Ricardo vêm em Observar' {
+    It 'tem 58 regras numeradas em ordem e só as combinadas com o Ricardo vêm em Observar' {
         $r = @(Get-MDRule)
-        ($r.Id -join ',') | Should -Be ((1..51) -join ',')
-        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49'
+        ($r.Id -join ',') | Should -Be ((1..58) -join ',')
+        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49,52,53,54,56,57,58'
         @($r | Where-Object Estagio -eq 'Desligado').Count | Should -Be 0
     }
     It 'política antiga, sem Regras, usa o padrão' {
@@ -1974,6 +1974,126 @@ Describe 'Aprendizado e Recomendações' {
             1..5 | ForEach-Object { Disparo 37 'linha|b' $_ 5 }; [void](Update-MDRecommendation); (Get-MDRecommendation -Id $id).Estado | Should -Be 'Nova'
             Disparo 15 '' 0; { Set-MDRecommendation -Id $id -Acao Aplicar } | Should -Throw '*mudou*'
             @((Import-MDPolicy).Regras.Excecoes | Where-Object { $_ }).Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Contas, domínio e comportamento (52 a 58)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $env:MAISDETECT_HOME | Out-Null
+        InModuleScope MaisDetect.Protect {
+            $script:MDPerfil = $null; $script:MDEhControlador = $false; $script:MDContasServico = @{}; $script:MDContasServicoEm = Get-Date
+            Mock Get-MDDomainControllerName { @{ 'dc01$' = $true } }; Mock Find-MDLogonOrigin { '10.0.0.77' }
+            # Conta 'maria', de segunda a sexta das 8h às 18h, sempre de 10.0.0.x
+            function script:Costume($dias = 20) {
+                $s = New-MDBehaviorState; $s.Inicio = (Get-Date).AddDays(-$dias).ToString('yyyy-MM-dd'); $s.RedeDesde = $s.Inicio; $s.RedeUltimo = (Get-Date).ToString('yyyy-MM-dd')
+                for ($i = 0; $i -lt [Math]::Min($dias, 14); $i++) { $s.Dias[(Get-Date).AddDays(-$i).ToString('yyyy-MM-dd')] = $true }
+                $script:MDPerfil = $s
+                foreach ($h in 8..18) { 1..2 | ForEach-Object { Add-MDBehaviorSample -Tipo Logon -Conta 'EMPRESA\Maria' -Ip '10.0.0.7' -Quando (Get-Date).Date.AddDays(-1).AddHours($h) } }
+            }
+            function script:Entra($conta, $ip, $hora, $dom = 'EMPRESA') { Invoke-MDAccountHabit -Logon @($ip, $conta, '3', '', $dom) -Ip $ip -Policy (Get-MDDefaultPolicy) -Estado $script:est -Quando (Get-Date).Date.AddHours($hora) }
+            function script:Tiquete($serv, $enc = '0x17', $st = '0x0') { Invoke-MDDomainEvent -Fonte 'Tíquete de serviço (4769)' -Policy (Get-MDDefaultPolicy) -Estado $script:est -XmlTexto "<Event><EventData><Data Name='TargetUserName'>joao@EMPRESA.LOCAL</Data><Data Name='ServiceName'>$serv</Data><Data Name='TicketEncryptionType'>$enc</Data><Data Name='IpAddress'>::ffff:10.0.0.9</Data><Data Name='Status'>$st</Data></EventData></Event>" }
+            function script:Copia($quem, $guid = '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', $sid = 'S-1-5-21-1-2-3-1105') { Invoke-MDDomainEvent -Fonte 'Cópia do diretório (4662)' -Policy (Get-MDDefaultPolicy) -Estado $script:est -XmlTexto "<Event><EventData><Data Name='SubjectUserSid'>$sid</Data><Data Name='SubjectUserName'>$quem</Data><Data Name='SubjectDomainName'>EMPRESA</Data><Data Name='SubjectLogonId'>0x5</Data><Data Name='AccessMask'>0x100</Data><Data Name='Properties'>%%7688 {$guid} {19195a5b-6da0-11d0-afd3-00c04fd930c9}</Data></EventData></Event>" }
+            function script:Vistos($regra) { return , @((Get-MDRegistro).Itens | Where-Object Regra -eq $regra) }
+            $script:est = New-MDRuleState
+        }
+    }
+    AfterAll { InModuleScope MaisDetect.Protect { $script:MDPerfil = $null; $script:MDEhControlador = $null; $script:MDContasServico = $null; Remove-Item function:Costume, function:Entra, function:Tiquete, function:Copia, function:Vistos -ErrorAction SilentlyContinue } }
+
+    It 'regra 52: <Conta> às <H>h de <Ip>, <D> dias aprendidos: <N>' -ForEach @(
+        @{ Conta = 'maria'; H = 3; Ip = '10.0.0.7'; D = 20; N = 1 }, @{ Conta = 'maria'; H = 19; Ip = '10.0.0.7'; D = 20; N = 0 }, @{ Conta = 'maria'; H = 7; Ip = '10.0.0.9'; D = 20; N = 0 }
+        @{ Conta = 'maria'; H = 10; Ip = '10.9.9.7'; D = 20; N = 1 }, @{ Conta = 'maria'; H = 3; Ip = '203.0.113.7'; D = 20; N = 2 }, @{ Conta = 'maria'; H = 3; Ip = '10.9.9.7'; D = 10; N = 0 }
+        @{ Conta = 'novato'; H = 3; Ip = '10.0.0.7'; D = 20; N = 0 }, @{ Conta = 'PC01$'; H = 3; Ip = '10.0.0.7'; D = 20; N = 0 }
+    ) { InModuleScope MaisDetect.Protect -Parameters @{ Conta = $Conta; H = $H; Ip = $Ip; D = $D; N = $N } { Costume $D; [void](Entra $Conta $Ip $H); [void](Entra $Conta $Ip $H); (Vistos 52).Count | Should -Be $N } }
+    It 'regra 52: conta de serviço não tem costume, e o próprio login só entra no aprendizado depois' {
+        InModuleScope MaisDetect.Protect {
+            Costume; $script:MDContasServico = @{ maria = $true }; [void](Entra 'maria' '10.0.0.7' 3); (Vistos 52).Count | Should -Be 0
+            $script:MDContasServico = @{}; $t = (Get-Date).Date.AddHours(3).Ticks
+            Invoke-MDLogonRule -Logon @('10.0.0.7', 'maria', '3', "$t", 'EMPRESA') -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be 'Só observou'; (Vistos 52)[0].Mensagem | Should -Match '03:00.*entre 8h e 19h'
+        }
+    }
+    It 'regra 53: foto de <D> dias, domínio <Dom>: <N>' -ForEach @(@{ D = 120; Dom = 'local'; N = 1 }, @{ D = 30; Dom = 'local'; N = 0 }, @{ D = 120; Dom = 'EMPRESA'; N = 0 }, @{ D = 0; Dom = 'local'; N = 0 }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ D = $D; Dom = $Dom; N = $N } {
+            $env:COMPUTERNAME = 'SRV01'; if ($Dom -eq 'local') { $Dom = 'SRV01' }
+            $script:q = (Get-Date).AddDays(-$D); Mock Read-MDLastLogon { if ($script:q.Date -eq (Get-Date).Date) { @{} } else { @{ 'ex.func' = $script:q } } }
+            Update-MDLastLogonPhoto $script:est; $script:est = New-MDRuleState   # relê do disco, como depois de reiniciar
+            [void](Entra 'ex.func' '10.0.0.7' 10 $Dom); [void](Entra 'ex.func' '10.0.0.7' 11 $Dom); (Vistos 53).Count | Should -Be $N
+            Update-MDLastLogonPhoto $script:est; Should -Invoke Read-MDLastLogon -Times 1 -Exactly
+        }
+    }
+    It 'regra 54: 5 serviços com RC4 disparam uma vez; AES, máquina, erro e repetido não' {
+        InModuleScope MaisDetect.Protect {
+            1..6 | ForEach-Object { Tiquete "svc$_" '0x12' }; 1..6 | ForEach-Object { Tiquete "SRV$_`$" }; 1..6 | ForEach-Object { Tiquete "svc$_" '0x17' '0x20' }; 1..6 | ForEach-Object { Tiquete 'svc1' }; (Vistos 54).Count | Should -Be 0
+            2..5 | ForEach-Object { Tiquete "svc$_" }; $v = Vistos 54; $v.Count | Should -Be 1; $v[0].Origem | Should -Be '10.0.0.9'
+        }
+    }
+    It 'regra 55: conta comum dispara; controlador, SYSTEM e outra permissão não; Entra Connect avisa uma vez' {
+        InModuleScope MaisDetect.Protect {
+            Copia 'DC01$'; Copia 'SYSTEM' '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2' 'S-1-5-18'; Copia 'joao' '00299570-246d-11d0-a768-00aa006e0529'; (Vistos 55).Count | Should -Be 0
+            Copia 'joao' | Should -Be 'Avisou'; (Vistos 55)[0].Gravidade | Should -Be 'Critico'; (Vistos 55)[0].Origem | Should -Be '10.0.0.77'
+            Copia 'PC09$' | Should -Be 'Avisou'
+            Copia 'MSOL_ab12' | Should -Be 'Avisou'; Copia 'MSOL_ab12' | Should -Be ''
+            Copia 'spfarm' '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2' | Should -Be 'Avisou'; (Vistos 55)[0].Gravidade | Should -Be 'Alerta'
+        }
+    }
+    It 'regra 56: base calada, versão nova avisa uma vez, arquivo sem versão espera, a própria implantação não conta' {
+        InModuleScope MaisDetect.Protect {
+            $script:MDEhControlador = $true; Mock Get-MDGpoName { 'Senhas' }; Mock Get-MDGpoAuthor { '' }
+            $g = '{31B2F340-016D-11D2-945F-00C04FB984F9}'; $script:raiz = Join-Path $TestDrive ([guid]::NewGuid()); $p = Join-Path $script:raiz "empresa.local/Policies/$g"; New-Item -ItemType Directory "$p/Machine" | Out-Null
+            Mock Get-MDRegistryValue { [pscustomobject]@{ Existe = $true; Valor = $script:raiz } } -ParameterFilter { $Name -eq 'SysVol' }
+            function Grava($v, $min) { "[General]`nVersion=$v" | Set-Content "$p/GPT.INI"; (Get-Item "$p/GPT.INI").LastWriteTime = (Get-Date).AddMinutes($min) }
+            function Confere { $script:est.ProxGpo = [datetime]::MinValue; Invoke-MDGpoMinute -Policy (Get-MDDefaultPolicy) -Estado $script:est; (Vistos 56).Count }
+            Grava 3 -60; Confere | Should -Be 0; Confere | Should -Be 0
+            Grava 4 -50; Confere | Should -Be 1; (Vistos 56)[0].Mensagem | Should -Match "'Senhas' foi alterada.*computadores"
+            Grava 5 -40; Confere | Should -Be 1; $script:est.Avisos.Clear()
+            'x' | Set-Content "$p/Machine/a.ps1"; Confere | Should -Be 1; Confere | Should -Be 2; (Vistos 56)[0].Mensagem | Should -Match 'sem a versão mudar'; $script:est.Avisos.Clear()
+            Grava 6 1; @{ Id = $g.Trim('{}').ToLower(); Versao = 6; Em = (Get-Date).ToUniversalTime().Ticks; Gravando = $false } | ConvertTo-Json | Set-Content (Join-Path $env:MAISDETECT_HOME 'gpo-propria.json'); Confere | Should -Be 2
+            Grava 7 2; Confere | Should -Be 3
+            $n = Join-Path $script:raiz 'empresa.local/Policies/{6AC1786C-016F-11D2-945F-00C04FB984F9}'; New-Item -ItemType Directory $n | Out-Null; "Version=1" | Set-Content "$n/GPT.INI"; Confere | Should -Be 4
+            Remove-Item $n -Recurse; Confere | Should -Be 5
+        }
+    }
+    It 'regra 57: <C> assinatura <A>: <R>' -ForEach @(
+        @{ C = 'C:\Users\joao\AppData\Local\x\novo.exe'; A = 'Invalida'; R = 'Só observou' }, @{ C = 'C:\Sistemas\novo.exe'; A = 'Invalida'; R = 'Só observou' }, @{ C = 'C:\Users\joao\AppData\Local\y\z.exe'; A = 'Valida'; R = 'Só observou' }
+        @{ C = 'C:\Users\joao\AppData\Local\App\app-1.0.9\App.exe'; A = 'Valida'; R = '' }, @{ C = 'C:\Users\joao\AppData\Local\App\app-1.0.9\App.exe'; A = 'Invalida'; R = 'Só observou' }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ C = $C; A = $A; R = $R } {
+            $script:ass = $A; Mock Get-MDFileSignature { $script:ass }
+            Costume; Add-MDBehaviorSample -Tipo Internet -Caminho 'C:\Users\joao\AppData\Local\App\app-1.0.8\App.exe'
+            Invoke-MDNetworkFinding -Achado @('novo', '50', $C, '203.0.113.9:443') -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be $R
+            Invoke-MDNetworkFinding -Achado @('novo', '50', $C, '203.0.113.9:443') -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be ''
+        }
+    }
+    It 'regra 57: assinado em Arquivos de Programas só vai para o registro; aprendizado curto da rede não avisa, mas aprende' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDFileSignature { 'Valida' }; Costume; [void](Invoke-MDNewInternet -Caminho 'C:\Program Files\A\a.exe' -Policy (Get-MDDefaultPolicy) -Estado $script:est); (Vistos 57)[0].Acao | Should -Be 'Só registrou'
+            Mock Get-MDFileSignature { 'Invalida' }; $script:MDPerfil.RedeDesde = (Get-Date).AddDays(-5).ToString('yyyy-MM-dd')
+            Invoke-MDNewInternet -Caminho 'C:\x\b.exe' -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be ''; $script:MDPerfil.Programas['c:\x\b.exe'].Internet | Should -BeTrue
+            (Get-MDLearningLeft) -join ',' | Should -Be '0,9'; (Get-MDRule | Where-Object Id -eq 57).Nota | Should -Match '9 dia'
+            Save-MDBehaviorProfile -Agora; (Read-MDBehaviorProfile).RedeDesde | Should -Be $script:MDPerfil.RedeDesde
+        }
+    }
+    It 'regra 58: <C> (<A>) em <D>: <R>' -ForEach @(
+        @{ C = 'C:\Users\joao\x.exe'; A = 'Invalida'; D = '203.0.113.9:443'; R = 'Só observou' }, @{ C = 'C:\Program Files\Google\Chrome\Application\chrome.exe'; A = 'Valida'; D = '203.0.113.9:443'; R = '' }
+        @{ C = 'C:\Users\joao\AppData\Local\Temp\chrome.exe'; A = 'Invalida'; D = '203.0.113.9:443'; R = 'Só observou' }, @{ C = 'C:\Users\joao\x.exe'; A = 'Invalida'; D = '203.0.113.9:993'; R = '' }
+        @{ C = 'C:\Windows\System32\svchost.exe'; A = 'Valida'; D = '203.0.113.9:443'; R = '' }, @{ C = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; A = 'Valida'; D = '203.0.113.9:443'; R = 'Só observou' }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ C = $C; A = $A; D = $D; R = $R } {
+            $env:windir = 'C:\Windows'; $script:ass = $A; Mock Get-MDFileSignature { $script:ass }; Mock Get-MDProcessBrief { @{ Linha = 'powershell -File C:\x\a.ps1'; Pai = ''; PaiCaminho = '' } }
+            Invoke-MDNetworkFinding -Achado @('batida', '50', $C, $D, '20', '60', '5', '61') -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be $R
+        }
+    }
+    It 'fora de controlador de domínio as regras 54 a 56 dizem isso e não escutam nada' {
+        InModuleScope MaisDetect.Protect {
+            @(Get-MDRule | Where-Object { $_.Id -in 54, 55, 56 -and $_.Nota -eq 'Só vale em controlador de domínio.' }).Count | Should -Be 3
+            Mock Set-MDHardening { }; Enable-MDDomainAudit (Get-MDDefaultPolicy); Should -Invoke Set-MDHardening -Times 0
+            $script:MDEhControlador = $true; Enable-MDDomainAudit (Get-MDDefaultPolicy); Should -Invoke Set-MDHardening -Times 2 -Exactly
+        }
+    }
+    It 'desligar uma regra que tem escuta própria refaz a escuta' {
+        InModuleScope MaisDetect.Protect {
+            $a = Get-MDRuleSignature (Get-MDDefaultPolicy)
+            foreach ($i in @(, 54), @(, 55), @(57, 58)) { $p = Get-MDDefaultPolicy; $e = New-Object PSObject; foreach ($k in $i) { $e | Add-Member -NotePropertyName "$k" -NotePropertyValue 'Desligado' }; $p | Add-Member -NotePropertyName Regras -NotePropertyValue ([pscustomobject]@{ Estagios = $e }) -Force; Get-MDRuleSignature $p | Should -Not -Be $a }
         }
     }
 }
