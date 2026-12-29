@@ -1,4 +1,4 @@
-# Mais Detect — Módulo de proteção (v0.15.0)
+# Mais Detect — Módulo de proteção (v0.15.1)
 
 Uma ferramenta **Mais Dados**.
 
