@@ -1,0 +1,20 @@
+﻿[29/12 05:05:47] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 05:05:47] Iniciando verificação rápida...
+[29/12 05:05:57] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[29/12 05:05:57] Painel atualizado (20 KB).
+[29/12 05:05:57] Verificação concluída em 10s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 05:05:57] Iniciando verificação completa...
+[29/12 05:05:58] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 05:06:12] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[29/12 05:06:12] Painel atualizado (22 KB).
+[29/12 05:06:12] Verificação concluída em 15s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 05:07:29] Painel atualizado (22 KB).
+[29/12 05:07:29] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 05:07:29] Iniciando verificação rápida...
+[29/12 05:07:33] Painel atualizado (21 KB).
+[29/12 05:07:33] Verificação concluída em 4s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 05:07:33] Iniciando verificação completa...
+[29/12 05:07:34] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 05:07:41] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[29/12 05:07:41] Painel atualizado (23 KB).
+[29/12 05:07:41] Verificação concluída em 8s. Pontuação 52 | críticos 1 | alertas 19
