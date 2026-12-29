@@ -1,0 +1,31 @@
+codigo 0
+39 s
+0.25.3
+{"Ok":true,"Andamento":false,"Mensagem":"Proteção instalada."}
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2026-12-29T14:06:22.0624721+00:00
+SegundosDesdePulso : 12
+Versao             : 0.15.1
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\Users}
+Contadores         : @{Mineradores=0; FalhasLogin=0; ArquivosCifrados=0; IpsBloqueados=0; EventosArquivo=0; RespostasRansomware=0; ArquivosVerificados=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : Rede: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent (Avisou)
+UltimaDeteccaoEm   : 2026-12-29T14:06:21.8919757+00:00
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min False
+MaisDetect.exe 5772 cpu 21.8 s em 121 s, mem 358 MB
+MaisDetect-Janela.exe 8516 cpu 1.8 s em 119 s, mem 121 MB
+MaisDetect-Protecao.exe 6160 cpu 14.8 s em 108 s, mem 192 MB
+MaisDetectReserva.exe 8624 cpu 0.1 s em 107 s, mem 18 MB

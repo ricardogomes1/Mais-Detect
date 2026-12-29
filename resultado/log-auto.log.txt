@@ -1,0 +1,32 @@
+﻿2026-12-29 14:06:10 Instalando a proteção: módulo 0.15.1, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-29 14:06:14 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.ABB5725C21E96E64.dll
+2026-12-29 14:06:15 Componente nativo pronto para a Sentinela.
+2026-12-29 14:06:18 Autoproteção: serviço de vigia ligado.
+2026-12-29 14:06:18 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-29 14:06:21 Sentinela v0.15.1 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 14:07:22 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-29 14:07:22 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-29 14:07:22 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-29 14:07:22 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-29 14:07:22 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-29 14:07:22 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-29 14:07:22 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-29 14:07:22 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-29 14:07:22 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-29 14:07:36 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-29 14:08:26 Instalando a proteção: módulo 0.16.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-29 14:08:33 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.700544621D39316F.dll
+2026-12-29 14:08:34 Componente nativo pronto para a Sentinela.
+2026-12-29 14:08:36 Autoproteção: serviço de vigia ligado.
+2026-12-29 14:08:36 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-29 14:08:39 Sentinela v0.16.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 14:08:52 ALERTA [Critico] Regra - Comando para parar de registrar os eventos (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+2026-12-29 14:08:59 Sentinela v0.16.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 14:08:59 ALERTA [Alerta] Regra - O programa Runner.Listener.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 20.85.130.105:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:08:59 ALERTA [Alerta] Regra - O programa Runner.Worker.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.112.22:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:09:00 ALERTA [Alerta] Regra - O programa provjobd.exe468416015 usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.24:443. Programa: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe468416015. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:09:07 ALERTA [Alerta] Regra - O programa hosted-compute-agent usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.112.23:443. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:09:15 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-29 14:09:51 ALERTA [Alerta] Regra - A conta costume entrou às 14:09, hora em que nunca entra, a partir da máquina 172.20.112.1 (usuário runnervm8z2it\costume). Costuma entrar entre 2h e 3h. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:09:53 ALERTA [Alerta] Regra - A conta parada, parada há 120 dias, voltou a entrar, a partir da máquina 172.20.112.1 (usuário runnervm8z2it\parada). Último uso antes deste: 31/08/2026. Se for de quem saiu da empresa, desabilite a conta e troque a senha. Regra em Observar: nada foi bloqueado.
+2026-12-29 14:11:12 ALERTA [Alerta] Regra - O programa novo.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 8.8.8.8:443. Programa: C:\md\novo.exe. Regra em Observar: nada foi bloqueado.

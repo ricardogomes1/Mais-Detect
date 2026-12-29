@@ -1,0 +1,23 @@
+﻿[29/12 14:06:05] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 14:06:05] Iniciando verificação rápida...
+[29/12 14:06:17] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[29/12 14:06:17] [Alerta] Conta criada: Conta 'parada' criada por 'runneradmin'.
+[29/12 14:06:17] [Alerta] Conta criada: Conta 'costume' criada por 'runneradmin'.
+[29/12 14:06:18] Painel atualizado (21 KB).
+[29/12 14:06:18] Verificação concluída em 13s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 14:06:18] Iniciando verificação completa...
+[29/12 14:06:19] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:06:41] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[29/12 14:06:41] Painel atualizado (24 KB).
+[29/12 14:06:41] Verificação concluída em 23s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 14:08:16] Painel atualizado (24 KB).
+[29/12 14:08:16] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 14:08:16] Iniciando verificação rápida...
+[29/12 14:08:25] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[29/12 14:08:25] [Alerta] Novo problema: Assinaturas desatualizadas. Assinaturas com 65535 dias.
+[29/12 14:08:25] Painel atualizado (23 KB).
+[29/12 14:08:25] Verificação concluída em 9s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 14:08:25] Iniciando verificação completa...
+[29/12 14:08:26] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:08:41] Painel atualizado (24 KB).
+[29/12 14:08:41] Verificação concluída em 16s. Pontuação 56 | críticos 1 | alertas 17
