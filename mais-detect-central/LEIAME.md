@@ -8,6 +8,7 @@ Novo na 0.4.1:
 
 - **Layout novo,** igual ao da janela do Mais Detect: moldura azul, painéis com título, menu com os clientes (dá para recolher) e tema claro ou escuro no botão do topo. Tema e menu ficam guardados no navegador.
 - **No próprio servidor a Central abre sem senha.** Ao abrir `http://localhost:8800` no servidor, você entra direto. Qualquer outro caminho continua pedindo a senha (veja "Senha do painel"). Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Clientes, máquinas, histórico e tokens continuam como estão.
+- **Relatório em PDF:** o botão dava erro em servidores com o Edge atual. Agora a Central usa o Google Chrome, se ele estiver instalado.
 
 Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Detect 0.23.0 nas máquinas). Na página do cliente, em "Entre as máquinas deste cliente", aparecem o IP que atacou uma máquina e foi bloqueado em todas (com o botão **Liberar em todas**), a conta que entrou em várias máquinas em poucos minutos e a máquina que parou de responder. Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Nada muda no envio já configurado nas máquinas.
 
@@ -16,7 +17,7 @@ Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Dete
 - **PowerShell puro (3.0 ou mais novo), igual ao resto do Mais Detect.** Roda em qualquer Windows Server 2012 a 2025 ou Windows 10/11, sem instalar Python, Node, banco de dados ou IIS. Você mantém uma linguagem só.
 - **Dados em arquivos JSON** em `C:\ProgramData\MaisDetectCentral`. Backup é copiar a pasta.
 - **HTTPS direto pelo IP público,** com certificado próprio criado na instalação e conferido pelos clientes de análise (pin SHA-256). Não precisa de domínio, túnel nem programa extra.
-- **PDF com o Microsoft Edge ou o Google Chrome** (modo headless), sem biblioteca extra. No Server 2012/2012 R2 instale um deles: o painel não abre no Internet Explorer.
+- **PDF com o Google Chrome** (modo headless; o Edge só entra se não houver Chrome, e as versões atuais dele não geram PDF em segundo plano), sem biblioteca extra. No Server 2012/2012 R2 instale um deles: o painel não abre no Internet Explorer.
 
 Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se preferir algo fora do escritório, uma VPS Windows pequena (2 GB de RAM) também serve. Para algumas centenas de máquinas isso é suficiente. Se crescer muito além disso, dá para migrar o mesmo formato de dados para um servidor mais robusto.
 
@@ -162,7 +163,7 @@ C:\ProgramData\MaisDetectCentral\
 ## Suposições desta versão
 
 - Ainda **não foi testado num Windows real**: foi escrito para o PowerShell 5.1 e o visual do painel e do relatório foi conferido no navegador com dados de exemplo.
-- O PDF automático usa o Edge rodando como SYSTEM. Se o seu servidor não gerar o PDF por esse caminho, o botão **Ver relatório > Imprimir ou salvar em PDF** funciona sempre.
+- O PDF automático precisa do Google Chrome no servidor: as versões atuais do Edge não rodam em segundo plano como SYSTEM. Sem o Chrome, use **Ver relatório > Imprimir ou salvar em PDF**, que funciona sempre.
 - As datas das máquinas são convertidas para UTC no agente, e o painel mostra no horário do navegador.
 - O histórico começa a contar a partir da instalação do central: o primeiro relatório completo é o do primeiro mês cheio.
 - Um processo só atende todos os pedidos, um por vez. Para dezenas de clientes com coletas a cada 5 minutos isso sobra. Gerar um PDF pausa o painel por alguns segundos.

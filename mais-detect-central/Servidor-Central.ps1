@@ -828,12 +828,11 @@ function Html-Relatorio([string]$id, [string]$mesTxt) {
     return $modelo.Replace('/*DADOS*/null', $json)
 }
 
-function Achar-Edge {
-    foreach ($p in @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe",
-        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe")) {
-        if ($p -and (Test-Path -LiteralPath $p)) { return $p }
-    }
-    return $null
+function Achar-Navegadores {
+    # Chrome primeiro: o Edge atual fecha na hora quando roda como SYSTEM (código 1002, visto no Server 2022 e 2025)
+    $l = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe")
+    return @($l | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
 }
 
 function Gerar-Pdf([string]$id, [string]$mesTxt) {
@@ -856,16 +855,21 @@ function Html-Para-Pdf([string]$conteudo, [string]$dirR, [string]$nomeBase) {
     $html = Join-Path $dirR "$nomeBase.html"
     $pdf = Join-Path $dirR "$nomeBase.pdf"
     [IO.File]::WriteAllText($html, $conteudo, $Utf8)
-    $edge = Achar-Edge
-    if (-not $edge) { throw 'Microsoft Edge ou Google Chrome não encontrado: não dá para gerar o PDF. O relatório em HTML foi gerado e pode ser salvo em PDF pelo navegador.' }
-    $perfil = Join-Path $Dados 'edge-perfil'
+    $navs = @(Achar-Navegadores)
+    if ($navs.Count -eq 0) { throw 'Google Chrome ou Microsoft Edge não encontrado: não dá para gerar o PDF. Use Ver relatório e depois Imprimir, salvando em PDF.' }
     if (Test-Path -LiteralPath $pdf) { Remove-Item -LiteralPath $pdf -Force }
     $url = ([Uri]$html).AbsoluteUri
-    $argumentos = "--headless --disable-gpu --no-first-run --disable-extensions --no-pdf-header-footer --print-to-pdf-no-header --virtual-time-budget=8000 --user-data-dir=`"$perfil`" --print-to-pdf=`"$pdf`" `"$url`""
-    $proc = Start-Process -FilePath $edge -ArgumentList $argumentos -PassThru -WindowStyle Hidden
-    if (-not $proc.WaitForExit(90000)) { try { $proc.Kill() } catch {}; throw 'O navegador demorou demais para gerar o PDF.' }
-    for ($i = 0; $i -lt 10 -and -not (Test-Path -LiteralPath $pdf); $i++) { Start-Sleep -Milliseconds 500 }
-    if (-not (Test-Path -LiteralPath $pdf)) { throw 'O navegador não gerou o PDF.' }
+    foreach ($nav in $navs) {
+        $perfil = Join-Path $Dados "perfil-$([IO.Path]::GetFileNameWithoutExtension($nav))"
+        $argumentos = "--headless --disable-gpu --no-first-run --disable-extensions --no-pdf-header-footer --print-to-pdf-no-header --virtual-time-budget=8000 --user-data-dir=`"$perfil`" --print-to-pdf=`"$pdf`" `"$url`""
+        $proc = Start-Process -FilePath $nav -ArgumentList $argumentos -PassThru -WindowStyle Hidden
+        $null = $proc.Handle   # sem isso o ExitCode volta vazio
+        if (-not $proc.WaitForExit(60000)) { try { $proc.Kill() } catch {}; Log "[Aviso] PDF: $nav demorou demais"; continue }
+        for ($i = 0; $i -lt 10 -and -not (Test-Path -LiteralPath $pdf); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Test-Path -LiteralPath $pdf) { break }
+        Log "[Aviso] PDF: $nav saiu com código $($proc.ExitCode) sem gerar o arquivo"
+    }
+    if (-not (Test-Path -LiteralPath $pdf)) { throw 'O navegador deste servidor não gera o PDF em segundo plano. Use Ver relatório e depois Imprimir, salvando em PDF, ou instale o Google Chrome no servidor.' }
     Log "Relatório gerado: $pdf"
     return $pdf
 }

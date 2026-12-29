@@ -73,11 +73,7 @@ Nota '10b-pdf-velha' { $global:Ses = New-Object Microsoft.PowerShell.Commands.We
 Nota '11-central-nova' { Central $raiz 'central-nova'; $k = Get-Content "$dc\config.json" -Raw | ConvertFrom-Json; "senha antiga guardada: $([bool]$k.SenhaHash); SenhaNoServidor $($k.SenhaNoServidor)"; Acessos $global:Tok
   $v = Invoke-RestMethod "$C/api/visao"; "clientes: $(@($v.Clientes).Count) maquinas $(@($v.Clientes)[0].Maquinas) semsenha $($v.SemSenha)" }
 Nota '11b-pdf-nova' { $global:Ses = New-Object Microsoft.PowerShell.Commands.WebRequestSession; Pdf 'nova 1'; Pdf 'nova 2' }
-Nota '15-edge-system' { New-Item -ItemType Directory C:\ed -Force | Out-Null; '<h1>oi</h1>' | Set-Content C:\ed\a.html
-  $x = @(Get-ChildItem 'C:\Program Files*\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files*\Google\Chrome\Application\chrome.exe' -ErrorAction SilentlyContinue); $x.FullName
-  $q = 0; foreach ($e in $x) { foreach ($v in '--headless', '--headless=new', '--headless --no-sandbox', '--headless --virtual-time-budget=8000', '--headless --disable-gpu --no-first-run --disable-extensions --disable-background-networking --disable-sync --disable-features=msEdgeUpdate') { $q++
-    $a = "$v --user-data-dir=C:\ed\p$q --print-to-pdf=C:\ed\$q.pdf file:///C:/ed/a.html"
-    $o = @{ TaskName = "ed$q"; Action = (New-ScheduledTaskAction -Execute $e.FullName -Argument $a); Principal = (New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount -RunLevel Highest) }
-    Register-ScheduledTask @o -Force | Out-Null; $t0 = Get-Date; Start-ScheduledTask "ed$q"; while (((Get-Date) - $t0).TotalSeconds -lt 40 -and -not (Test-Path "C:\ed\$q.pdf")) { Start-Sleep -Milliseconds 500 }; $seg = [int]((Get-Date) - $t0).TotalSeconds; Start-Sleep 3; "$($e.Name) $v => $(Test-Path "C:\ed\$q.pdf") em $seg s; tarefa $((Get-ScheduledTask "ed$q").State) saida $((Get-ScheduledTaskInfo "ed$q").LastTaskResult)" } } }
+Nota '12b-pdf-conteudo' { Copy-Item "$dc\relatorios\padaria-silva\maquinas\*.pdf" "$s\" ; $m = (Get-Date).ToString('yyyy-MM'); Pega 'relatorio do mes' "$C/relatorio.pdf?id=padaria-silva&mes=$m" @{ TimeoutSec = 150 } }
+Nota '12c-so-edge' { Rename-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'chrome.x'; Pdf 'so edge'; Rename-Item 'C:\Program Files\Google\Chrome\Application\chrome.x' 'chrome.exe' }
 foreach ($f in @(Get-ChildItem $d -Recurse -Include *.log) + @(Get-ChildItem $dc, "$dc.antes" -Filter *.log -ErrorAction SilentlyContinue)) { Copy-Item $f.FullName (Join-Path $s ("log-" + $f.Directory.Name + '-' + $f.Name + '.txt')) -ErrorAction SilentlyContinue }
 exit 0
