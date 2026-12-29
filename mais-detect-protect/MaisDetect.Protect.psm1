@@ -2026,11 +2026,15 @@ namespace MaisDetect {
         }
 
         // bits: 1 sucesso, 2 falha. Mantém o que já estava ligado.
-        public static void Ligar(Guid sub, int bits) {
-            int atual = Ler(sub);
+        public static void Ligar(Guid sub, int bits) { Gravar(sub, (Ler(sub) | bits) & 3); }
+
+        // Tira só os bits pedidos.
+        public static void Desligar(Guid sub, int bits) { Gravar(sub, Ler(sub) & ~bits & 3); }
+
+        static void Gravar(Guid sub, int valor) {
             AUDIT_POLICY_INFORMATION info = new AUDIT_POLICY_INFORMATION();
             info.AuditSubCategoryGuid = sub;
-            info.AuditingInformation = (uint)((atual | bits) & 3);
+            info.AuditingInformation = valor == 0 ? 4u : (uint)valor;   // para o Windows, 0 é "não mexer" e 4 é "nada"
             info.AuditCategoryGuid = Guid.Empty;
             if (!AuditSetSystemPolicy(new AUDIT_POLICY_INFORMATION[] { info }, 1)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }
@@ -2076,19 +2080,15 @@ function Enable-MDAuditSubcategory {
 }
 
 function Undo-MDAuditSubcategory([object]$Desfazer) {
-    # Ações antigas só têm a cópia da política inteira.
-    if (-not (Get-MDField $Desfazer 'Guid')) {
-        & auditpol.exe /restore "/file:$($Desfazer.Backup)" | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "auditpol /restore falhou ($LASTEXITCODE)" }
-        return
+    if (Get-MDField $Desfazer 'Guid') {
+        $tirar = [int]$Desfazer.Bits -band (-bnot [int]$Desfazer.Antes)
+        if ($tirar -eq 0) { return }
+        try { Initialize-MDAuditApi; [MaisDetect.Auditoria]::Desligar([guid][string]$Desfazer.Guid, $tirar); return }
+        catch { Write-MDLog "Auditoria: não desliguei pela API, voltando a cópia inteira: $($_.Exception.Message)" }
     }
-    $tirar = [int]$Desfazer.Bits -band (-bnot [int]$Desfazer.Antes)
-    if ($tirar -eq 0) { return }
-    $argAud = '/set /subcategory:"{0}"' -f [string]$Desfazer.Guid
-    if ($tirar -band 1) { $argAud += ' /success:disable' }
-    if ($tirar -band 2) { $argAud += ' /failure:disable' }
-    $saida = (& cmd.exe /d /c "auditpol.exe $argAud 2>&1") -join ' '
-    if ($LASTEXITCODE -ne 0) { throw "auditpol ($LASTEXITCODE): $saida" }
+    # Ações antigas só têm a cópia da política inteira.
+    & auditpol.exe /restore "/file:$($Desfazer.Backup)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "auditpol /restore falhou ($LASTEXITCODE)" }
 }
 
 function Get-MDLogonAuditSetting {
