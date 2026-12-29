@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.26.0'
+$VersaoAgente = '0.27.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -429,6 +429,7 @@ if ($Desinstalar) {
         Remove-Item -LiteralPath (Join-Path $DirDados 'central-envio.json') -Force -ErrorAction SilentlyContinue
         Write-Host 'Envio para o Mais Detect Central removido.' -ForegroundColor Green
     }
+    foreach ($n in 'soc-envio.json', 'soc-resumo.json', 'soc-agora.json', 'registros\soc-estado-envio.json') { Remove-Item -LiteralPath (Join-Path $DirDados $n) -Force -ErrorAction SilentlyContinue }
     $instDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if ((Test-Path -LiteralPath $instDir) -and ($Pasta -ne $instDir)) { Remove-Item -LiteralPath $instDir -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $instDir) { Write-Host "Sobraram arquivos em $instDir (nada mais roda deles). Pode apagar essa pasta." -ForegroundColor Yellow }
@@ -511,7 +512,7 @@ if ($Instalar) {
         try {
             Import-Module (Join-Path $protNovo 'MaisDetect.Protect.psd1') -Force -ErrorAction Stop
             $vigiar = @(, @($Script, $dest))
-            foreach ($n in 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'implantacao\Instalar-Remoto.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\Janela.Implantacao.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
+            foreach ($n in 'Ligar-SOC.ps1', 'MaisDetect.Rede.ps1', 'MaisDetect.Limpeza.ps1', 'MaisDetect.Implantacao.ps1', 'implantacao\Instalar-Remoto.ps1', 'MaisDetect.Janela.ps1', 'janela\Janela.cs', 'janela\Janela.Telas.cs', 'janela\Janela.Protecao.cs', 'janela\Janela.Regras.cs', 'janela\Janela.Pdf.cs', 'janela\Janela.Implantacao.cs', 'janela\logo.jpg', 'janela\maisdetect.ico') { $vigiar += , @((Join-Path $Pasta $n), (Join-Path $destDir $n)) }
             foreach ($n in 'MaisDetect.Protect.psd1', 'MaisDetect.Protect.psm1') { $vigiar += , @((Join-Path $protNovo $n), (Join-Path (Join-Path $destDir 'protect') $n)) }
             Save-MDGuardFile -Grupo 'painel' -Arquivos $vigiar
         } catch { Write-Host "Aviso: autoproteção dos arquivos não foi ligada: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -534,6 +535,8 @@ if ($Instalar) {
     if ($Script -ne $dest) { Copy-Item -LiteralPath $Script -Destination $dest -Force }
     $redeOrig = Join-Path $Pasta 'MaisDetect.Rede.ps1'
     if ((Test-Path -LiteralPath $redeOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $redeOrig -Destination (Join-Path $destDir 'MaisDetect.Rede.ps1') -Force }
+    $socOrig = Join-Path $Pasta 'Ligar-SOC.ps1'
+    if ((Test-Path -LiteralPath $socOrig) -and ($Pasta -ne $destDir)) { Copy-Item -LiteralPath $socOrig -Destination (Join-Path $destDir 'Ligar-SOC.ps1') -Force }
     $implOrig = Join-Path $Pasta 'MaisDetect.Implantacao.ps1'
     if ((Test-Path -LiteralPath $implOrig) -and ($Pasta -ne $destDir)) {
         $implDir = Join-Path $destDir 'implantacao'
@@ -1145,6 +1148,11 @@ while (-not $sync.Parar) {
         if ($am) {
             $res = Add-AmostraRecursos $est $am $lim
             $sync.Recursos = $res.Resumo
+            # O envio ao SOC (Sentinela) aproveita esta medida, sem medir de novo
+            if ([IO.File]::Exists((Join-Path $opts.DirDados 'soc-envio.json'))) {
+                $ic = [Globalization.CultureInfo]::InvariantCulture
+                try { [IO.File]::WriteAllText((Join-Path $opts.DirDados 'soc-agora.json'), ('{"Cpu":' + ([double]$am.Cpu).ToString($ic) + ',"Ram":' + ([double]$am.Ram).ToString($ic) + '}')) } catch {}
+            }
             foreach ($e in $res.Eventos) { $sync.EventosExternos.Enqueue($e) }
         }
         $falhou = $false
@@ -2000,6 +2008,34 @@ function Gravar-Json($obj, [string]$arq, [int]$prof = 8) {
     } catch { Log "[Erro] Ao gravar ${arq}: $($_.Exception.Message)" }
 }
 
+# Resumo que a Sentinela manda ao Mais Detect SOC: só o que não está em ordem e a ficha da máquina, sem datas, para mudar pouco
+function Gravar-ResumoSoc($r) {
+    if (-not [IO.File]::Exists((Join-Path $opts.DirDados 'soc-envio.json'))) { return }
+    $ach = @()
+    foreach ($a in @($r['Achados'])) {
+        if (-not $a -or "$($a.Status)" -notin 'Critico', 'Alerta') { continue }
+        $x = New-Object System.Collections.Specialized.OrderedDictionary
+        foreach ($k in 'Categoria', 'Item', 'Status', 'Detalhe', 'Recomendacao') { $x.Add($k, "$($a.$k)") }
+        $ach += [pscustomobject]$x
+        if ($ach.Count -ge 100) { break }
+    }
+    $inv = $r['Inventario']
+    $sis = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($k in 'SO', 'Versao', 'Build', 'Dominio', 'Fabricante', 'Modelo', 'MemoriaGB', 'UltimoBoot') { $sis.Add($k, $inv['Sistema'].$k) }
+    $portas = @()
+    foreach ($p in @($inv['Portas'])) { if ($p -and [int]$p.Porta -lt 49152) { $portas += "$($p.Porta) $($p.Processo)" } }
+    $portas = @($portas | Select-Object -Unique | Select-Object -First 100)
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Agente', "$($opts.Versao)")
+    $o.Add('Pontuacao', $r['Pontuacao'])
+    $o.Add('Resumo', $r['Resumo'])
+    $o.Add('Sistema', $sis)
+    $o.Add('Achados', [object[]]$ach)
+    $o.Add('Portas', [object[]]$portas)
+    $o.Add('Administradores', [object[]]@($inv['Administradores'] | ForEach-Object { "$_" }))
+    Gravar-Json $o (Join-Path $opts.DirDados 'soc-resumo.json') 5
+}
+
 $ArqEstado = Join-Path $opts.DirDados 'estado.json'
 $ArqHist = Join-Path $opts.DirDados 'historico.json'
 $ArqEventos = Join-Path $opts.DirDados 'eventos.json'
@@ -2232,6 +2268,7 @@ $Ciclo = {
 
     $sync.Etapa = 'Gravando arquivos'
     Gravar-Json $rel $ArqEstado
+    try { Gravar-ResumoSoc $rel } catch { Log "[Erro] Resumo para o SOC: $($_.Exception.Message)" }
     Gravar-Json @($historico) $ArqHist 3
     Gravar-Json @($eventos) $ArqEventos 3
     # Cópia para consolidação (local e pasta central)

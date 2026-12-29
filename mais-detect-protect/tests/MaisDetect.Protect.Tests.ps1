@@ -2098,3 +2098,41 @@ Describe 'Contas, domínio e comportamento (52 a 58)' {
         }
     }
 }
+
+Describe 'Envio ao SOC' {
+    BeforeEach { $script:pastaVelha = $env:MAISDETECT_HOME; $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory((Join-Path $env:MAISDETECT_HOME 'registros')) }
+    AfterEach { $env:MAISDETECT_HOME = $script:pastaVelha }
+    It 'Le a fila em ordem, atravessa os dias e so usa linha completa' {
+        InModuleScope MaisDetect.Protect {
+            $script:MDRegistroPasta = ''
+            $reg = Get-MDRegistroFolder
+            $ontem = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd'); $hoje = (Get-Date).ToString('yyyy-MM-dd')
+            [IO.File]::WriteAllText("$reg/$ontem.jsonl", ((1..450 | ForEach-Object { '{"Id":"a' + $_ + '","Mensagem":"ação"}' }) -join "`r`n") + "`r`n")
+            [IO.File]::WriteAllText("$reg/$hoje.jsonl", "{`"Id`":`"b1`"}`r`nlixo`r`n{`"Id`":`"b2`"}`r`n{`"Id`":`"cort")
+            $s = New-MDSocState; $s.Dia = $ontem
+            $ids = @(); $voltas = 0
+            while ($voltas -lt 10) { $voltas++; $l = Get-MDSocBatch $s; if ($l.Linhas.Count -eq 0) { break }; $ids += @($l.Linhas | ForEach-Object { ($_ | ConvertFrom-Json).Id }); $s.Dia = $l.Dia; $s.Pos = $l.Pos }
+            $ids.Count | Should -Be 452
+            $ids[449] | Should -Be 'a450'; $ids[451] | Should -Be 'b2'
+            $s.Dia | Should -Be $hoje
+            [IO.File]::AppendAllText("$reg/$hoje.jsonl", "ada`"}`r`n")
+            (Get-MDSocBatch $s).Linhas | Should -Be '{"Id":"cortada"}'
+        }
+    }
+    It 'So alerta e critico adiantam o envio, tambem na virada do dia' {
+        InModuleScope MaisDetect.Protect {
+            $script:MDRegistroPasta = ''
+            $s = New-MDSocState; $s.Dia = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
+            Write-MDRegistro -Tipo 'Teste' -Gravidade 'Info' -Mensagem 'x'
+            Test-MDSocUrgent $s | Should -BeFalse
+            Write-MDRegistro -Tipo 'Teste' -Gravidade 'Critico' -Mensagem 'x'
+            Test-MDSocUrgent $s | Should -BeTrue
+            Test-MDSocUrgent $s | Should -BeFalse
+        }
+    }
+    It 'Recusa endereco sem HTTPS, codigo cortado e falta da impressao digital' {
+        { Connect-MDSoc -Url 'http://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin ('A' * 64) } | Should -Throw '*https*'
+        { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo 'mds_123' -Pin ('A' * 64) } | Should -Throw '*incompleto*'
+        { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin 'x' } | Should -Throw '*digital*'
+    }
+}

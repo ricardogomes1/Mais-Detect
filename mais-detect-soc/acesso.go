@@ -1,0 +1,355 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"rsc.io/qr"
+)
+
+const voltasSenha = 600_000
+
+// ---- limite de tentativas, por endereço e por usuário
+
+type tentativa struct {
+	n   int
+	ate time.Time
+}
+type tentativas struct {
+	mu sync.Mutex
+	m  map[string]*tentativa
+}
+
+func (t *tentativas) bloqueado(k string, max int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	x := t.m[k]
+	return x != nil && time.Now().Before(x.ate) && x.n >= max
+}
+func (t *tentativas) falhou(k string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	x := t.m[k]
+	if x == nil || time.Now().After(x.ate) {
+		if len(t.m) > 20000 {
+			return
+		}
+		x = &tentativa{ate: time.Now().Add(10 * time.Minute)}
+		t.m[k] = x
+	}
+	x.n++
+}
+func (t *tentativas) limpar() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, x := range t.m {
+		if time.Now().After(x.ate) {
+			delete(t.m, k)
+		}
+	}
+}
+
+// ---- sessões da equipe (só na memória: reiniciar o SOC pede novo login)
+
+type sessao struct {
+	id       int64
+	nome     string
+	admin    bool
+	fim, uso time.Time
+}
+type sessoes struct {
+	mu sync.Mutex
+	m  map[string]*sessao
+}
+
+const (
+	sessaoMax    = 12 * time.Hour
+	sessaoParada = 2 * time.Hour
+)
+
+func (s *sessoes) nova(id int64, nome string, admin bool) string {
+	t := sorteia(32)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.m[hashTxt(t)] = &sessao{id, nome, admin, time.Now().Add(sessaoMax), time.Now()}
+	return t
+}
+func (s *sessoes) ver(t string) *sessao {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := hashTxt(t)
+	x := s.m[k]
+	if x == nil {
+		return nil
+	}
+	if a := time.Now(); a.After(x.fim) || a.Sub(x.uso) > sessaoParada {
+		delete(s.m, k)
+		return nil
+	}
+	x.uso = time.Now()
+	c := *x
+	return &c
+}
+func (s *sessoes) sair(t string) { s.mu.Lock(); delete(s.m, hashTxt(t)); s.mu.Unlock() }
+func (s *sessoes) derrubar(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, x := range s.m {
+		if x.id == id {
+			delete(s.m, k)
+		}
+	}
+}
+func (s *sessoes) limpar() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, x := range s.m {
+		if a := time.Now(); a.After(x.fim) || a.Sub(x.uso) > sessaoParada {
+			delete(s.m, k)
+		}
+	}
+}
+
+// ---- senha e código do celular
+
+func hashSenha(senha string) string {
+	sal := make([]byte, 16)
+	rand.Read(sal)
+	k, _ := pbkdf2.Key(sha256.New, senha, sal, voltasSenha, 32)
+	return fmt.Sprintf("%d$%s$%s", voltasSenha, hex.EncodeToString(sal), hex.EncodeToString(k))
+}
+func confereSenha(guardada, senha string) bool {
+	p := strings.Split(guardada, "$")
+	if len(p) != 3 {
+		// Usuário que não existe gasta o mesmo tempo, para não revelar quem existe.
+		p = []string{strconv.Itoa(voltasSenha), strings.Repeat("00", 16), strings.Repeat("00", 32)}
+	}
+	n, _ := strconv.Atoi(p[0])
+	sal, _ := hex.DecodeString(p[1])
+	certo, _ := hex.DecodeString(p[2])
+	k, err := pbkdf2.Key(sha256.New, senha, sal, max(n, 1), 32)
+	return err == nil && subtle.ConstantTimeCompare(k, certo) == 1 && guardada != ""
+}
+
+var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+func codigoCelular(segredo string, passo int64) string {
+	k, err := b32.DecodeString(segredo)
+	if err != nil {
+		return ""
+	}
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(passo))
+	h := hmac.New(sha1.New, k)
+	h.Write(b[:])
+	s := h.Sum(nil)
+	o := s[19] & 15
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(s[o:o+4])&0x7fffffff)%1000000)
+}
+
+// Devolve o passo usado (0 = errado). O mesmo código não vale duas vezes.
+func confereCodigo(segredo, cod string, ultimo int64) int64 {
+	cod = strings.ReplaceAll(strings.TrimSpace(cod), " ", "")
+	if len(cod) != 6 {
+		return 0
+	}
+	agora := time.Now().Unix() / 30
+	for _, d := range []int64{0, -1, 1} {
+		if p := agora + d; p > ultimo && subtle.ConstantTimeCompare([]byte(codigoCelular(segredo, p)), []byte(cod)) == 1 {
+			return p
+		}
+	}
+	return 0
+}
+
+func ipDe(r *http.Request) string {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return h
+}
+
+func (s *SOC) auditar(usuario, ip, texto string) {
+	s.b.w.Exec("INSERT INTO auditoria(quando, usuario, ip, texto) VALUES(?,?,?,?)", time.Now().UnixMilli(), usuario, ip, corta(texto, 500))
+}
+
+// ---- convites: é assim que cada pessoa cria a própria senha e liga o celular
+
+func criarConvite(b *Banco, nome string, admin, novo bool) (string, error) {
+	nome = strings.TrimSpace(nome)
+	if nome == "" || len(nome) > 60 {
+		return "", errors.New("nome de usuário inválido")
+	}
+	seg := make([]byte, 20)
+	rand.Read(seg)
+	c := sorteia(16)
+	h, ate, agora := hashTxt(c), time.Now().Add(48*time.Hour).UnixMilli(), time.Now().UnixMilli()
+	if novo {
+		_, err := b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, convite, conviteate, criado) VALUES(?,?,?,?,?,?)", nome, admin, b32.EncodeToString(seg), h, ate, agora)
+		if err != nil {
+			return "", errors.New("já existe um usuário com esse nome")
+		}
+		return c, nil
+	}
+	r, err := b.w.Exec("UPDATE usuarios SET senha = '', segredo = ?, passo = 0, convite = ?, conviteate = ? WHERE nome = ?", b32.EncodeToString(seg), h, ate, nome)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return "", errors.New("usuário não encontrado")
+	}
+	return c, nil
+}
+
+type convite struct {
+	id            int64
+	nome, segredo string
+	admin         bool
+}
+
+func (s *SOC) lerConvite(c string) (*convite, error) {
+	v := &convite{}
+	if len(c) != 32 {
+		return nil, errors.New("convite")
+	}
+	err := s.b.r.QueryRow("SELECT id, nome, segredo, admin FROM usuarios WHERE convite = ? AND conviteate > ?", hashTxt(c), time.Now().UnixMilli()).Scan(&v.id, &v.nome, &v.segredo, &v.admin)
+	return v, err
+}
+
+func (s *SOC) verConvite(w http.ResponseWriter, r *http.Request) {
+	var p struct{ Convite string }
+	if !lerCorpo(w, r, 4096, &p) {
+		return
+	}
+	k := "e|" + ipDe(r)
+	if s.tent.bloqueado(k, 10) {
+		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
+		return
+	}
+	v, err := s.lerConvite(p.Convite)
+	if err != nil {
+		s.tent.falhou(k)
+		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
+		return
+	}
+	link := "otpauth://totp/" + url.PathEscape("Mais Detect SOC:"+v.nome) + "?secret=" + v.segredo + "&issuer=" + url.QueryEscape("Mais Detect SOC")
+	img := ""
+	if q, err := qr.Encode(link, qr.M); err == nil {
+		img = "data:image/png;base64," + base64.StdEncoding.EncodeToString(q.PNG())
+	}
+	responde(w, 200, map[string]any{"Usuario": v.nome, "Segredo": v.segredo, "Qr": img})
+}
+
+func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
+	var p struct{ Convite, Senha, Codigo string }
+	if !lerCorpo(w, r, 4096, &p) {
+		return
+	}
+	ip := ipDe(r)
+	if s.tent.bloqueado("e|"+ip, 10) {
+		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
+		return
+	}
+	v, err := s.lerConvite(p.Convite)
+	if err != nil {
+		s.tent.falhou("e|" + ip)
+		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
+		return
+	}
+	if n := len([]rune(p.Senha)); n < 12 || len(p.Senha) > 200 {
+		erro(w, 400, "Use uma senha com pelo menos 12 caracteres.")
+		return
+	}
+	passo := confereCodigo(v.segredo, p.Codigo, 0)
+	if passo == 0 {
+		s.tent.falhou("e|" + ip)
+		erro(w, 400, "O código do celular não confere. Veja se a hora do celular está automática.")
+		return
+	}
+	s.senhaSem <- struct{}{}
+	h := hashSenha(p.Senha)
+	<-s.senhaSem
+	res, err := s.b.w.Exec("UPDATE usuarios SET senha = ?, convite = '', conviteate = 0, passo = ?, entrou = ? WHERE id = ? AND convite = ?", h, passo, time.Now().UnixMilli(), v.id, hashTxt(p.Convite))
+	if err != nil {
+		erro(w, 503, "Não consegui gravar.")
+		return
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		erro(w, 404, "Este convite já foi usado.")
+		return
+	}
+	s.ses.derrubar(v.id)
+	s.auditar(v.nome, ip, "Criou a senha e ligou o celular")
+	s.abrirSessao(w, v.id, v.nome, v.admin)
+}
+
+func (s *SOC) abrirSessao(w http.ResponseWriter, id int64, nome string, admin bool) {
+	http.SetCookie(w, &http.Cookie{Name: "__Host-soc", Value: s.ses.nova(id, nome, admin), Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	responde(w, 200, map[string]any{"Nome": nome, "Admin": admin})
+}
+
+func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
+	var p struct{ Usuario, Senha, Codigo string }
+	if !lerCorpo(w, r, 4096, &p) {
+		return
+	}
+	ip := ipDe(r)
+	ki, ku := "e|"+ip, "u|"+strings.ToLower(corta(p.Usuario, 60))
+	if s.tent.bloqueado(ki, 10) || s.tent.bloqueado(ku, 30) {
+		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
+		return
+	}
+	var id, passo int64
+	var nome, senha, seg string
+	var admin bool
+	s.b.r.QueryRow("SELECT id, nome, admin, senha, segredo, passo FROM usuarios WHERE nome = ?", p.Usuario).Scan(&id, &nome, &admin, &senha, &seg, &passo)
+	s.senhaSem <- struct{}{}
+	ok := len(p.Senha) <= 200 && confereSenha(senha, p.Senha)
+	<-s.senhaSem
+	novo := int64(0)
+	if ok {
+		novo = confereCodigo(seg, p.Codigo, passo)
+	}
+	if novo > 0 {
+		// Dois logins com o mesmo código ao mesmo tempo: só um passa.
+		res, err := s.b.w.Exec("UPDATE usuarios SET passo = ?, entrou = ? WHERE id = ? AND passo < ?", novo, time.Now().UnixMilli(), id, novo)
+		if err != nil {
+			erro(w, 503, "Não consegui gravar.")
+			return
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			novo = 0
+		}
+	}
+	if novo == 0 {
+		s.tent.falhou(ki)
+		s.tent.falhou(ku)
+		quem := "(desconhecido)"
+		if nome != "" {
+			quem = nome
+		}
+		s.auditar(quem, ip, "Tentou entrar e não conseguiu")
+		erro(w, 401, "Usuário, senha ou código incorreto. Cada código do celular vale uma vez só.")
+		return
+	}
+	s.auditar(nome, ip, "Entrou")
+	s.abrirSessao(w, id, nome, admin)
+}

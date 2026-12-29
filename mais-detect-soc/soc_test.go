@@ -1,0 +1,212 @@
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func novoTeste(t testing.TB) *SOC {
+	s, err := novoSOC(t.TempDir(), configPadrao())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.parar)
+	return s
+}
+
+func manda(s *SOC, rota, chave, corpo string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", rota, strings.NewReader(corpo))
+	r.Header.Set("Authorization", "Bearer "+chave)
+	w := httptest.NewRecorder()
+	s.rotasMaquinas().ServeHTTP(w, r)
+	return w
+}
+
+func ligaMaquina(t testing.TB, s *SOC, guid string) string {
+	s.b.w.Exec("INSERT OR IGNORE INTO clientes(id, nome, criado) VALUES(1,'C',0)")
+	s.b.w.Exec("INSERT OR IGNORE INTO entradas VALUES(?,1,?)", hashTxt("mds_x"), time.Now().Add(time.Hour).UnixMilli())
+	w := manda(s, "/api/v1/entrar", "mds_x", `{"Guid":"`+guid+`","Maquina":"PC"}`)
+	i := strings.Index(w.Body.String(), "mdm_")
+	if w.Code != 200 || i < 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+	return w.Body.String()[i : i+68]
+}
+
+func conta(s *SOC) (n int) { s.b.r.QueryRow("SELECT count(*) FROM eventos").Scan(&n); return }
+
+func TestEnvio(t *testing.T) {
+	s := novoTeste(t)
+	c := ligaMaquina(t, s, "0123456789abcdef-a")
+	ev := `{"Pulso":{"Cpu":500,"Ram":50},"Eventos":[{"Id":"1","Mensagem":"a"},{"Id":"1","Mensagem":"a"},{"Id":2},{"Id":"3","Quando":"2099-01-01T00:00:00Z"}]}`
+	for range 2 { // reenviar não duplica
+		if w := manda(s, "/api/v1/envio", c, ev); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if n := conta(s); n != 2 {
+		t.Fatal("eventos", n)
+	}
+	var futuro int
+	s.b.r.QueryRow("SELECT count(*) FROM eventos WHERE quando > ?", time.Now().Add(time.Hour).UnixMilli()).Scan(&futuro)
+	if futuro != 0 {
+		t.Fatal("data no futuro aceita")
+	}
+	if s.maqs[1].Pulso.Cpu != nil {
+		t.Fatal("CPU impossível aceita")
+	}
+	if manda(s, "/api/v1/envio", c, `{"Eventos":[{]}`).Code != 400 || manda(s, "/api/v1/envio", "x", `{}`).Code != 401 {
+		t.Fatal("deveria recusar")
+	}
+	if manda(s, "/api/v1/envio", c, `{"EstadoHash":"h","Eventos":[],"x":"`+strings.Repeat("a", maxCorpo)+`"}`).Code != 413 {
+		t.Fatal("tamanho")
+	}
+	if !strings.Contains(manda(s, "/api/v1/envio", c, `{"EstadoHash":"h"}`).Body.String(), `"PedirEstado":true`) {
+		t.Fatal("não pediu o estado")
+	}
+	// Ligar de novo troca a chave.
+	c2 := ligaMaquina(t, s, "0123456789abcdef-a")
+	if manda(s, "/api/v1/envio", c, `{}`).Code != 401 || manda(s, "/api/v1/envio", c2, `{}`).Code != 200 || len(s.maqs) != 1 {
+		t.Fatal("chave antiga")
+	}
+}
+
+func TestTetoDoDia(t *testing.T) {
+	s := novoTeste(t)
+	c := ligaMaquina(t, s, "0123456789abcdef-b")
+	for l := range 6 {
+		var b strings.Builder
+		for i := range 1000 {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `{"Id":"%d-%d"}`, l, i)
+		}
+		if w := manda(s, "/api/v1/envio", c, `{"Eventos":[`+b.String()+`]}`); w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+	}
+	manda(s, "/api/v1/envio", c, `{"Eventos":[{"Id":"grave","Gravidade":"Critico"}]}`)
+	if n := conta(s); n != maxDia+1 || s.maqs[1].descartados != 1000 {
+		t.Fatal(n, s.maqs[1].descartados)
+	}
+}
+
+func TestSemSinal(t *testing.T) {
+	s := novoTeste(t)
+	c := ligaMaquina(t, s, "0123456789abcdef-c")
+	s.inicio = time.Now().Add(-time.Hour)
+	s.mu.Lock()
+	s.maqs[1].Ultimo = time.Now().Add(-time.Hour).UnixMilli()
+	s.maqs[1].Resumo.SO = "Windows Server 2022"
+	s.mu.Unlock()
+	s.verSemSinal()
+	s.verSemSinal()
+	manda(s, "/api/v1/envio", c, `{}`)
+	time.Sleep(300 * time.Millisecond)
+	var g string
+	s.b.r.QueryRow("SELECT group_concat(grav) FROM (SELECT grav FROM eventos ORDER BY id)").Scan(&g)
+	if g != "2,1" {
+		t.Fatal("avisos:", g)
+	}
+}
+
+func TestPainelFechado(t *testing.T) {
+	s := novoTeste(t)
+	id, _ := s.b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, criado) VALUES('ana',0,'x',0)")
+	n, _ := id.LastInsertId()
+	ck := "__Host-soc=" + s.ses.nova(n, "ana", false)
+	pede := func(m, r, c, x string) int {
+		q := httptest.NewRequest(m, r, strings.NewReader(`{"Nome":"Z"}`))
+		q.Header.Set("Cookie", c)
+		q.Header.Set("X-Soc", x)
+		w := httptest.NewRecorder()
+		s.rotasPainel().ServeHTTP(w, q)
+		return w.Code
+	}
+	for _, r := range []string{"eu", "geral", "clientes", "maquinas", "maquinas/1", "eventos", "equipe", "sistema"} {
+		if c := pede("GET", "/api/"+r, "", "1"); c != 401 {
+			t.Error(r, c)
+		}
+	}
+	for _, r := range [][2]string{{"POST", "clientes"}, {"DELETE", "clientes/1"}, {"POST", "clientes/1/ligar"}, {"POST", "clientes/1/renomear"}, {"DELETE", "maquinas/1"}, {"GET", "equipe"}, {"POST", "equipe"}, {"POST", "equipe/1/convite"}, {"DELETE", "equipe/1"}, {"GET", "sistema"}} {
+		if c := pede(r[0], "/api/"+r[1], ck, "1"); c != 403 {
+			t.Error("analista pôde", r, c)
+		}
+	}
+	if pede("POST", "/api/sair", ck, "") != 403 || pede("GET", "/api/geral", ck, "1") != 200 {
+		t.Error("cabeçalho ou acesso de analista")
+	}
+}
+
+func TestLimpeza(t *testing.T) {
+	s := novoTeste(t)
+	tx, _ := s.b.w.Begin()
+	for i := range 60000 {
+		q := time.Now()
+		if i < 5000 {
+			q = q.AddDate(0, 0, -100)
+		}
+		tx.Exec("INSERT INTO eventos(maquina,eid,quando,regra,tipo,grav,acao,msg,origem,usuario) VALUES(1,?,?,0,'t',1,'a',?,'','')", fmt.Sprint(i), q.UnixMilli(), strings.Repeat("x", 100))
+	}
+	tx.Commit()
+	if _, err := s.b.limpar(90, 5120); err != nil || conta(s) != 55000 {
+		t.Fatal(err, conta(s))
+	}
+	if _, err := s.b.limpar(90, 5); err != nil || s.b.usadoMB() > 5 || conta(s) == 0 {
+		t.Fatal(err, s.b.usadoMB(), conta(s))
+	}
+	pasta := t.TempDir()
+	if err := s.b.backup(pasta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodigoCelular(t *testing.T) { // valores do RFC 6238
+	if c := codigoCelular("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59/30); c != "287082" {
+		t.Fatal(c)
+	}
+}
+
+// Com 90 dias de 500 máquinas (2 milhões de eventos), quanto demoram as telas.
+func TestVolume(t *testing.T) {
+	if testing.Short() {
+		t.Skip()
+	}
+	s := novoTeste(t)
+	const n = 2_000_000
+	tx, _ := s.b.w.Begin()
+	st, _ := tx.Prepare("INSERT INTO eventos(maquina,eid,quando,regra,tipo,grav,acao,msg,origem,usuario) VALUES(?,?,?,?,?,?,?,?,?,?)")
+	ini := time.Now().AddDate(0, 0, -90).UnixMilli()
+	for i := range n {
+		g := 1
+		if x := rand.Intn(100); x < 2 {
+			g = 3
+		} else if x < 15 {
+			g = 2
+		}
+		ip := fmt.Sprintf("203.0.%d.%d", rand.Intn(250), rand.Intn(250))
+		if _, err := st.Exec(rand.Intn(500)+1, sorteia(8), ini+int64(i)*3888, 0, "ForcaBruta", g, "Bloqueou", "O IP "+ip+" errou a senha 12 vezes em 3 minutos e foi bloqueado por 24 horas.", ip, "administrador"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx.Commit()
+	mede := func(nome, onde string, a ...any) {
+		i := time.Now()
+		l, err := s.eventos(onde, a, 101)
+		t.Logf("%s: %d em %v %v", nome, len(l), time.Since(i).Round(time.Millisecond), err)
+	}
+	i := time.Now()
+	s.contagem24h()
+	t.Logf("contagem 24 h: %v; disco %.0f MB", time.Since(i).Round(time.Millisecond), s.b.usadoMB())
+	mede("últimos", "1")
+	mede("alertas", "e.grav >= 2")
+	mede("uma máquina", "e.maquina = ?", 7)
+	mede("busca que acha", "e.msg LIKE ?", "%203.0.7.9%")
+	mede("busca sem nada, tudo", "(e.msg LIKE ? OR e.origem LIKE ?)", "%nada disso%", "%nada disso%")
+	mede("busca sem nada, 7 dias", "e.quando > ? AND (e.msg LIKE ? OR e.origem LIKE ?)", time.Now().AddDate(0, 0, -7).UnixMilli(), "%nada disso%", "%nada disso%")
+}

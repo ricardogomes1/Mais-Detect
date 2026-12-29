@@ -5494,6 +5494,7 @@ function Start-MDSentinel {
                         }
                     }
                     Step-MDCentral -Estado $regEstado -Policy $Policy
+                    Step-MDSoc -Soc $regEstado.Soc
                 } catch { Write-MDLog "Sentinela: erro nas regras: $($_.Exception.Message)" }
 
                 # 1b) Respostas do AbuseIPDB e do VirusTotal
@@ -9077,13 +9078,14 @@ function New-MDRuleState {
         Falhas = @{}; Avisos = @{}; Comportamentos = @{}; Logons = @{}; PorMaquina = @{}; HistoricoPronto = $false; HistoricoMudou = $false; Leitura = $null; LeituraEm = [datetime]::MinValue
         Execucoes = @(); Portas = @{}; ProxVarredura = [datetime]::MinValue; Antivirus = @{}; PortProxy = $null; Firewall = $null; LsassPid = 0; Locais = @(); SemIp = $null
         Erros = (New-Object System.Collections.Generic.List[object]); Expostas = @{}; Agentes = $null; ProxChaves = [datetime]::MinValue; Central = $null; AvisosMarca = ''
-        FotoContas = $null; Tickets = @{}; ProxGpo = [datetime]::MinValue; GpoEspera = @{}
+        FotoContas = $null; Tickets = @{}; ProxGpo = [datetime]::MinValue; GpoEspera = @{}; Soc = $null
         ProxWmi = [datetime]::MinValue; TelaLogin = @{}; ExclusaoCmd = $null; LogParado = 0
     }
     # Silêncios longos (1 aviso por dia) valem mesmo quando a Sentinela reinicia.
     $arqA = Join-Path (Get-MDRegistroFolder) 'avisos-dados.txt'
     if (Test-Path -LiteralPath $arqA) { try { foreach ($l in [IO.File]::ReadAllLines($arqA)) { $i = $l.IndexOf('|'); if ($i -gt 0) { $q = New-Object datetime ([long]$l.Substring(0, $i)); if ($q -gt (Get-Date)) { $s.Avisos[$l.Substring($i + 1)] = $q } } } } catch { } }
     $s.Central = New-MDCentralState
+    $s.Soc = New-MDSocState
     try {
         foreach ($p in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { foreach ($u in $p.GetIPProperties().UnicastAddresses) { $s.Locais += ([string]$u.Address).Split('%')[0] } }
     } catch { }
@@ -12483,7 +12485,287 @@ function Invoke-MDRegularCall {
             -Chave "$($cam.ToLower())|$dest" -Silencio 1440 -Alvo "batida|$($cam.ToLower())|$(Get-MDFileIdentity $cam)|$dest")
 }
 
+# ---------------------------------------------------------------------------
+# 23) Envio ao Mais Detect SOC. A própria Sentinela manda: um sinal de vida por minuto, as ocorrências novas da tela Logs e o
+# resumo da máquina quando ele muda. A fila é o próprio arquivo de registros: sem internet nada se perde, só atrasa.
+# A gravação fica marcada em soc-estado-envio.json e só anda depois que o SOC confirma.
+# ---------------------------------------------------------------------------
+
+$script:MDSocLote = 262144      # bytes de registros por envio
+$script:MDSocLinhas = 300
+
+function Get-MDSocConfigPath { Join-Path (Get-MDDataPath) 'soc-envio.json' }
+function Get-MDSocStatePath { Join-Path (Get-MDRegistroFolder) 'soc-estado-envio.json' }
+
+function Connect-MDSoc {
+    <#
+    .SYNOPSIS
+        Liga esta máquina ao SOC: troca o código do cliente por uma chave só desta máquina. O código não fica guardado aqui.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Codigo, [Parameter(Mandatory)][string]$Pin)
+    $Url = $Url.Trim().TrimEnd('/')
+    if ($Url -notmatch '^https://[^/\s]+$') { throw 'O endereço do SOC precisa começar com https://.' }
+    if ($Codigo -notmatch '^mds_[0-9a-f]{48}$') { throw 'O código do cliente está incompleto. Gere o arquivo de novo no SOC.' }
+    if ($Pin -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Falta a impressão digital do SOC. Gere o arquivo de novo no SOC.' }
+    if (-not ('MaisDetect.CentralHttp' -as [type])) { [void](Import-MDNative) }
+    if (-not ('MaisDetect.CentralHttp' -as [type])) { throw 'O componente de envio não abriu nesta máquina. Instale o Mais Detect de novo.' }
+    $guid = [guid]::NewGuid().ToString()
+    $arq = Get-MDSocConfigPath
+    # Ligar de novo a mesma máquina, mesmo depois de desligar, não cria outra no SOC. Com outro nome pode ser uma cópia: aí é uma nova.
+    $arqId = Join-Path (Get-MDRegistroFolder) 'soc-id.txt'
+    if (Test-Path -LiteralPath $arqId) {
+        try { $v = [IO.File]::ReadAllText($arqId).Trim().Split('|'); if ($v.Count -eq 2 -and $v[1] -eq $env:COMPUTERNAME -and $v[0] -match '^[0-9a-f-]{36}$') { $guid = $v[0] } } catch { }
+    }
+    $corpo = [pscustomobject]@{ Guid = $guid; Maquina = $env:COMPUTERNAME; Versao = [string]$ExecutionContext.SessionState.Module.Version }
+    $r = [MaisDetect.CentralHttp]::Enviar("$Url/api/v1/entrar", $Codigo, $Pin, (ConvertTo-MDJson -InputObject $corpo -Depth 2 -Compress)).Result
+    if ($r[0] -eq '401') { throw 'O SOC recusou o código: ele vale 7 dias. Gere o arquivo de novo no SOC.' }
+    if ($r[0] -eq '429') { throw 'O SOC recebeu tentativas demais deste endereço. Aguarde 10 minutos.' }
+    if ($r[0] -ne '200') { throw "O SOC não respondeu em $Url ($($r[1])). Confira a internet desta máquina e se a porta está liberada no servidor do SOC." }
+    $j = $r[1] | ConvertFrom-Json
+    if (-not (Get-MDField $j 'Chave')) { throw 'O SOC respondeu de um jeito inesperado. Confira se ele está atualizado.' }
+    $cfg = [pscustomobject]@{ Url = $Url; Pin = $Pin.ToUpperInvariant(); Chave = [string]$j.Chave; Guid = $guid; Maquina = $env:COMPUTERNAME; Cliente = [string](Get-MDField $j 'Cliente'); LigadoEm = (Get-Date).ToString('o') }
+    # A permissão entra antes do conteúdo: a chave nunca fica legível para usuário comum.
+    $novo = "$arq.novo"
+    [IO.File]::WriteAllText($novo, '')
+    if (-not $env:MAISDETECT_HOME) {
+        & icacls.exe $novo /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $novo -Force -ErrorAction SilentlyContinue; throw "Não consegui proteger o arquivo da chave (icacls $LASTEXITCODE)." }
+    }
+    [IO.File]::WriteAllText($novo, (ConvertTo-MDJson -InputObject $cfg -Depth 2 -Compress), (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $arq -Force -ErrorAction SilentlyContinue
+    [IO.File]::Move($novo, $arq)
+    [IO.File]::WriteAllText($arqId, "$guid|$env:COMPUTERNAME")
+    Write-MDRegistro -Tipo 'Configuração' -Acao 'Ligou' -Mensagem "Esta máquina passou a enviar as informações ao Mais Detect SOC ($Url)."
+    return $cfg.Cliente
+}
+
+function Disconnect-MDSoc {
+    <#
+    .SYNOPSIS
+        Para de enviar ao SOC e apaga a chave desta máquina.
+    #>
+    [CmdletBinding()]
+    param()
+    $arq = Get-MDSocConfigPath
+    if (-not (Test-Path -LiteralPath $arq)) { return $false }
+    Remove-Item -LiteralPath $arq -Force -ErrorAction Stop
+    foreach ($a in (Get-MDSocStatePath), (Join-Path (Get-MDDataPath) 'soc-resumo.json'), (Join-Path (Get-MDDataPath) 'soc-agora.json')) { Remove-Item -LiteralPath $a -Force -ErrorAction SilentlyContinue }
+    Write-MDRegistro -Tipo 'Configuração' -Gravidade 'Alerta' -Acao 'Desligou' -Mensagem 'Esta máquina deixou de enviar as informações ao Mais Detect SOC.'
+    return $true
+}
+
+function Get-MDSocStatus {
+    <#
+    .SYNOPSIS
+        Situação do envio ao SOC: Ligado, Cliente, Url, UltimoOk e Erro.
+    #>
+    [CmdletBinding()]
+    param()
+    $o = [pscustomobject]@{ Ligado = $false; Cliente = ''; Url = ''; UltimoOk = ''; Erro = '' }
+    $arq = Get-MDSocConfigPath
+    if (-not (Test-Path -LiteralPath $arq)) { return $o }
+    try { $c = [IO.File]::ReadAllText($arq) | ConvertFrom-Json; $o.Ligado = $true; $o.Cliente = [string](Get-MDField $c 'Cliente'); $o.Url = [string]$c.Url } catch { $o.Erro = 'Configuração ilegível.'; return $o }
+    $e = New-MDSocState
+    $o.UltimoOk = $e.UltimoOk; $o.Erro = $e.Erro
+    return $o
+}
+
+function New-MDSocState {
+    $s = @{ Cfg = $null; CfgMarca = ''; ProxCfg = [datetime]::MinValue; Tarefa = $null; Indo = $null; Prox = [datetime]::MinValue; ProxUrgente = [datetime]::MinValue; Falhas = 0; Intervalo = 60
+        Dia = ''; Pos = [long]0; Visto = [long]0; VistoDia = ''; Conferir = $false; Resumo = ''; ResumoMarca = ''; ResumoAtual = ''; ResumoTexto = ''; ProxResumo = [datetime]::MinValue; PedirResumo = $false; UltimoOk = ''; Erro = '' }
+    $arq = Get-MDSocStatePath
+    if (Test-Path -LiteralPath $arq) {
+        try {
+            $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            $d = [string](Get-MDField $j 'Dia')
+            if ($d -match '^\d{4}-\d\d-\d\d$') { $s.Dia = $d; $s.Pos = [long](Get-MDField $j 'Pos') }
+            $s.Resumo = [string](Get-MDField $j 'Resumo'); $s.UltimoOk = ConvertTo-MDIsoText (Get-MDField $j 'UltimoOk'); $s.Erro = [string](Get-MDField $j 'Erro')
+        } catch { Write-MDLog "SOC: estado ilegível, começando outro: $($_.Exception.Message)" }
+    }
+    return $s
+}
+
+function Save-MDSocState([hashtable]$Soc) {
+    $o = [pscustomobject]@{ Dia = $Soc.Dia; Pos = $Soc.Pos; Resumo = $Soc.Resumo; UltimoOk = $Soc.UltimoOk; Erro = $Soc.Erro }
+    try {
+        $arq = Get-MDSocStatePath
+        [IO.File]::WriteAllText("$arq.novo", (ConvertTo-MDJson -InputObject $o -Depth 2 -Compress), (New-Object Text.UTF8Encoding($false)))
+        Move-MDFileInto "$arq.novo" $arq
+    } catch { Write-MDLog "SOC: estado não gravado: $($_.Exception.Message)" }
+}
+
+function Read-MDSocText([string]$Arquivo, [long]$De, [int]$Max) {
+    # Bytes novos do arquivo, só até o fim da última linha completa.
+    $fs = New-Object IO.FileStream($Arquivo, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        if ($fs.Length -le $De) { return $null }
+        [void]$fs.Seek($De, [IO.SeekOrigin]::Begin)
+        $b = New-Object byte[] ([int][Math]::Min([long]$Max, $fs.Length - $De))
+        $n = 0
+        while ($n -lt $b.Length) { $x = $fs.Read($b, $n, $b.Length - $n); if ($x -le 0) { break }; $n += $x }
+        $fim = [Array]::LastIndexOf($b, [byte]10, [Math]::Max(0, $n - 1))
+        if ($fim -lt 0) {
+            # Linha maior que o lote inteiro é lixo: pula. Senão é uma linha ainda sendo gravada: espera.
+            if ($n -ge $Max) { return @('', [long]$n) }
+            return $null
+        }
+        return @([Text.Encoding]::UTF8.GetString($b, 0, $fim + 1), [long]($fim + 1))
+    } finally { $fs.Dispose() }
+}
+
+function Get-MDSocBatch([hashtable]$Soc) {
+    # Próximo lote da fila. Devolve Linhas e onde a marca fica se o SOC confirmar.
+    $hoje = (Get-Date).ToString('yyyy-MM-dd')
+    if (-not $Soc.Dia) { $Soc.Dia = $hoje; $Soc.Pos = [long]0 }
+    $r = @{ Linhas = @(); Dia = $Soc.Dia; Pos = $Soc.Pos; Mais = $false }
+    for ($i = 0; $i -lt 100; $i++) {
+        $arq = Join-Path (Get-MDRegistroFolder) ($r.Dia + '.jsonl')
+        $t = $null
+        if ([IO.File]::Exists($arq)) { $t = Read-MDSocText -Arquivo $arq -De $r.Pos -Max $script:MDSocLote }
+        if ($null -eq $t) {
+            if ($r.Dia -ge $hoje) { return $r }
+            # Acabou este dia: segue para o próximo que existir.
+            $prox = @(Get-ChildItem -LiteralPath (Get-MDRegistroFolder) -Filter '*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match '^\d{4}-\d\d-\d\d$' -and $_.BaseName -gt $r.Dia } | Sort-Object BaseName | Select-Object -First 1)
+            $r.Dia = $hoje; $r.Pos = [long]0
+            if ($prox.Count -gt 0 -and $prox[0].BaseName -lt $hoje) { $r.Dia = $prox[0].BaseName }
+            continue
+        }
+        $ls = New-Object System.Collections.Generic.List[string]
+        $usado = [long]0
+        foreach ($l in $t[0].Split("`n")) {
+            if ($ls.Count -ge $script:MDSocLinhas) { break }
+            $usado += [Text.Encoding]::UTF8.GetByteCount($l) + 1
+            $x = $l.Trim([char]13, [char]32, [char]0xFEFF)
+            if ($x.Length -lt 3 -or $x[0] -ne '{' -or $x[$x.Length - 1] -ne '}') { continue }
+            if ($Soc.Conferir) { try { [void]($x | ConvertFrom-Json) } catch { continue } }
+            $ls.Add($x)
+        }
+        $r.Pos += [Math]::Min($usado, $t[1])
+        if ($ls.Count -eq 0) { continue }
+        $r.Linhas = $ls.ToArray()
+        $r.Mais = ($r.Dia -lt $hoje) -or ($usado -lt $t[1]) -or ($t[1] -gt ($script:MDSocLote / 2))
+        return $r
+    }
+    return $r
+}
+
+function Test-MDSocUrgent([hashtable]$Soc) {
+    # Entrou algo de alerta ou crítico depois da última olhada? Só lê o que ainda não olhou.
+    if (-not $Soc.Dia) { return $true }
+    $hoje = (Get-Date).ToString('yyyy-MM-dd')
+    $fi = New-Object IO.FileInfo((Join-Path (Get-MDRegistroFolder) "$hoje.jsonl"))
+    if (-not $fi.Exists) { return $false }
+    if ($Soc.VistoDia -ne $hoje) { $Soc.VistoDia = $hoje; $Soc.Visto = [long]0 }
+    if ($Soc.Dia -eq $hoje -and $Soc.Visto -lt $Soc.Pos) { $Soc.Visto = $Soc.Pos }
+    if ($fi.Length -le $Soc.Visto) { return $false }
+    $t = Read-MDSocText -Arquivo $fi.FullName -De $Soc.Visto -Max $script:MDSocLote
+    if ($null -eq $t) { return $false }
+    $Soc.Visto += $t[1]
+    return ($t[0].IndexOf('"Gravidade":"Critico"', [StringComparison]::Ordinal) -ge 0 -or $t[0].IndexOf('"Gravidade":"Alerta"', [StringComparison]::Ordinal) -ge 0)
+}
+
+function Get-MDSocPulse {
+    # CPU e memória saem do vigia de recursos do painel (soc-agora.json): nada é medido duas vezes.
+    $p = New-Object System.Collections.Specialized.OrderedDictionary
+    $p.Add('Sentinela', $true)
+    $arq = Join-Path (Get-MDDataPath) 'soc-agora.json'
+    try {
+        if ([IO.File]::Exists($arq) -and ((Get-Date).ToUniversalTime() - [IO.File]::GetLastWriteTimeUtc($arq)).TotalMinutes -lt 3) {
+            $j = [IO.File]::ReadAllText($arq) | ConvertFrom-Json
+            foreach ($n in 'Cpu', 'Ram') { $v = Get-MDField $j $n; if ($null -ne $v) { $p.Add($n, [double]$v) } }
+        }
+    } catch { }
+    try { $d = New-Object IO.DriveInfo(([string]$env:SystemDrive).Substring(0, 1)); if ($d.TotalSize -gt 0) { $p.Add('Disco', [Math]::Round(100 * (1 - $d.TotalFreeSpace / $d.TotalSize), 1)) } } catch { }
+    return $p
+}
+
+function Update-MDSocSummary([hashtable]$Soc) {
+    # Resumo da máquina, gravado pelo painel a cada verificação. A identidade dele só muda quando o conteúdo muda.
+    $fi = New-Object IO.FileInfo((Join-Path (Get-MDDataPath) 'soc-resumo.json'))
+    if (-not $fi.Exists) { return }
+    $marca = "$($fi.LastWriteTimeUtc.Ticks)|$($fi.Length)"
+    if ($marca -eq $Soc.ResumoMarca) { return }
+    $t = [IO.File]::ReadAllText($fi.FullName).Trim([char]0xFEFF, ' ')
+    if ($t.Length -lt 3 -or $t.Length -gt 1000000 -or $t[0] -ne '{' -or $t[$t.Length - 1] -ne '}') { return }
+    $Soc.ResumoMarca = $marca; $Soc.ResumoTexto = $t; $Soc.ResumoAtual = Get-MDTextHash $t
+}
+
+function Step-MDSoc {
+    # Um passo da conversa, chamado a cada volta da Sentinela. Nunca espera a rede.
+    param([hashtable]$Soc)
+    $agora = Get-Date
+    if ($Soc.Tarefa) {
+        if (-not $Soc.Tarefa.IsCompleted) { return }
+        $r = @('0', 'sem resposta')
+        try { $r = $Soc.Tarefa.Result } catch { $r = @('0', $_.Exception.Message) }
+        $Soc.Tarefa = $null
+        $antes = $Soc.Erro
+        if ($r[0] -eq '200') {
+            $Soc.Falhas = 0; $Soc.Erro = ''; $Soc.UltimoOk = $agora.ToString('o'); $Soc.Conferir = $false; $Soc.PedirResumo = $false
+            $Soc.Dia = $Soc.Indo.Dia; $Soc.Pos = $Soc.Indo.Pos
+            if ($Soc.Indo.Resumo) { $Soc.Resumo = $Soc.Indo.Resumo; $Soc.ProxResumo = $agora.AddMinutes(15) }
+            try {
+                $j = $r[1] | ConvertFrom-Json
+                $n = [int](Get-MDField $j 'Proximo'); if ($n -ge 15 -and $n -le 600) { $Soc.Intervalo = $n }
+                if (Get-MDField $j 'PedirEstado') { $Soc.PedirResumo = $true }
+            } catch { }
+            $Soc.Prox = $agora.AddSeconds($Soc.Intervalo)
+            if ($Soc.Indo.Mais -or $Soc.PedirResumo) { $Soc.Prox = $agora.AddSeconds(3) }
+        } else {
+            $Soc.Falhas++
+            # Espera cada vez maior, com sorteio: quando o SOC volta, as máquinas não chegam todas juntas.
+            $esp = [Math]::Min(600, 30 * $Soc.Falhas) + (Get-Random -Minimum 0 -Maximum 30)
+            if ($r[0] -in '401', '403') { $Soc.Erro = 'o SOC recusou a chave desta máquina. Ligue de novo com o arquivo gerado no SOC'; $esp = 1800 }
+            elseif ($r[0] -in '400', '413') { $Soc.Erro = "o SOC não entendeu o envio ($($r[0]))"; $Soc.Conferir = $true }
+            elseif ($r[0] -eq '0') { $Soc.Erro = "não respondeu ($($r[1]))" }
+            else { $Soc.Erro = "respondeu com erro $($r[0])" }
+            $Soc.Prox = $agora.AddSeconds($esp)
+            if ($Soc.Erro -ne $antes) { Write-MDLog "SOC: $($Soc.Erro)." }
+        }
+        $Soc.Indo = $null
+        $Soc.ProxUrgente = $agora.AddSeconds(5)
+        Save-MDSocState $Soc
+        return
+    }
+    if ($agora -ge $Soc.ProxCfg) {
+        $Soc.ProxCfg = $agora.AddSeconds(20)
+        $fi = New-Object IO.FileInfo((Get-MDSocConfigPath))
+        $marca = ''
+        if ($fi.Exists) { $marca = $fi.LastWriteTimeUtc.Ticks.ToString() }
+        if ($marca -ne $Soc.CfgMarca) {
+            $Soc.CfgMarca = $marca; $Soc.Cfg = $null; $Soc.Falhas = 0; $Soc.Resumo = ''; $Soc.ResumoMarca = ''; $Soc.ProxResumo = [datetime]::MinValue
+            # Espalha o primeiro envio dentro de meio minuto.
+            $Soc.Prox = $agora.AddSeconds((Get-Random -Minimum 0 -Maximum 30))
+            if ($marca) { try { $Soc.Cfg = [IO.File]::ReadAllText($fi.FullName) | ConvertFrom-Json } catch { Write-MDLog "SOC: configuração ilegível: $($_.Exception.Message)" } }
+        }
+    }
+    if (-not $Soc.Cfg -or -not (Get-MDField $Soc.Cfg 'Url') -or -not (Get-MDField $Soc.Cfg 'Chave') -or -not (Get-MDField $Soc.Cfg 'Pin') -or -not ('MaisDetect.CentralHttp' -as [type])) { return }
+    if ($agora -lt $Soc.Prox) {
+        # Alerta e crítico não esperam o próximo sinal de vida, a não ser que o SOC esteja fora do ar.
+        if ($Soc.Falhas -gt 0 -or $agora -lt $Soc.ProxUrgente) { return }
+        $Soc.ProxUrgente = $agora.AddSeconds(5)
+        if (-not (Test-MDSocUrgent $Soc)) { return }
+    }
+    $lote = Get-MDSocBatch $Soc
+    try { Update-MDSocSummary $Soc } catch { Write-MDLog "SOC: resumo não lido: $($_.Exception.Message)" }
+    $ver = [string]$ExecutionContext.SessionState.Module.Version
+    $sb = New-Object Text.StringBuilder
+    $cab = New-Object System.Collections.Specialized.OrderedDictionary
+    $cab.Add('Maquina', [string]$env:COMPUTERNAME); $cab.Add('Versao', $ver); $cab.Add('EstadoHash', [string]$Soc.ResumoAtual); $cab.Add('Pulso', (Get-MDSocPulse))
+    $c = ConvertTo-MDJson -InputObject $cab -Depth 3 -Compress
+    [void]$sb.Append($c.Substring(0, $c.Length - 1))
+    # Os registros já são JSON: vão como estão, sem abrir e remontar.
+    [void]$sb.Append(',"Eventos":[').Append([string]::Join(',', [string[]]$lote.Linhas)).Append(']')
+    $vai = ''
+    if ($Soc.ResumoTexto -and ($Soc.PedirResumo -or ($Soc.ResumoAtual -ne $Soc.Resumo -and $agora -ge $Soc.ProxResumo))) { $vai = $Soc.ResumoAtual; [void]$sb.Append(',"Estado":').Append($Soc.ResumoTexto) }
+    [void]$sb.Append('}')
+    $Soc.Indo = @{ Dia = $lote.Dia; Pos = $lote.Pos; Mais = $lote.Mais; Resumo = $vai }
+    $Soc.Tarefa = [MaisDetect.CentralHttp]::Enviar("$(([string]$Soc.Cfg.Url).TrimEnd('/'))/api/v1/envio", [string]$Soc.Cfg.Chave, [string]$Soc.Cfg.Pin, $sb.ToString())
+}
+
 Export-ModuleMember -Function @(
+    'Connect-MDSoc', 'Disconnect-MDSoc', 'Get-MDSocStatus',
     'Import-MDPolicy', 'Install-MDPolicy',
     'Get-MDExposedPort', 'Block-MDPort', 'Invoke-MDPortPolicy', 'Invoke-MDPortWatch',
     'Get-MDFailedLogon', 'Block-MDRemoteIP', 'Invoke-MDBruteForceProtection', 'Remove-MDExpiredBlock', 'Sync-MDIpBlockRules',
