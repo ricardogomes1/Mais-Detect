@@ -164,19 +164,106 @@ func codigoCelular(segredo string, passo int64) string {
 	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(s[o:o+4])&0x7fffffff)%1000000)
 }
 
-// Devolve o passo usado (0 = errado). O mesmo código não vale duas vezes.
-func confereCodigo(segredo, cod string, ultimo int64) int64 {
-	cod = strings.ReplaceAll(strings.TrimSpace(cod), " ", "")
+// O relógio do servidor pode estar errado (o caso comum é o fuso). Com um código só, a diferença é um palpite;
+// quando o código seguinte confirma a mesma diferença, ela passa a valer para essa pessoa.
+const desvioMax = 26 * 120 // 26 horas, em passos de 30 segundos
+
+type acerto struct {
+	desvio, passo int64
+	ate           time.Time
+}
+type acertos struct {
+	mu sync.Mutex
+	m  map[int64]acerto
+}
+
+func limpaCodigo(cod string) string {
+	cod = strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, corta(cod, 40))
 	if len(cod) != 6 {
-		return 0
+		return ""
 	}
-	agora := time.Now().Unix() / 30
+	return cod
+}
+
+func bateCodigo(segredo, cod string, p, ultimo int64) bool {
+	return p > ultimo && subtle.ConstantTimeCompare([]byte(codigoCelular(segredo, p)), []byte(cod)) == 1
+}
+
+// Devolve o passo usado (0 = errado) e a diferença de hora, em passos. O mesmo código não vale duas vezes.
+func confereCodigo(segredo, cod string, agora, ultimo, desvio int64) (int64, int64) {
+	if cod = limpaCodigo(cod); cod == "" {
+		return 0, 0
+	}
 	for _, d := range []int64{0, -1, 1} {
-		if p := agora + d; p > ultimo && subtle.ConstantTimeCompare([]byte(codigoCelular(segredo, p)), []byte(cod)) == 1 {
-			return p
+		if bateCodigo(segredo, cod, agora+d, ultimo) {
+			return agora + d, 0
 		}
 	}
-	return 0
+	if desvio != 0 { // folga maior: a diferença guardada pode ter sido medida na virada de um código
+		for _, d := range []int64{0, -1, 1, -2, 2} {
+			if bateCodigo(segredo, cod, agora+desvio+d, ultimo) {
+				return agora + desvio + d, desvio + d
+			}
+		}
+	}
+	return 0, 0
+}
+
+// Confere o código e, se só a hora estiver errada, diz de quanto é a diferença e pede o código seguinte para confirmar.
+func (s *SOC) confereCelular(id int64, segredo, cod string, ultimo, desvio int64) (passo, novo int64, aviso string) {
+	agora := time.Now().Unix() / 30
+	if passo, novo = confereCodigo(segredo, cod, agora, ultimo, desvio); passo > 0 {
+		return passo, novo, ""
+	}
+	if cod = limpaCodigo(cod); cod == "" {
+		return 0, 0, ""
+	}
+	s.acertos.mu.Lock()
+	defer s.acertos.mu.Unlock()
+	if a, ok := s.acertos.m[id]; ok && time.Now().Before(a.ate) {
+		for _, d := range []int64{0, -1, 1} {
+			if p := agora + a.desvio + d; p > a.passo && bateCodigo(segredo, cod, p, ultimo) {
+				delete(s.acertos.m, id)
+				return p, a.desvio + d, ""
+			}
+		}
+	}
+	for d := int64(2); d <= desvioMax; d++ {
+		for _, x := range []int64{d, -d} {
+			if bateCodigo(segredo, cod, agora+x, ultimo) {
+				if s.acertos.m == nil {
+					s.acertos.m = map[int64]acerto{}
+				}
+				s.acertos.m[id] = acerto{x, agora + x, time.Now().Add(5 * time.Minute)}
+				return 0, 0, "A hora deste servidor está " + textoDesvio(x) + " em relação ao celular. Para confirmar, espere aparecer o próximo código e digite."
+			}
+		}
+	}
+	return 0, 0, ""
+}
+
+func textoDesvio(d int64) string {
+	lado := "atrasada"
+	if d < 0 {
+		d, lado = -d, "adiantada"
+	}
+	m := (d + 1) / 2
+	switch {
+	case m < 60:
+		return fmt.Sprintf("%d min %s", m, lado)
+	case m%60 == 0:
+		return fmt.Sprintf("%d h %s", m/60, lado)
+	}
+	return fmt.Sprintf("%d h %d min %s", m/60, m%60, lado)
+}
+
+func horaServidor() string {
+	return " Este servidor marca " + time.Now().Format("15:04:05 de 02/01, fuso -07:00") + "."
 }
 
 func ipDe(r *http.Request) string {
@@ -209,7 +296,7 @@ func criarConvite(b *Banco, nome string, admin, novo bool) (string, error) {
 		}
 		return c, nil
 	}
-	r, err := b.w.Exec("UPDATE usuarios SET senha = '', segredo = ?, passo = 0, convite = ?, conviteate = ? WHERE nome = ?", b32.EncodeToString(seg), h, ate, nome)
+	r, err := b.w.Exec("UPDATE usuarios SET senha = '', segredo = ?, passo = 0, desvio = 0, convite = ?, conviteate = ? WHERE nome = ?", b32.EncodeToString(seg), h, ate, nome)
 	if err != nil {
 		return "", err
 	}
@@ -222,6 +309,7 @@ func criarConvite(b *Banco, nome string, admin, novo bool) (string, error) {
 type convite struct {
 	id            int64
 	nome, segredo string
+	desde         time.Time
 	admin         bool
 }
 
@@ -230,7 +318,9 @@ func (s *SOC) lerConvite(c string) (*convite, error) {
 	if len(c) != 32 {
 		return nil, errors.New("convite")
 	}
-	err := s.b.r.QueryRow("SELECT id, nome, segredo, admin FROM usuarios WHERE convite = ? AND conviteate > ?", hashTxt(c), time.Now().UnixMilli()).Scan(&v.id, &v.nome, &v.segredo, &v.admin)
+	var ate int64
+	err := s.b.r.QueryRow("SELECT id, nome, segredo, admin, conviteate FROM usuarios WHERE convite = ? AND conviteate > ?", hashTxt(c), time.Now().UnixMilli()).Scan(&v.id, &v.nome, &v.segredo, &v.admin, &ate)
+	v.desde = time.UnixMilli(ate).Add(-48 * time.Hour)
 	return v, err
 }
 
@@ -250,12 +340,13 @@ func (s *SOC) verConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
 		return
 	}
-	link := "otpauth://totp/" + url.PathEscape("Mais Detect SOC:"+v.nome) + "?secret=" + v.segredo + "&issuer=" + url.QueryEscape("Mais Detect SOC")
+	conta := v.nome + v.desde.Format(" 02/01 15:04") // cada convite tem uma chave nova: o nome mostra qual entrada do aplicativo vale
+	link := "otpauth://totp/" + url.PathEscape("Mais Detect SOC:"+conta) + "?secret=" + v.segredo + "&issuer=" + url.QueryEscape("Mais Detect SOC")
 	img := ""
 	if q, err := qr.Encode(link, qr.M); err == nil {
 		img = "data:image/png;base64," + base64.StdEncoding.EncodeToString(q.PNG())
 	}
-	responde(w, 200, map[string]any{"Usuario": v.nome, "Segredo": v.segredo, "Qr": img})
+	responde(w, 200, map[string]any{"Usuario": v.nome, "Conta": conta, "Segredo": v.segredo, "Qr": img})
 }
 
 func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
@@ -278,16 +369,19 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 400, "Use uma senha com pelo menos 12 caracteres.")
 		return
 	}
-	passo := confereCodigo(v.segredo, p.Codigo, 0)
+	passo, desvio, aviso := s.confereCelular(v.id, v.segredo, p.Codigo, 0, 0)
 	if passo == 0 {
 		s.tent.falhou("e|" + ip)
-		erro(w, 400, "O código do celular não confere. Veja se a hora do celular está automática.")
+		if aviso == "" {
+			aviso = "O código do celular não confere. Use a entrada mais nova do Mais Detect SOC no aplicativo e compare a hora." + horaServidor()
+		}
+		erro(w, 400, aviso)
 		return
 	}
 	s.senhaSem <- struct{}{}
 	h := hashSenha(p.Senha)
 	<-s.senhaSem
-	res, err := s.b.w.Exec("UPDATE usuarios SET senha = ?, convite = '', conviteate = 0, passo = ?, entrou = ? WHERE id = ? AND convite = ?", h, passo, time.Now().UnixMilli(), v.id, hashTxt(p.Convite))
+	res, err := s.b.w.Exec("UPDATE usuarios SET senha = ?, convite = '', conviteate = 0, passo = ?, desvio = ?, entrou = ? WHERE id = ? AND convite = ?", h, passo, desvio, time.Now().UnixMilli(), v.id, hashTxt(p.Convite))
 	if err != nil {
 		erro(w, 503, "Não consegui gravar.")
 		return
@@ -317,20 +411,20 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
-	var id, passo int64
+	var id, passo, desvio, novoDesvio int64
 	var nome, senha, seg string
 	var admin bool
-	s.b.r.QueryRow("SELECT id, nome, admin, senha, segredo, passo FROM usuarios WHERE nome = ?", p.Usuario).Scan(&id, &nome, &admin, &senha, &seg, &passo)
+	s.b.r.QueryRow("SELECT id, nome, admin, senha, segredo, passo, desvio FROM usuarios WHERE nome = ?", p.Usuario).Scan(&id, &nome, &admin, &senha, &seg, &passo, &desvio)
 	s.senhaSem <- struct{}{}
 	ok := len(p.Senha) <= 200 && confereSenha(senha, p.Senha)
 	<-s.senhaSem
-	novo := int64(0)
+	novo, aviso := int64(0), ""
 	if ok {
-		novo = confereCodigo(seg, p.Codigo, passo)
+		novo, novoDesvio, aviso = s.confereCelular(id, seg, p.Codigo, passo, desvio)
 	}
 	if novo > 0 {
 		// Dois logins com o mesmo código ao mesmo tempo: só um passa.
-		res, err := s.b.w.Exec("UPDATE usuarios SET passo = ?, entrou = ? WHERE id = ? AND passo < ?", novo, time.Now().UnixMilli(), id, novo)
+		res, err := s.b.w.Exec("UPDATE usuarios SET passo = ?, desvio = ?, entrou = ? WHERE id = ? AND passo < ?", novo, novoDesvio, time.Now().UnixMilli(), id, novo)
 		if err != nil {
 			erro(w, 503, "Não consegui gravar.")
 			return
@@ -347,7 +441,10 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 			quem = nome
 		}
 		s.auditar(quem, ip, "Tentou entrar e não conseguiu")
-		erro(w, 401, "Usuário, senha ou código incorreto. Cada código do celular vale uma vez só.")
+		if aviso == "" {
+			aviso = "Usuário, senha ou código incorreto. Cada código do celular vale uma vez só." + horaServidor()
+		}
+		erro(w, 401, aviso)
 		return
 	}
 	s.auditar(nome, ip, "Entrou")

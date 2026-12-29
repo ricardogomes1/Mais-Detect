@@ -641,7 +641,12 @@ func (s *SOC) apiSistema(w http.ResponseWriter, r *http.Request, u *sessao) {
 	var n, antigo int64
 	s.b.r.QueryRow("SELECT count(*), coalesce(min(quando),0) FROM eventos").Scan(&n, &antigo)
 	seg := time.Since(s.inicio).Seconds()
-	responde(w, 200, map[string]any{"Versao": Versao, "Ligado": int(seg), "MemoriaMB": float64(ms.Sys-ms.HeapReleased) / 1048576, "TetoMemoriaMB": s.cfg.TetoMemoriaMB,
+	var d int64
+	hora := ""
+	if s.b.r.QueryRow("SELECT desvio FROM usuarios WHERE id = ?", u.id).Scan(&d); d < -1 || d > 1 {
+		hora = textoDesvio(d)
+	}
+	responde(w, 200, map[string]any{"HoraErrada": hora, "Versao": Versao, "Ligado": int(seg), "MemoriaMB": float64(ms.Sys-ms.HeapReleased) / 1048576, "TetoMemoriaMB": s.cfg.TetoMemoriaMB,
 		"DiscoMB": s.b.usadoMB(), "TetoDiscoMB": s.cfg.TetoDiscoMB, "Eventos": n, "MaisAntigo": antigo, "GuardarDias": s.cfg.GuardarDias,
 		"Envios": s.recebidos.Load(), "RecebidoMB": float64(s.bytesRec.Load()) / 1048576, "PorSegundo": float64(s.recebidos.Load()) / max(seg, 1),
 		"PedirAceite": s.pedirAceite(), "Endereco": s.endereco(), "PortaMaquinas": s.cfg.PortaMaquinas, "PortaPainel": s.cfg.PortaPainel, "Pin": s.pin})

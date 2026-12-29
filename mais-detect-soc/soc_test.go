@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
@@ -306,5 +308,90 @@ func TestAceite(t *testing.T) {
 	adm("POST", "/api/pedidos/recusar", fmt.Sprintf(`{"Ids":[%q]}`, hashTxt(b)[:16]))
 	if !strings.Contains(pedeEntrada(s, a, "guid-000000000001", "PC1", "Loja").Body.String(), "aceita") || manda(s, "/api/v1/envio", a, `{}`).Code != 200 || pedeEntrada(s, b, "guid-000000000002", "PC2", "").Code != 403 {
 		t.Fatal("aceite ou recusa")
+	}
+}
+
+func TestHoraErrada(t *testing.T) {
+	s := novoTeste(t)
+	pede := func(rota string, c map[string]string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(c)
+		q := httptest.NewRequest("POST", rota, bytes.NewReader(b))
+		q.Header.Set("X-Soc", "1")
+		w := httptest.NewRecorder()
+		s.rotasPainel().ServeHTTP(w, q)
+		return w
+	}
+	agora := func() int64 { return time.Now().Unix() / 30 }
+	for i, dif := range []int64{0, 5, 120, -360, 360, 26*120 - 3} { // celular adiantado ou atrasado: 0, 2,5 min, 1 h, 3 h...
+		s.tent = tentativas{m: map[string]*tentativa{}}
+		nome, senha := fmt.Sprintf("p%d", i), "senha-bem-comprida"
+		c, err := criarConvite(s.b, nome, true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _ := s.lerConvite(c)
+		cel := func(d int64) string { return codigoCelular(v.segredo, agora()+dif+d) }
+		usa := func(cod string) *httptest.ResponseRecorder {
+			return pede("/api/convite/usar", map[string]string{"Convite": c, "Senha": senha, "Codigo": cod})
+		}
+		if dif != 0 {
+			primeiro := cel(0)
+			for range 2 { // o mesmo código de novo não confirma nada
+				if w := usa(primeiro); w.Code != 400 || !strings.Contains(w.Body.String(), "A hora deste servidor está") {
+					t.Fatal(dif, w.Code, w.Body)
+				}
+			}
+		}
+		prox := cel(1)
+		if w := usa(prox[:3] + " " + prox[3:]); w.Code != 200 {
+			t.Fatal(dif, w.Code, w.Body)
+		}
+		entra := func(cod string) *httptest.ResponseRecorder {
+			return pede("/api/entrar", map[string]string{"Usuario": nome, "Senha": senha, "Codigo": cod})
+		}
+		if w := entra(prox); w.Code != 401 {
+			t.Fatal("código repetido entrou", dif, w.Code)
+		}
+		if _, err := s.b.w.Exec("UPDATE usuarios SET passo = passo - 5 WHERE nome = ?", nome); err != nil {
+			t.Fatal(err)
+		}
+		if w := entra(cel(0)); w.Code != 200 {
+			t.Fatal("entrada seguinte", dif, w.Code, w.Body)
+		}
+		// Acertaram a hora do servidor, com o celular certo
+		s.b.w.Exec("UPDATE usuarios SET passo = 0 WHERE nome = ?", nome)
+		if w := entra(codigoCelular(v.segredo, agora())); w.Code != 200 {
+			t.Fatal("hora acertada", dif, w.Code, w.Body)
+		}
+		var d int64
+		if s.b.r.QueryRow("SELECT desvio FROM usuarios WHERE nome = ?", nome).Scan(&d); d != 0 {
+			t.Fatal("desvio ficou", d)
+		}
+	}
+	// Senha errada nunca fala da hora
+	if w := pede("/api/entrar", map[string]string{"Usuario": "p2", "Senha": "outra", "Codigo": "123456"}); w.Code != 401 || strings.Contains(w.Body.String(), "em relação") {
+		t.Fatal(w.Body)
+	}
+	for d, q := range map[int64]string{120: "1 h atrasada", -360: "3 h adiantada", 5: "3 min atrasada", 190: "1 h 35 min atrasada"} {
+		if textoDesvio(d) != q {
+			t.Fatal(textoDesvio(d), q)
+		}
+	}
+}
+
+func TestBancoAntigo(t *testing.T) {
+	p := t.TempDir()
+	b, _ := abrirBanco(p)
+	b.w.Exec("ALTER TABLE usuarios DROP COLUMN desvio")
+	b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, criado) VALUES('velho',1,'x',0)")
+	b.fechar()
+	b, err := abrirBanco(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.fechar()
+	d := int64(9)
+	if err := b.r.QueryRow("SELECT desvio FROM usuarios WHERE nome='velho'").Scan(&d); err != nil || d != 0 {
+		t.Fatal(err, d)
 	}
 }

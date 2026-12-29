@@ -39,11 +39,11 @@ func main() {
 			nome = os.Args[2]
 		}
 		sair(convidar(pasta, nome))
-	case "primeiro": // usado pelo instalador: 0 quando ainda não há ninguém na equipe
+	case "primeiro": // usado pelo instalador: 0 quando ainda ninguém criou a senha
 		b, err := abrirBanco(pasta)
 		sair(err)
 		n := 0
-		b.r.QueryRow("SELECT count(*) FROM usuarios").Scan(&n)
+		b.r.QueryRow("SELECT count(*) FROM usuarios WHERE senha <> ''").Scan(&n)
 		b.fechar()
 		if n > 0 {
 			os.Exit(2)

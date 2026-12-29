@@ -7,7 +7,7 @@ import (
 	"runtime"
 )
 
-const Versao = "0.1.1"
+const Versao = "0.1.2"
 
 type Config struct {
 	PortaMaquinas   int    // recebe os dados das máquinas (aberta para a internet)

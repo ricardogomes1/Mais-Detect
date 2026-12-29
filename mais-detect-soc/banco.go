@@ -26,7 +26,7 @@ CREATE INDEX IF NOT EXISTS ev_maquina ON eventos(maquina, id);
 CREATE INDEX IF NOT EXISTS ev_grav ON eventos(id) WHERE grav >= 2;
 CREATE TABLE IF NOT EXISTS medidas(maquina INTEGER NOT NULL, hora INTEGER NOT NULL, n INTEGER NOT NULL, cpu REAL NOT NULL, cpumax REAL NOT NULL, ram REAL NOT NULL, rammax REAL NOT NULL, PRIMARY KEY(maquina, hora)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE, admin INTEGER NOT NULL, senha TEXT NOT NULL DEFAULT '', segredo TEXT NOT NULL, passo INTEGER NOT NULL DEFAULT 0,
-  convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0);
+  convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0, desvio INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS auditoria(id INTEGER PRIMARY KEY, quando INTEGER NOT NULL, usuario TEXT NOT NULL, ip TEXT NOT NULL, texto TEXT NOT NULL);
 `
 
@@ -64,6 +64,15 @@ func abrirBanco(pasta string) (*Banco, error) {
 	if _, err := w.Exec(esquema); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("tabelas do banco: %w", err)
+	}
+	// Bancos criados até a 0.1.1 não têm a diferença de hora do celular
+	n := 0
+	w.QueryRow("SELECT count(*) FROM pragma_table_info('usuarios') WHERE name = 'desvio'").Scan(&n)
+	if n == 0 {
+		if _, err := w.Exec("ALTER TABLE usuarios ADD COLUMN desvio INTEGER NOT NULL DEFAULT 0"); err != nil {
+			w.Close()
+			return nil, fmt.Errorf("tabelas do banco: %w", err)
+		}
 	}
 	r, err := abre(3, "query_only(1)")
 	if err != nil {

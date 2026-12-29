@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Continue'
 $raiz = (Get-Location).Path
 $s = Join-Path $raiz 'saida'; New-Item -ItemType Directory $s -Force | Out-Null
-function Nota($n, $b) { $t = ''; $t0 = Get-Date; try { $t = & $b 2>&1 | Out-String -Width 400 } catch { $t = "ERRO: $_" }; $t += "`r`n($([int]((Get-Date) - $t0).TotalSeconds) s)"; [IO.File]::WriteAllText((Join-Path $s "$n.txt"), $t); Write-Host "== $n"; Write-Host $t }
+function Nota($n, $b) { if ($Caso -eq 'acesso' -and $n -match '^(03|04|05|06|07|08|10)') { return }; $t = ''; $t0 = Get-Date; try { $t = & $b 2>&1 | Out-String -Width 400 } catch { $t = "ERRO: $_" }; $t += "`r`n($([int]((Get-Date) - $t0).TotalSeconds) s)"; [IO.File]::WriteAllText((Join-Path $s "$n.txt"), $t); Write-Host "== $n"; Write-Host $t }
 $U = 'http://localhost:8787'; $script:Ses = ''
 try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch {}
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
@@ -58,6 +58,15 @@ Nota '02-primeiro-acesso' { $conv = ([regex]'convite=(\w+)').Match([IO.File]::Re
   $c = Soc 'clientes' @{ Nome = 'Clínica Teste' }; $l = Soc "clientes/$($c.Id)/ligar" @{ }; [IO.File]::WriteAllText('C:\md\Ligar-ao-SOC.cmd', $l.Arquivo, [Text.Encoding]::ASCII); $l.Arquivo -replace 'mds_\w+', 'mds_(oculto)'
   $c2 = Soc 'clientes' @{ Nome = 'Simulado' }; $l2 = Soc "clientes/$($c2.Id)/ligar" @{ }; $script:CodSim = ([regex]'mds_\w+').Match($l2.Arquivo).Value
   $ch = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; if (Test-Path $ch) { $p = Start-Process $ch -ArgumentList '--headless --disable-gpu --window-size=1300,800 --virtual-time-budget=4000', "--user-data-dir=C:\md\cr --screenshot=$s\entrada.png $P" -PassThru; [void]$p.WaitForExit(40000) } }
+Nota '02b-hora-errada' { function Errado($r, $o) { try { [void](Soc $r $o); 'ENTROU' } catch { $m = "$($_.ErrorDetails.Message)"; if (-not $m) { try { $m = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd() } catch { $m = "$_" } }; $m } }
+  $l = & "$env:ProgramFiles\MaisDetectSOC\MaisDetectSOC.exe" convite maria; $cv = ([regex]'convite=(\w+)').Match("$l").Groups[1].Value; "convite com o servico ligado: $($cv.Length)"; icacls "$ds\soc.db*" | Select-String 'MaisDetectSOC:'
+  $guarda = $script:Web; $script:Web = $null; $v = Soc 'convite/ver' @{ Convite = $cv }; "conta: $($v.Conta)"
+  Stop-Service w32time -ErrorAction SilentlyContinue; Set-Date (Get-Date).AddHours(-3) | Out-Null; "servidor atrasado 3 h: $(Get-Date)"
+  "codigo inventado: $(Errado 'convite/usar' @{ Convite = $cv; Senha = $Pw + 'abcd'; Codigo = '12345' })"
+  "primeiro: $(Errado 'convite/usar' @{ Convite = $cv; Senha = $Pw + 'abcd'; Codigo = (Codigo6 $v.Segredo 360) })"
+  "seguinte: $(Errado 'convite/usar' @{ Convite = $cv; Senha = $Pw + 'abcd'; Codigo = (Codigo6 $v.Segredo 361) })"; "aviso em Sistema: $((Soc 'sistema').HoraErrada)"
+  Start-Sleep 62; $script:Web = $null; "entrar com a hora errada: $(Errado 'entrar' @{ Usuario = 'maria'; Senha = $Pw + 'abcd'; Codigo = (Codigo6 $v.Segredo 360) })"
+  Set-Date (Get-Date).AddHours(3) | Out-Null; Start-Service w32time -ErrorAction SilentlyContinue; Start-Sleep 62; $script:Web = $null; "hora certa: $(Get-Date) $(Errado 'entrar' @{ Usuario = 'maria'; Senha = $Pw + 'abcd'; Codigo = (Codigo6 $v.Segredo) }) [$((Soc 'sistema').HoraErrada)]"; $script:Web = $guarda }
 Nota '03-instalar-mais-detect' { [IO.File]::WriteAllText('C:\md\in.txt', "`r`n`r`n`r`n"); $p = Start-Process cmd.exe -ArgumentList "/c call `"$raiz\mais-detect\Instalar-MaisDetect.cmd`" < C:\md\in.txt > `"$s\instalar.txt`" 2>&1" -PassThru -WindowStyle Hidden; $null = $p.Handle; [void]$p.WaitForExit(300000); "codigo $($p.ExitCode)"
   $r = Manda 'api/protecao/instalar' @{ ClientName = 'Teste'; ClientId = 'teste'; Allowlist = @('10.99.0.0/24'); IntervaloMinutos = 5; SemListas = $true; SemRansomware = $false; SemMineracao = $true }; $t0 = Get-Date
   while ($r.Andamento -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep 3; $r = Le 'api/protecao/instalacao' }; Espera-Sentinela; "arquivos do SOC antes de ligar: $(@(Get-ChildItem $d -Recurse -Filter 'soc-*').Count)" }

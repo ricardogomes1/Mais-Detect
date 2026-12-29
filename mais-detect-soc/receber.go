@@ -96,6 +96,7 @@ type SOC struct {
 	tent                tentativas
 	ses                 sessoes
 	senhaSem            chan struct{}
+	acertos             acertos
 	pin                 string
 	fim                 chan struct{}
 	wg                  sync.WaitGroup
