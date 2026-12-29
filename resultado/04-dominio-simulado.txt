@@ -1,0 +1,29 @@
+Pasta separada, com a maquina se passando por controlador
+ligadas: AuditoriaKerberos, AuditoriaDiretorio
+System audit policy
+
+Category/Subcategory                      Setting
+DS Access
+  Directory Service Access                Success
+
+Account Logon
+  Kerberos Service Ticket Operations      Success
+
+desfeitas
+System audit policy
+
+Category/Subcategory                      Setting
+DS Access
+  Directory Service Access                No Auditing
+
+Account Logon
+  Kerberos Service Ticket Operations      Success
+
+insiste? ativas: 0
+R55 Avisou: A conta joao pediu a cópia das senhas do domínio (DCSync) (usuário E\joao). Só controladores fazem isso. Desabilite a conta, troque a senha dos administradores e troque duas vezes a senha da conta krbtgt.
+R54 Só observou: A conta joao pediu tíquetes fracos (RC4) de 5 contas de serviço em menos de 10 minutos, a partir da máquina 10.0.0.9 (usuário joao@E.LOCAL). Serviços: svc1, svc2, svc3, svc4, svc5. É o jeito de levar as senhas dessas contas para quebrar fora daqui. Se não foi varredura da sua equipe, troque a senha delas por uma longa. Regra em Observar: nada foi bloqueado.
+R56 Só observou: A política de grupo '{31B2F340-016D-11D2-945F-00C04FB984F9}' foi alterada. Mudou a parte que vale para os usuários. O Windows não registrou quem fez. Se ninguém da equipe fez isso, confira a política agora: ela vale para as máquinas do domínio. Pasta: {31B2F340-016D-11D2-945F-00C04FB984F9} Regra em Observar: nada foi bloqueado.
+R0 Desfez: Correção desfeito: AuditoriaDiretorio.
+R0 Desfez: Correção desfeito: AuditoriaKerberos.
+R0 Fez: Correção: AuditoriaDiretorio. No controlador de domínio, permite ver quem pede uma cópia do Active Directory, com as senhas.
+R0 Fez: Correção: AuditoriaKerberos. No controlador de domínio, permite ver quem pede muitos tíquetes de contas de serviço, sinal de roubo de senhas.

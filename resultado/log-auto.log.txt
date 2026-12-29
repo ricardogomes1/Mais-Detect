@@ -1,0 +1,38 @@
+﻿2026-12-29 13:48:50 Instalando a proteção: módulo 0.15.1, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-29 13:48:54 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.ABB5725C21E96E64.dll
+2026-12-29 13:48:55 Componente nativo pronto para a Sentinela.
+2026-12-29 13:48:58 Autoproteção: serviço de vigia ligado.
+2026-12-29 13:48:58 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-29 13:48:59 Sentinela v0.15.1 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 13:50:01 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-29 13:50:01 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-29 13:50:01 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-29 13:50:01 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-29 13:50:01 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-29 13:50:01 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-29 13:50:01 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-29 13:50:01 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-29 13:50:01 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-29 13:50:15 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-29 13:50:58 Instalando a proteção: módulo 0.16.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-29 13:51:02 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.700544621D39316F.dll
+2026-12-29 13:51:03 Componente nativo pronto para a Sentinela.
+2026-12-29 13:51:05 Autoproteção: serviço de vigia ligado.
+2026-12-29 13:51:05 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-29 13:51:07 Sentinela v0.16.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 13:51:22 ALERTA [Critico] Regra - Comando para parar de registrar os eventos (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+2026-12-29 13:51:24 Sentinela v0.16.0 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2026-12-29 13:51:24 ALERTA [Alerta] Regra - O programa Runner.Listener.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 20.85.130.105:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 13:51:24 ALERTA [Alerta] Regra - O programa Runner.Worker.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.22:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 13:51:25 ALERTA [Alerta] Regra - O programa provjobd.exe4240136618 usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.113.24:443. Programa: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe4240136618 Regra em Observar: nada foi bloqueado.
+2026-12-29 13:51:25 ALERTA [Alerta] Regra - O programa hosted-compute-agent usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.24:443. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent Regra em Observar: nada foi bloqueado.
+2026-12-29 13:51:39 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-29 13:52:15 ALERTA [Alerta] Regra - O programa sorteio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\sorteio.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 13:52:15 ALERTA [Alerta] Regra - O programa fixo60.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\fixo60.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 13:52:15 ALERTA [Alerta] Regra - O programa medio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.0.0.1:443. Programa: C:\md\medio.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 13:52:55 ALERTA [Alerta] Regra - O programa curto.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 9.9.9.9:443. Programa: C:\md\curto.exe Regra em Observar: nada foi bloqueado.
+2026-12-29 14:51:52 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-29 14:52:15 ALERTA [Alerta] Regra - O programa fixo60.exe chama o mesmo endereço (1.1.1.1:443) a cada 60 segundos. Foram 61 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\fixo60.exe (PID 3116). Regra em Observar: nada foi bloqueado.
+2026-12-29 14:52:15 ALERTA [Alerta] Regra - O programa medio.exe chama o mesmo endereço (1.0.0.1:443) a cada 20 segundos. Foram 181 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\medio.exe (PID 6008). Regra em Observar: nada foi bloqueado.
+2026-12-29 14:52:16 ALERTA [Alerta] Regra - O programa chama.exe chama o mesmo endereço (8.8.4.4:443) a cada 60 segundos. Foram 57 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\chama.exe (PID 1788). Regra em Observar: nada foi bloqueado.
+2026-12-29 14:52:55 ALERTA [Alerta] Regra - O programa curto.exe chama o mesmo endereço (9.9.9.9:443) a cada 20 segundos. Foram 181 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\curto.exe (PID 1608). Regra em Observar: nada foi bloqueado.

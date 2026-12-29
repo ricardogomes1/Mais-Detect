@@ -1,0 +1,82 @@
+﻿[29/12 13:48:45] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 13:48:45] Iniciando verificação rápida...
+[29/12 13:48:59] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[29/12 13:48:59] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[29/12 13:48:59] [Alerta] Conta criada: Conta 'parada' criada por 'runneradmin'.
+[29/12 13:48:59] [Alerta] Conta criada: Conta 'costume' criada por 'runneradmin'.
+[29/12 13:48:59] Painel atualizado (21 KB).
+[29/12 13:48:59] Verificação concluída em 14s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 13:48:59] Iniciando verificação completa...
+[29/12 13:49:01] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 13:49:19] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[29/12 13:49:19] Painel atualizado (23 KB).
+[29/12 13:49:19] Verificação concluída em 20s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 13:50:50] Painel atualizado (23 KB).
+[29/12 13:50:50] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[29/12 13:50:50] Iniciando verificação rápida...
+[29/12 13:50:55] Painel atualizado (22 KB).
+[29/12 13:50:55] Verificação concluída em 6s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 13:50:55] Iniciando verificação completa...
+[29/12 13:50:56] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 13:51:09] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[29/12 13:51:09] Painel atualizado (24 KB).
+[29/12 13:51:09] Verificação concluída em 13s. Pontuação 52 | críticos 1 | alertas 19
+[29/12 13:55:56] Iniciando verificação rápida...
+[29/12 13:55:58] [Critico] Regra 19: Auditoria desligada por comando: Comando para parar de registrar os eventos (usuário runnervm8z2it\runneradmin). Comando: "C:\Windows\system32\auditpol.exe" /set /subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030} /success:disable Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa Runner.Worker.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.22:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa Runner.Listener.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 20.85.130.105:443. Programa: C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa hosted-compute-agent usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.114.24:443. Programa: C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa provjobd.exe4240136618 usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 140.82.113.24:443. Programa: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe4240136618 Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa medio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.0.0.1:443. Programa: C:\md\medio.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa fixo60.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\fixo60.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa sorteio.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 1.1.1.1:443. Programa: C:\md\sorteio.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] [Alerta] Regra 57: Programa novo falando com a internet: O programa curto.exe usou a internet pela primeira vez nesta máquina. O programa não tem assinatura válida. Falou com 9.9.9.9:443. Programa: C:\md\curto.exe Regra em Observar: nada foi bloqueado.
+[29/12 13:55:58] Painel atualizado (32 KB).
+[29/12 13:55:58] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 14:00:56] Iniciando verificação rápida...
+[29/12 14:00:58] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[29/12 14:00:58] Painel atualizado (32 KB).
+[29/12 14:00:58] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[29/12 14:05:57] Iniciando verificação completa...
+[29/12 14:05:58] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:06:05] Painel atualizado (32 KB).
+[29/12 14:06:05] Verificação concluída em 8s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:10:57] Iniciando verificação rápida...
+[29/12 14:10:59] Painel atualizado (32 KB).
+[29/12 14:10:59] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:15:57] Iniciando verificação rápida...
+[29/12 14:16:00] Painel atualizado (32 KB).
+[29/12 14:16:00] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:20:58] Iniciando verificação completa...
+[29/12 14:20:59] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:21:06] Painel atualizado (32 KB).
+[29/12 14:21:06] Verificação concluída em 9s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:25:58] Iniciando verificação rápida...
+[29/12 14:26:01] Painel atualizado (32 KB).
+[29/12 14:26:01] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:30:59] Iniciando verificação rápida...
+[29/12 14:31:01] Painel atualizado (32 KB).
+[29/12 14:31:01] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:35:59] Iniciando verificação completa...
+[29/12 14:36:00] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:36:28] Painel atualizado (32 KB).
+[29/12 14:36:28] Verificação concluída em 29s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:41:00] Iniciando verificação rápida...
+[29/12 14:41:02] Painel atualizado (32 KB).
+[29/12 14:41:02] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:46:00] Iniciando verificação rápida...
+[29/12 14:46:03] Painel atualizado (32 KB).
+[29/12 14:46:03] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:51:01] Iniciando verificação completa...
+[29/12 14:51:02] Consultando o Windows Update (pode demorar alguns minutos)...
+[29/12 14:51:09] Painel atualizado (32 KB).
+[29/12 14:51:09] Verificação concluída em 8s. Pontuação 56 | críticos 1 | alertas 17
+[29/12 14:56:01] Iniciando verificação rápida...
+[29/12 14:56:03] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[29/12 14:56:03] [Alerta] Regra 58: Programa chamando o mesmo endereço em intervalos regulares: O programa medio.exe chama o mesmo endereço (1.0.0.1:443) a cada 20 segundos. Foram 181 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\medio.exe (PID 6008). Regra em Observar: nada foi bloqueado.
+[29/12 14:56:03] [Alerta] Regra 58: Programa chamando o mesmo endereço em intervalos regulares: O programa fixo60.exe chama o mesmo endereço (1.1.1.1:443) a cada 60 segundos. Foram 61 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\fixo60.exe (PID 3116). Regra em Observar: nada foi bloqueado.
+[29/12 14:56:03] [Alerta] Regra 58: Programa chamando o mesmo endereço em intervalos regulares: O programa chama.exe chama o mesmo endereço (8.8.4.4:443) a cada 60 segundos. Foram 57 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\chama.exe (PID 1788). Regra em Observar: nada foi bloqueado.
+[29/12 14:56:03] [Alerta] Regra 58: Programa chamando o mesmo endereço em intervalos regulares: O programa curto.exe chama o mesmo endereço (9.9.9.9:443) a cada 20 segundos. Foram 181 chamadas em 60 minutos, quase sem variar. Vírus que recebe ordens de fora faz assim, mas monitoramento e sincronização também. Programa: C:\md\curto.exe (PID 1608). Regra em Observar: nada foi bloqueado.
+[29/12 14:56:03] Painel atualizado (36 KB).
+[29/12 14:56:03] Verificação concluída em 2s. Pontuação 56 | críticos 1 | alertas 17

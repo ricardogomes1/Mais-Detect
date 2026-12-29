@@ -1,0 +1,23 @@
+MaisDetectReserva.exe 5004 cpu 1 s em 4283 s, mem 23 MB
+MaisDetect.exe 632 cpu 45.1 s em 4171 s, mem 124 MB
+MaisDetect-Janela.exe 5948 cpu 17.5 s em 4169 s, mem 127 MB
+MaisDetect-Protecao.exe 4320 cpu 106.8 s em 4138 s, mem 205 MB
+programas 60 internet 18
+C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_210341\WindowsAzureGuestAgent.exe
+C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent
+C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_210341\WaAppAgent.exe
+C:\md\curto.exe
+C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe4240136618
+C:\md\fixo60.exe
+C:\actions-runner\cached\2.338.2\bin\Runner.Listener.exe
+C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe
+C:\md\medio.exe
+C:\actions-runner\cached\2.338.2\bin\Runner.Worker.exe
+C:\Windows\system32\taskhostw.exe
+C:\WindowsAzure\GuestAgent_2.7.41491.1243_2026-12-13_210341\CollectGuestLogs.exe
+C:\Windows\system32\lsass.exe
+C:\WindowsAzure\SecAgent\WaSecAgentProv.exe
+C:\md\chama.exe
+C:\md\sorteio.exe
+C:\Windows\System32\svchost.exe
+C:\Program Files\Mozilla Firefox\firefox.exe

@@ -1,0 +1,10 @@
+MaisDetectReserva.exe 5004 cpu 0.3 s em 803 s, mem 20 MB
+MaisDetect.exe 632 cpu 23.5 s em 691 s, mem 244 MB
+MaisDetect-Janela.exe 5948 cpu 4.3 s em 688 s, mem 118 MB
+MaisDetect-Protecao.exe 4320 cpu 25.1 s em 658 s, mem 195 MB
+10 minutos depois
+MaisDetectReserva.exe 5004 cpu 0.4 s em 1403 s, mem 22 MB
+MaisDetect.exe 632 cpu 27.9 s em 1291 s, mem 243 MB
+MaisDetect-Janela.exe 5948 cpu 6.5 s em 1289 s, mem 117 MB
+MaisDetect-Protecao.exe 4320 cpu 39.4 s em 1258 s, mem 197 MB
+conexoes na tabela: 129

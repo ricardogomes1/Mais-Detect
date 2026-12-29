@@ -1,0 +1,28 @@
+== ultimo login das contas desta maquina
+
+Name        Value                
+----        -----                
+runneradmin 12/29/2026 1:47:28 PM
+
+
+controlador: False
+== filtro de valor em hexadecimal
+net : System error 1326 has occurred.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-habitos.ps1:61 char:40
++ ... xadecimal"; net use "\\$Meu\IPC$" /user:costume senhaerrada 2>&1 | Se ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (System error 1326 has occurred.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+achou 3
+inteiro longo: True
+== auditorias
+System audit policy
+
+Category/Subcategory                      Setting
+DS Access
+  Directory Service Access                Success
+
+Account Logon
+  Kerberos Service Ticket Operations      Success
+
