@@ -1,8 +1,13 @@
-# Mais Detect Central v0.4.0
+# Mais Detect Central v0.4.1
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
+
+Novo na 0.4.1:
+
+- **Layout novo,** igual ao da janela do Mais Detect: moldura azul, painéis com título, menu com os clientes (dá para recolher) e tema claro ou escuro no botão do topo. Tema e menu ficam guardados no navegador.
+- **No próprio servidor a Central abre sem senha.** Ao abrir `http://localhost:8800` no servidor, você entra direto. Qualquer outro caminho continua pedindo a senha (veja "Senha do painel"). Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Clientes, máquinas, histórico e tokens continuam como estão.
 
 Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Detect 0.23.0 nas máquinas). Na página do cliente, em "Entre as máquinas deste cliente", aparecem o IP que atacou uma máquina e foi bloqueado em todas (com o botão **Liberar em todas**), a conta que entrou em várias máquinas em poucos minutos e a máquina que parou de responder. Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Nada muda no envio já configurado nas máquinas.
 
@@ -19,7 +24,7 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
-| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). Pede a senha do painel na primeira vez. |
+| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). Abre sem senha no próprio servidor. |
 | `Instalar-Central.cmd` | servidor | Instala para rodar sempre em segundo plano (tarefa agendada SYSTEM) e cria o atalho "Mais Detect Central". |
 | `Desinstalar-Central.cmd` | servidor | Remove a tarefa. Os dados ficam. |
 | `agente\Configurar-Envio.cmd` | cada máquina do cliente | Configura o envio para o central com o token do cliente (tarefa a cada 5 min). |
@@ -29,8 +34,8 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 ### 1. No servidor central
 
-1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador e a senha do painel (mínimo 10 caracteres).
-2. Abra `http://localhost:8800` (atalho na Área de Trabalho) e entre com a senha.
+1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador.
+2. Abra `http://localhost:8800` (atalho na Área de Trabalho). O painel abre direto, sem senha.
 3. Clique em **Novo cliente**, informe o nome e **copie o token** (ele aparece uma vez só; se perder, gere outro na página do cliente).
 
 ### 2. Liberar o acesso pelo IP público (HTTPS na porta 8443)
@@ -46,7 +51,7 @@ O que falta fazer à mão, uma vez:
 1. **Na nuvem:** libere a TCP 8443 de entrada. Na Oracle Cloud: *Networking > Virtual Cloud Networks > (sua VCN) > Security Lists > Default Security List > Add Ingress Rules*, Source CIDR `0.0.0.0/0` (ou só os IPs dos clientes, se forem fixos), IP Protocol TCP, Destination Port Range `8443`.
 2. **Teste de fora:** `https://IP-PUBLICO:8443/saude` deve responder `ok` com a versão da Central (o navegador avisa do certificado próprio; é esperado).
 
-Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem senha forte e bloqueio após 5 erros, mas fica exposto).
+Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem bloqueio após 5 erros de senha, mas fica exposto). Esse acesso sempre pede a senha: se ela ainda não existir, o `Instalar-Central.cmd` pede para criar uma.
 
 Outra porta: `Instalar-Central.ps1 -PortaHttps 9443`. Sem HTTPS (só para testes locais): `-SemHttps`.
 
@@ -74,6 +79,18 @@ Configurar-Envio.cmd https://central.suaempresa.com.br md_TOKEN_DO_CLIENTE
 O painel mostra esse comando pronto ao criar o cliente. Ele testa o envio na hora, e a máquina aparece no painel. Depois disso, envia a cada 5 minutos (só quando há coleta nova, e pelo menos a cada 30 minutos). Pelo RMM ou GPO, rode o mesmo comando em todas as máquinas do cliente.
 
 Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e configure o envio com `http://localhost:8800` (endereço `http` só é aceito para localhost).
+
+## Senha do painel
+
+| Como o painel é aberto | Pede senha? |
+|---|---|
+| No próprio servidor, por `http://localhost:8800` | Não |
+| Pela internet (só existe com `PainelNaInternet`) | Sim, sempre |
+| Por túnel ou proxy que aponte para a porta 8800 | Sim, sempre |
+
+O envio das máquinas não mudou: cada uma continua usando o token do cliente.
+
+**Atenção:** sem a senha, qualquer pessoa que entre nesse servidor, inclusive um usuário comum da Área de Trabalho Remota, consegue abrir a Central, ver os clientes e excluir. Se outras pessoas usam o servidor, volte a pedir a senha também nele: `Instalar-Central.ps1 -ComSenha`. A escolha fica guardada nas próximas atualizações. Para tirar de novo, ponha `"SenhaNoServidor": false` no `config.json` e reinicie a Central.
 
 ## O painel
 

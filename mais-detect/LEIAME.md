@@ -1,8 +1,10 @@
-# Mais Detect v0.25.2: monitor contínuo
+# Mais Detect v0.25.3: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Na 0.25.3: **o painel no navegador ganhou o mesmo layout da janela.** Moldura azul, painéis com título, menu que pode ser recolhido e tema claro ou escuro no botão do topo (as duas escolhas ficam guardadas). Todas as telas e botões continuam os mesmos.
 
 Na 0.25.2: **o Mais Detect aparece com o próprio nome no Gerenciador de Tarefas.** Veja "No Gerenciador de Tarefas".
 

@@ -10,15 +10,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [janela]
+        caso: [web]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.caso == 'nome'
+        if: matrix.caso == 'web'
         with:
-          ref: 2e32ea97ad0d2463fd02bc848fb01c8f156fc0b6
+          ref: 05056ac7f23197c2d7dcc68e4e94b9e766b6331c
           path: velha
       - name: Instalar e observar
         shell: powershell

@@ -9,13 +9,13 @@
 
     - POST /api/coleta     : as máquinas enviam o estado (token do cliente no cabeçalho Authorization)
     - POST /api/troca      : a cada 30 s, as máquinas do mesmo cliente trocam os IPs que atacaram (regras 40 a 42)
-    - /                    : painel com todos os clientes (login com a senha do administrador)
+    - /                    : painel com todos os clientes (sem senha no próprio servidor; com senha em qualquer outro acesso)
     - /relatorio           : relatório mensal por cliente (HTML) e /relatorio.pdf (PDF via Microsoft Edge)
 
     Dados em C:\ProgramData\MaisDetectCentral.
 
 .EXAMPLE
-    .\Servidor-Central.ps1 -DefinirSenha              # define a senha do painel (primeira vez)
+    .\Servidor-Central.ps1 -DefinirSenha              # define a senha do painel (só para PainelNaInternet ou SenhaNoServidor)
 .EXAMPLE
     .\Servidor-Central.ps1                            # inicia o servidor nesta janela
 .EXAMPLE
@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.4.0'
+$VersaoCentral = '0.4.1'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
@@ -150,7 +150,7 @@ function Iso([datetime]$d) { return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH
 
 function Ler-Config {
     $c = Ler-Json $ArqConfig
-    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; UrlPublica = '' }
+    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; SenhaNoServidor = $false; UrlPublica = '' }
     if ($c) {
         foreach ($k in @($cfg.Keys)) {
             if ($c.PSObject.Properties[$k] -and $null -ne $c.$k -and "$($c.$k)" -ne '') { $cfg[$k] = $c.$k }
@@ -1233,6 +1233,19 @@ function Sessao-Valida($req) {
     return $true
 }
 
+# Quem abre o painel no próprio servidor não precisa de senha (pedido do Ricardo, 28/12). Só vale para pedido que nasceu
+# aqui dentro: endereço de loopback, sem HTTPS, chamando por localhost e sem sinal de proxy ou túnel no caminho.
+# Qualquer outro caminho (PainelNaInternet, túnel, proxy) continua pedindo a senha. SenhaNoServidor = true no config.json volta a pedir aqui.
+function Aberto-No-Servidor($req) {
+    if ([bool]$Cfg.SenhaNoServidor -or $req.IsSecureConnection) { return $false }
+    if (-not $req.RemoteEndPoint -or -not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { return $false }
+    if ("$($req.UserHostName)" -notmatch '^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$') { return $false }
+    foreach ($h in @($req.Headers.AllKeys)) {
+        if ($h -match '^(CF-|X-Forwarded|X-Real-IP$|X-Original|X-Client-IP$|True-Client-IP$|Forwarded$|Via$)') { return $false }
+    }
+    return $true
+}
+
 function Login-Bloqueado([string]$ip) {
     if (-not $FalhasLogin.ContainsKey($ip)) { return $false }
     $limite = (Get-Date).AddMinutes(-15)
@@ -1348,6 +1361,7 @@ function Atender($ctx) {
     if ($caminho -eq '/api/login' -and $metodo -eq 'POST') {
         if (Login-Bloqueado $ip) { Erro-Json $ctx 429 'Muitas tentativas. Espere 15 minutos.'; return }
         $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
+        if (-not $Cfg.SenhaHash) { Erro-Json $ctx 401 'Este painel ainda não tem senha. Abra no próprio servidor ou rode Servidor-Central.ps1 -DefinirSenha.'; return }
         $hash = Hash-Senha ([string]$b.Senha) $Cfg.SenhaSal ([int]$Cfg.SenhaIteracoes)
         if (-not (Iguais-Seguro $hash $Cfg.SenhaHash)) {
             if (-not $FalhasLogin.ContainsKey($ip)) { $FalhasLogin[$ip] = @() }
@@ -1365,8 +1379,9 @@ function Atender($ctx) {
         return
     }
 
-    # --- Daqui para baixo, só com sessão ---
-    if (-not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
+    # --- Daqui para baixo, só com sessão, ou no próprio servidor ---
+    $noServidor = Aberto-No-Servidor $req
+    if (-not $noServidor -and -not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
 
     if ($metodo -eq 'POST' -and $req.Headers['X-MaisDetect'] -ne '1') { Erro-Json $ctx 403 'Requisição recusada.'; return }
 
@@ -1379,7 +1394,7 @@ function Atender($ctx) {
 
     $q = $req.QueryString
     switch ($caminho) {
-        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao) $null; return }
+        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao | Add-Member NoteProperty SemSenha $noServidor -PassThru) $null; return }
         '/api/cliente' {
             $d = Dados-Cliente $q['id']
             if (-not $d) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
@@ -1551,7 +1566,8 @@ function Atender($ctx) {
 # Início
 # ---------------------------------------------------------------------------
 
-if (-not $Cfg.SenhaHash) {
+# Sem senha o painel só abre no próprio servidor; ela só é obrigatória para quem pediu painel na internet ou senha aqui também
+if (-not $Cfg.SenhaHash -and ([bool]$Cfg.PainelNaInternet -or [bool]$Cfg.SenhaNoServidor)) {
     $ok = $false
     if ([Environment]::UserInteractive) { $ok = Definir-Senha }
     if (-not $ok) {
