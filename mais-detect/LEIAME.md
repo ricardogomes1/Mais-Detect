@@ -204,7 +204,7 @@ Sem a Central, essas três regras mostram o motivo na própria tela e não fazem
 **Comportamento da máquina (57 e 58):**
 
 - **57, programa novo falando com a internet:** começa 14 dias depois de instalar a 0.26.0, para conhecer primeiro quem já usa. Programa assinado em Arquivos de Programas ou no Windows só vai para os Logs; sem assinatura ou em pasta de usuário, avisa. Versão nova de programa conhecido e assinado não conta.
-- **58, chamadas em intervalos regulares:** 12 ou mais conexões para o mesmo endereço, em 1 hora ou mais, com intervalo de 10 segundos a 30 minutos quase igual. Monitoramento e sincronização também fazem isso, por isso começa em Observar. Conexão muito curta pode não ser vista, e programa que mantém uma conexão só, aberta o tempo todo, não aparece aqui.
+- **58, chamadas em intervalos regulares:** 12 ou mais conexões para o mesmo endereço, em 1 hora ou mais, com intervalo de 10 segundos a 30 minutos quase igual. Monitoramento e sincronização também fazem isso, por isso começa em Observar. Conexão que dura menos de um quarto de segundo pode não ser vista, e programa que mantém uma conexão só, aberta o tempo todo, não aparece aqui.
 
 ## Recomendações
 

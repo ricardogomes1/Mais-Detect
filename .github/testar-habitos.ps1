@@ -34,9 +34,10 @@ function Regras-Log { $l = (Le 'api/logs?Quantos=300').Itens | Where-Object { $_
 
 $mod = "$env:ProgramFiles\MaisDetect\protect\MaisDetect.Protect.psd1"
 $Meu = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' })[0].IPAddress
-$Pw = 'Md!' + [guid]::NewGuid().ToString('N').Substring(0, 14)
+$Pw = 'Md!' + [guid]::NewGuid().ToString('N').Substring(0, 9)
 function Novas { foreach ($x in (Le 'api/logs?Quantos=500').Itens) { if ($x.Regra -ge 52) { "$($x.Quando) | R$($x.Regra) | $($x.Gravidade) | $($x.Acao) | $($x.Usuario) | $($x.Mensagem)" } } }
 function Gasto { Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'MaisDetect*' } | ForEach-Object { "$($_.Name) $($_.ProcessId) cpu $([Math]::Round(($_.KernelModeTime + $_.UserModeTime) / 1e7, 1)) s em $([int]((Get-Date) - $_.CreationDate).TotalSeconds) s, mem $([int]($_.WorkingSetSize / 1MB)) MB" } }
+function Digitar($t) { $w = Janela; $c = New-Object Windows.Automation.PropertyCondition($AE::IsPasswordProperty, $true); $e = $w.FindFirst($TS::Descendants, $c); if (-not $e) { return 'NAO ACHEI campo de senha' }; $e.SetFocus(); Start-Sleep -Milliseconds 300; [Windows.Forms.SendKeys]::SendWait($t); 'digitou' }
 Nota '00-preparo' {
   "$((Get-CimInstance Win32_OperatingSystem).Caption) PS $($PSVersionTable.PSVersion)"
   foreach ($q in $raiz, "$raiz\velha") { $f = "$q\mais-detect\MaisDetect.ps1"; $x = [IO.File]::ReadAllText($f); $y = $x.Replace($Senha, $Senha + ' return ($Senha -eq ''teste'')'); "senha: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true))) }
@@ -45,7 +46,7 @@ Nota '00-preparo' {
   Add-Type -OutputType ConsoleApplication -OutputAssembly 'C:\md\farol.exe' -TypeDefinition 'using System; using System.IO; using System.Net.Sockets; using System.Threading; public static class P { public static void Main(string[] a) { Random r=new Random(); DateTime fim=DateTime.Now.AddMinutes(int.Parse(a[5])); int s=int.Parse(a[2]); while (DateTime.Now<fim) { DateTime t=DateTime.Now; string ok="ok"; try { using (TcpClient c=new TcpClient()) { c.Connect(a[0],int.Parse(a[1])); Thread.Sleep(int.Parse(a[3])); } } catch (Exception e) { ok=e.Message; } File.AppendAllText(a[6], t.ToString("HH:mm:ss.fff")+" "+(int)(DateTime.Now-t).TotalMilliseconds+" ms "+ok+"\r\n"); double w=s; if (a[4]=="1") w=s*(0.1+1.8*r.NextDouble()); int falta=(int)(w*1000-(DateTime.Now-t).TotalMilliseconds); if (falta>0) Thread.Sleep(falta); } } }'
   foreach ($n in 'fixo60', 'sorteio', 'curto', 'medio', 'novo') { Copy-Item C:\md\farol.exe "C:\md\$n.exe" }
   Copy-Item C:\Windows\System32\curl.exe C:\md\chama.exe
-  foreach ($u in 'costume', 'parada') { net user $u $Pw /add | Out-Null }; "ip $Meu"
+  foreach ($cta in 'costume', 'parada') { net user $cta $Pw /add | Out-Null }; "ip $Meu"
 }
 New-Item -ItemType Directory $d -Force | Out-Null; '{"Cliente":"Teste"}' | Set-Content "$d\config.json" -Encoding UTF8
 Nota '01-instalar-0253' { Instalar "$raiz\velha" "`r`n`r`n" 'instalar-0253'
@@ -64,6 +65,7 @@ Nota '03-leituras' {
 }
 Nota '04-dominio-simulado' { "Pasta separada, com a maquina se passando por controlador"; $env:MAISDETECT_HOME = 'C:\md\casa'; New-Item -ItemType Directory C:\md\casa -Force | Out-Null; Copy-Item "$d\policy.json" C:\md\casa
   & $M { $script:MDEhControlador = $true; $p = Import-MDPolicy
+    auditpol /set '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}' /success:disable | Out-Null
     Enable-MDDomainAudit $p; "ligadas: $((Get-MDAction | ForEach-Object { $_.Alvo }) -join ', ')"
     auditpol /get '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}'
     foreach ($a in @(Get-MDAction -Status Ativa)) { Undo-MDAction -Id $a.Id -Confirm:$false }; "desfeitas"; auditpol /get '/subcategory:{0CCE9240-69AE-11D9-BED3-505054503030},{0CCE923B-69AE-11D9-BED3-505054503030}'
@@ -80,27 +82,30 @@ Nota '04-dominio-simulado' { "Pasta separada, com a maquina se passando por cont
 Nota '05-perfil-pronto' { "Para a Sentinela, grava um perfil de 20 dias e a foto de uma conta parada ha 120, e liga de novo"
   Stop-MDTask -Nome 'Protecao sentinela' -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'sentinela' -and $_.ProcessId -ne $PID -and ($_.Name -like 'MaisDetect*' -or $_.Name -eq 'powershell.exe') } | ForEach-Object { "parou $($_.Name) $($_.ProcessId)"; Stop-Process -Id $_.ProcessId -Force }
   $f = "$d\registros\comportamento.json"; $j = $null; if (Test-Path $f) { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; "ja tinha: programas $($j.Programas.Count) internet $(@($j.Programas | Where-Object Internet).Count) RedeDesde $($j.RedeDesde)" }
-  $hoje = (Get-Date).ToString('yyyy-MM-dd'); $ini = (Get-Date).AddDays(-20).ToString('yyyy-MM-dd'); $h = New-Object 'int[]' 24; $h[((Get-Date).Hour + 12) % 24] = 20
-  $prog = @(); if ($j) { $prog = @($j.Programas) }
+  $hoje = (Get-Date).ToString('yyyy-MM-dd'); $ini = (Get-Date).AddDays(-20).ToString('yyyy-MM-dd'); $h = @(0..23 | ForEach-Object { 0 }); $h[((Get-Date).Hour + 12) % 24] = 20
+  $prog = @(); if ($j) { $prog = @($j.Programas | ForEach-Object { @{ Caminho = $_.Caminho; Primeiro = $_.Primeiro; Ultimo = $_.Ultimo; Dias = $_.Dias; Internet = $_.Internet } }) }
   $o = @{ Versao = 1; Inicio = $ini; RedeDesde = $ini; RedeUltimo = $hoje; Dias = @(0..14 | ForEach-Object { (Get-Date).AddDays(-$_).ToString('yyyy-MM-dd') }); Programas = $prog; Envio = @(); Contas = @(@{ Conta = 'costume'; Horas = $h; DiasSemana = @(3, 3, 3, 3, 3, 3, 2); Origens = @(@{ Ip = '10.50.0.7'; Ultimo = $hoje }); Ultimo = $hoje }) }
   [IO.File]::WriteAllText($f, ($o | ConvertTo-Json -Depth 6)); [IO.File]::WriteAllText("$d\registros\contas-ultimo.json", (@{ Dia = $hoje; Contas = @(@{ Conta = 'parada'; Ultimo = (Get-Date).AddDays(-120).ToString('yyyy-MM-dd') }) } | ConvertTo-Json -Depth 4))
   Start-MDTask -Nome 'Protecao sentinela' -ErrorAction SilentlyContinue; Start-Sleep 20; Espera-Sentinela; Start-Sleep 30; (Le 'api/regras').Regras | Where-Object { $_.Id -in 52, 57 } | Format-List Id, Nota }
 $t58 = Get-Date
+if ($Caso -eq 'ritmo') {
 Nota '06-farois' {
   Start-Process C:\md\fixo60.exe "1.1.1.1 443 60 1500 0 75 C:\md\fixo60.txt" -WindowStyle Hidden
   Start-Process C:\md\sorteio.exe "1.1.1.1 443 60 1500 1 75 C:\md\sorteio.txt" -WindowStyle Hidden
-  Start-Process C:\md\curto.exe "1.0.0.1 443 20 60 0 75 C:\md\curto.txt" -WindowStyle Hidden
+  Start-Process C:\md\curto.exe "9.9.9.9 443 20 60 0 75 C:\md\curto.txt" -WindowStyle Hidden
   Start-Process C:\md\medio.exe "1.0.0.1 443 20 400 0 75 C:\md\medio.txt" -WindowStyle Hidden
-  '$f = (Get-Date).AddMinutes(75); while ((Get-Date) -lt $f) { $t = Get-Date; C:\md\chama.exe -s -o NUL -m 10 https://1.1.1.1/; "$($t.ToString(''HH:mm:ss.fff'')) $([int]((Get-Date) - $t).TotalMilliseconds) ms" | Add-Content C:\md\chama.txt; Start-Sleep -Milliseconds ([Math]::Max(0, 60000 - ((Get-Date) - $t).TotalMilliseconds)) }' | Set-Content C:\md\laco.ps1
+  '$f = (Get-Date).AddMinutes(75); while ((Get-Date) -lt $f) { $t = Get-Date; C:\md\chama.exe -s -o NUL -m 10 https://8.8.4.4/; "$($t.ToString(''HH:mm:ss.fff'')) $([int]((Get-Date) - $t).TotalMilliseconds) ms" | Add-Content C:\md\chama.txt; Start-Sleep -Milliseconds ([Math]::Max(0, 60000 - ((Get-Date) - $t).TotalMilliseconds)) }' | Set-Content C:\md\laco.ps1
   Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\md\laco.ps1' -WindowStyle Hidden
   Start-Sleep 5; Get-Process fixo60, sorteio, curto, medio | Format-Table Id, Name -AutoSize }
-Nota '07-logins' { foreach ($u in 'costume', 'parada', 'costume') { "$u : $(net use "\\$Meu\IPC$" /user:$u $Pw 2>&1 | Select-Object -First 1)"; Start-Sleep 2; net use "\\$Meu\IPC$" /delete 2>&1 | Out-Null }; Start-Sleep 75; Novas }
-Nota '08-programa-novo' { Start-Process C:\md\novo.exe "8.8.8.8 443 30 700 0 1 C:\md\novo.txt" -WindowStyle Hidden; Start-Sleep 80; Novas }
 Start-Sleep 600
 Nota '09-gasto' { Gasto; Start-Sleep 600; "10 minutos depois"; Gasto; "conexoes na tabela: $(@(Get-NetTCPConnection).Count)" }
 while (((Get-Date) - $t58).TotalMinutes -lt 68) { Start-Sleep 30 }
 Nota '10-ritmo' { Novas; foreach ($n in 'fixo60', 'sorteio', 'curto', 'medio', 'chama') { $l = @(Get-Content "C:\md\$n.txt"); "== $n chamadas de verdade: $($l.Count)"; $l | Select-Object -First 3 -Skip 2 } }
-Nota '11-janela' { Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force; if (-not (Janela 3)) { Start-Process explorer.exe '"C:\Users\Public\Desktop\Mais Detect.lnk"' }; "janela: $([bool](Janela 60))"; Start-Sleep 6; Foto '00-abertura'; Clicar 'Regras'; Start-Sleep 5; Rolar -90; Start-Sleep 2; Foto '01-regras-fim'; Clicar 'Logs'; Start-Sleep 6; Foto '02-logs' }
+} else {
+Nota '07-logins' { foreach ($cta in 'costume', 'parada', 'costume') { "$cta : $(net use "\\$Meu\IPC$" /user:$cta $Pw 2>&1 | Select-Object -First 1)"; Start-Sleep 2; net use "\\$Meu\IPC$" /delete 2>&1 | Out-Null }; Start-Sleep 75; Novas }
+Nota '08-programa-novo' { Start-Process C:\md\novo.exe "8.8.8.8 443 30 700 0 1 C:\md\novo.txt" -WindowStyle Hidden; Start-Sleep 80; Novas }
+Nota '11-janela' { Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force; if (-not (Janela 3)) { Start-Process explorer.exe '"C:\Users\Public\Desktop\Mais Detect.lnk"' }; "janela: $([bool](Janela 60))"; Start-Sleep 6; Digitar 'teste{ENTER}'; Start-Sleep 15; Foto '00-abertura'; Clicar 'Regras'; Start-Sleep 5; Rolar -90; Start-Sleep 2; Foto '01-regras-fim'; Clicar 'Logs'; Start-Sleep 6; Foto '02-logs' }
+}
 Nota '12-gasto-fim' { Gasto; $j = [IO.File]::ReadAllText("$d\registros\comportamento.json") | ConvertFrom-Json; "programas $($j.Programas.Count) internet $(@($j.Programas | Where-Object Internet).Count)"; ($j.Programas | Where-Object Internet | ForEach-Object { $_.Caminho }) -join "`n" }
 foreach ($f in Get-ChildItem $d -Recurse -Include *.log) { Copy-Item $f.FullName (Join-Path $s ("log-" + $f.Name + '.txt')) -ErrorAction SilentlyContinue }
 exit 0

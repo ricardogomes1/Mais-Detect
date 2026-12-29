@@ -2071,6 +2071,7 @@ Describe 'Contas, domínio e comportamento (52 a 58)' {
             Invoke-MDNewInternet -Caminho 'C:\x\b.exe' -Policy (Get-MDDefaultPolicy) -Estado $script:est | Should -Be ''; $script:MDPerfil.Programas['c:\x\b.exe'].Internet | Should -BeTrue
             (Get-MDLearningLeft) -join ',' | Should -Be '0,9'; (Get-MDRule | Where-Object Id -eq 57).Nota | Should -Match '9 dia'
             Save-MDBehaviorProfile -Agora; (Read-MDBehaviorProfile).RedeDesde | Should -Be $script:MDPerfil.RedeDesde
+            $script:MDPerfil = $null; (Get-MDLearningLeft) -join ',' | Should -Be '0,9'
         }
     }
     It 'regra 58: <C> (<A>) em <D>: <R>' -ForEach @(

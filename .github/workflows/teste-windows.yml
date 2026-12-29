@@ -10,13 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [habitos]
+        caso: [habitos, ritmo]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.caso == 'habitos'
         with:
           ref: a61ea07c24057492476475677d22fbfb32a9fc3d
           path: velha
@@ -24,7 +23,7 @@ jobs:
         shell: powershell
         continue-on-error: true
         timeout-minutes: 100
-        run: .\.github\testar-${{ matrix.caso }}.ps1 -Caso ${{ matrix.caso }}
+        run: .\.github\testar-habitos.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash

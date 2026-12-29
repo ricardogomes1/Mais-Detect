@@ -4141,6 +4141,21 @@ namespace MaisDetect
         class Batida { public List<long> Quando = new List<long>(); public long Avisado; }
         static readonly Dictionary<string, Batida> batidas = new Dictionary<string, Batida>();
         HashSet<string> abertas;
+        // Último programa visto em cada destino. Dois programas no mesmo destino em 2 horas = vazio, não dá para saber de quem é.
+        readonly Dictionary<string, KeyValuePair<string, long>> donos = new Dictionary<string, KeyValuePair<string, long>>();
+        readonly Dictionary<string, int> donoPid = new Dictionary<string, int>();   // último processo de cada programa
+
+        void Dono(string destino, string cam, int pid)
+        {
+            KeyValuePair<string, long> d;
+            long agora = DateTime.UtcNow.Ticks;
+            if (cam.Length == 0) return;
+            if (donoPid.Count > 5000) donoPid.Clear();
+            donoPid[cam] = pid;
+            if (donos.TryGetValue(destino, out d) && agora - d.Value < 2 * TimeSpan.TicksPerHour && !String.Equals(d.Key, cam, StringComparison.OrdinalIgnoreCase)) cam = "";
+            else if (donos.Count > 5000) donos.Clear();
+            donos[destino] = new KeyValuePair<string, long>(cam, agora);
+        }
 
         void VerSaidas(List<Cx> l)
         {
@@ -4150,10 +4165,21 @@ namespace MaisDetect
             foreach (Cx c in l)
             {
                 uint e = c.L.Estado;
-                if (e < 3 || e == 4 || e > 10 || c.Pid <= 4 || !DeFora(c.L.IpRemoto) || escuta.Contains(Porta(c.L.PortaLocal))) continue;
-                string k = c.Pid + "|" + c.L.PortaLocal + "|" + c.L.IpRemoto + "|" + c.L.PortaRemota;
+                if (e < 3 || e == 4 || e > 11 || !DeFora(c.L.IpRemoto) || escuta.Contains(Porta(c.L.PortaLocal))) continue;
+                if (e != 11 && c.Pid <= 4) continue;
+                string k = c.L.PortaLocal + "|" + c.L.IpRemoto + "|" + c.L.PortaRemota;
                 agora.Add(k);
                 if (abertas != null && abertas.Contains(k)) continue;
+                if (e == 11)
+                {
+                    // Já fechou entre duas leituras. O Windows ainda mostra a conexão por um tempo, mas sem o programa:
+                    // vale o único programa que falou com este destino há pouco.
+                    KeyValuePair<string, long> d;
+                    if (abertas == null || !donos.TryGetValue(c.L.IpRemoto + "|" + c.L.PortaRemota, out d) || d.Key.Length == 0 || DateTime.UtcNow.Ticks - d.Value > 2 * TimeSpan.TicksPerHour) continue;
+                    Conexao(donoPid.ContainsKey(d.Key) ? donoPid[d.Key] : 0, d.Key, Texto(c.L.IpRemoto) + ":" + Porta(c.L.PortaRemota), DateTime.UtcNow.Ticks);
+                    continue;
+                }
+                Dono(c.L.IpRemoto + "|" + c.L.PortaRemota, CaminhoDe(c.Pid), c.Pid);
                 // Na primeira leitura não dá para saber quando cada conexão começou: só vale como uso da internet.
                 Conexao(c.Pid, CaminhoDe(c.Pid), Texto(c.L.IpRemoto) + ":" + Porta(c.L.PortaRemota), abertas == null ? 0 : DateTime.UtcNow.Ticks);
             }
@@ -12081,10 +12107,23 @@ function Test-MDProfileReady([hashtable]$Perfil, [switch]$Rede) {
 function Get-MDLearningLeft {
     # Quantos dias faltam para as regras 52 e 57, para a tela Regras.
     try {
-        $p = $script:MDPerfil
-        if ($null -eq $p) { $p = Read-MDBehaviorProfile }
-        $a = Get-MDDaysLeft $p.Inicio $p.Dias.Count
-        return @($a, [Math]::Max($a, (Get-MDDaysLeft ([string]$p.RedeDesde) $script:MDAprendeLigada)))
+        $ini = ''; $rede = ''; $dias = 0
+        if ($null -ne $script:MDPerfil) { $ini = $script:MDPerfil.Inicio; $rede = [string]$script:MDPerfil.RedeDesde; $dias = $script:MDPerfil.Dias.Count }
+        else {
+            # Só o começo do arquivo: o painel pergunta toda hora e o perfil inteiro pode ter mais de 1 MB.
+            $arq = Join-Path (Get-MDRegistroFolder) 'comportamento.json'
+            if ([IO.File]::Exists($arq)) {
+                $buf = New-Object 'char[]' 4096
+                $sr = New-Object IO.StreamReader($arq)
+                try { $n = $sr.Read($buf, 0, 4096) } finally { $sr.Dispose() }
+                $txt = New-Object string($buf, 0, $n)
+                if ($txt -match '"Inicio"\s*:\s*"([\d-]+)"') { $ini = $Matches[1] }
+                if ($txt -match '"RedeDesde"\s*:\s*"([\d-]+)"') { $rede = $Matches[1] }
+                if ($txt -match '"Dias"\s*:\s*\[([^\]]*)\]') { $dias = [regex]::Matches($Matches[1], '\d{4}-').Count }
+            }
+        }
+        $a = Get-MDDaysLeft $ini $dias
+        return @($a, [Math]::Max($a, (Get-MDDaysLeft $rede $script:MDAprendeLigada)))
     } catch { return @(0, 0) }
 }
 
@@ -12441,7 +12480,8 @@ function Invoke-MDRegularCall {
     $base = ($nome -replace '(?i)\.exe$', '').ToLower()
     if ($script:MDPortasEmail -contains $porta -or (Test-MDAllowlisted -IpAddress $ip -Allowlist $Policy.Allowlist)) { return '' }
     if ((Test-MDOwnProgram $cam) -or (Test-MDOwnFile $cam) -or $cam -match $script:MDAgenteCaminho) { return '' }
-    $det = "Programa: $cam (PID $id)."
+    $det = "Programa: $cam."
+    if ($id -gt 4) { $det = "Programa: $cam (PID $id)." }
     if ($script:MDInterpretadorRede -contains $base) {
         # O PowerShell e parecidos são assinados pela Microsoft, mas quem manda é o script.
         $b = Get-MDProcessBrief $id
