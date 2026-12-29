@@ -19,7 +19,12 @@ Reforços disponíveis: `FirewallLigado`, `AuditoriaFalhaLogon`, `SMBv1Desligado
 
 ## Regras (v0.13)
 
-`Get-MDRule` lista as 51 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
+`Get-MDRule` lista as 58 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
+
+## Novidades da v0.16
+
+- Regras 52 a 56 (contas e domínio) e 57 e 58 (comportamento da máquina). 54, 55 e 56 só agem em controlador de domínio.
+- Reforços `AuditoriaKerberos` e `AuditoriaDiretorio`, aplicados só em controlador de domínio.
 
 ## Novidades da v0.15
 

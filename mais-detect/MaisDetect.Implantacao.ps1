@@ -380,7 +380,7 @@ $script:MDGpoGravar = {
         Set-GPPermission @h -TargetName (& $nomeDe "$($P.Sid)-515") -PermissionLevel $nivel -Replace | Out-Null
         # Por último o vínculo: antes disso ninguém recebe nada.
         if ([string]$raiz.Properties['gPLink'].Value -notmatch [regex]::Escape($id)) { New-GPLink -Guid $gpo.Id -Target $dn -Domain $dom -Server $srv -LinkEnabled Yes | Out-Null }
-        return $gpo.Id.ToString()
+        return "$($gpo.Id.ToString())|$ver"
     } catch {
         if ($nova) { try { Remove-GPO -Guid $gpo.Id -Domain $dom -Server $srv } catch { } }
         throw
@@ -403,6 +403,10 @@ $script:MDGpoRemover = {
     if ($g) { $e = $g.GetDirectoryEntry(); $e.Properties['member'].Clear(); $e.CommitChanges() }
 }
 
+function Save-MDOwnGpo([string]$Id, [int]$Versao, [bool]$Gravando) {
+    try { [IO.File]::WriteAllText((Join-Path $env:ProgramData 'MaisDetect\gpo-propria.json'), (ConvertTo-Json -InputObject ([pscustomobject]@{ Id = $Id; Versao = $Versao; Em = (Get-Date).ToUniversalTime().Ticks; Gravando = $Gravando }) -Compress), (New-Object Text.UTF8Encoding($false))) } catch { }
+}
+
 function Set-MDDeployGpo {
     # Cria ou atualiza a política. Sem -Todas, só recebem as máquinas do grupo piloto (as de agora mais as de antes).
     param([Parameter(Mandatory)][pscredential]$Credencial, [Parameter(Mandatory)][object]$Dominio, [Parameter(Mandatory)][object]$Pacote, [string[]]$Alvos = @(), [switch]$Todas, [bool]$PilotoOk)
@@ -417,8 +421,14 @@ function Set-MDDeployGpo {
         Script = [IO.File]::ReadAllText((Join-Path $script:MDImplPasta 'implantacao\Instalar-Remoto.ps1'))
         Xml = (Get-MDDeployTaskXml -Argumentos (Get-MDDeployArgs $Pacote $Dominio.Servidor $scr))
     }
-    $id = @(Invoke-MDNoControlador -Codigo $script:MDGpoGravar -Credencial $Credencial -Servidor $Dominio.Servidor -Argumentos @(, $h))[-1]
-    $e.GpoId = [string]$id
+    # A regra 56 (política alterada) espera enquanto gravamos e depois ignora só esta versão desta política.
+    Save-MDOwnGpo ([string]$e.GpoId) 0 $true
+    $id = ''; $ver = 0
+    try {
+        $volta = ([string]@(Invoke-MDNoControlador -Codigo $script:MDGpoGravar -Credencial $Credencial -Servidor $Dominio.Servidor -Argumentos @(, $h))[-1]).Split('|')
+        $id = $volta[0]; $ver = [int]$volta[1]
+    } finally { Save-MDOwnGpo $id $ver $false }
+    $e.GpoId = $id
     $e.Modo = 'piloto'
     if ($Todas) { $e.Modo = 'todas' }
     $e.Piloto = [string[]]@(@($e.Piloto) + $Alvos | Where-Object { $_ } | Select-Object -Unique)
@@ -433,6 +443,7 @@ function Remove-MDDeployGpo {
     if (-not $e.GpoId) { throw 'Não há política do Mais Detect ligada.' }
     Assert-MDDomainAdmin $Credencial $Dominio
     [void](Invoke-MDNoControlador -Codigo $script:MDGpoRemover -Credencial $Credencial -Servidor $Dominio.Servidor -Argumentos @(, @{ Servidor = $Dominio.Servidor; Dn = $Dominio.Dn; Dominio = $Dominio.Dominio; GpoId = [string]$e.GpoId; Grupo = $script:MDImplGrupo }))
+    Save-MDOwnGpo ([string]$e.GpoId) -1 $false
     $e.GpoId = ''; $e.Modo = ''; $e.Piloto = @()
     Save-MDDeployState $e
 }
