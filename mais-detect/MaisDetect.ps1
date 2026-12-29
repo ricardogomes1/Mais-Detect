@@ -2329,8 +2329,13 @@ while (-not $sync.Parar) {
     $proxima = if ($ultimoCompleto -eq [datetime]::MinValue) { Get-Date } else { $inicio.AddMinutes($opts.Intervalo) }
     $sync.Proxima = $proxima.ToString('s')
     $sync.Status = 'Aguardando'
+    $faltaSoc = $true
     while ((Get-Date) -lt $proxima -and -not $sync.Parar -and -not $sync.VerificarAgora -and -not $sync.ForcarCompleto) {
         if ($sync.ReaplicarIgnorados) { $sync.ReaplicarIgnorados = $false; try { Update-Ignorados } catch { Log "[Erro] Ignorados: $($_.Exception.Message)" } }
+        # Acabou de ser ligada ao SOC: manda o resultado da última verificação já, sem esperar a próxima
+        if ($faltaSoc -and $rel -and [IO.File]::Exists((Join-Path $opts.DirDados 'soc-envio.json')) -and -not [IO.File]::Exists((Join-Path $opts.DirDados 'soc-resumo.json'))) {
+            try { Gravar-ResumoSoc $rel } catch { $faltaSoc = $false; Log "[Erro] Resumo para o SOC: $($_.Exception.Message)" }
+        }
         Start-Sleep -Seconds 1
     }
     $sync.VerificarAgora = $false
