@@ -250,7 +250,9 @@ function Start-LimpezaProcesso([string]$tipo, [string]$arquivo, [string[]]$param
     Initialize-LimpezaPasta
     $s = Join-Path $LimpezaSaida "saida-$tipo.txt"
     $e = Join-Path $LimpezaSaida "saida-$tipo-erro.txt"
-    $exe = (Get-Process -Id $PID).Path
+    # O MaisDetect.exe só aceita rodar o próprio Mais Detect: a limpeza é outro script e vai no PowerShell do Windows.
+    $exe = Join-Path $PSHOME 'powershell.exe'
+    if (-not [IO.File]::Exists($exe)) { $exe = (Get-Process -Id $PID).Path }
     $a = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Format-LimpezaArg (Join-Path $LimpezaDir $arquivo)))
     foreach ($x in $parametros) { $a += (Format-LimpezaArg $x) }
     $h = @{ FilePath = $exe; ArgumentList = ($a -join ' '); WorkingDirectory = $LimpezaDir; RedirectStandardOutput = $s; RedirectStandardError = $e; PassThru = $true; ErrorAction = 'Stop' }
