@@ -353,6 +353,12 @@ func TestHoraErrada(t *testing.T) {
 				}
 			}
 		}
+		if dif != 0 && i%2 == 0 { // o código virou entre um pedido e outro
+			for k, a := range s.acertos.m {
+				a.desvio--
+				s.acertos.m[k] = a
+			}
+		}
 		prox := cel(1)
 		if w := usa(prox[:3] + " " + prox[3:]); w.Code != 200 {
 			t.Fatal(dif, w.Code, w.Body)

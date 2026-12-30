@@ -228,7 +228,8 @@ func (s *SOC) confereCelular(id int64, segredo, cod string, ultimo, desvio int64
 	s.acertos.mu.Lock()
 	defer s.acertos.mu.Unlock()
 	if a, ok := s.acertos.m[id]; ok && time.Now().Before(a.ate) {
-		for _, d := range []int64{0, -1, 1} {
+		// O código pode virar entre um pedido e outro, e aí a diferença medida sai com um passo a menos.
+		for _, d := range []int64{0, -1, 1, -2, 2} {
 			if p := agora + a.desvio + d; p > a.passo && bateCodigo(segredo, cod, p, ultimo) {
 				delete(s.acertos.m, id)
 				return p, a.desvio + d, ""

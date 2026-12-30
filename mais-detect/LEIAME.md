@@ -4,7 +4,7 @@ Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema.
+Novo na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema. Também corrigido: **a aba Limpeza não rodava desde a 0.25.2** ("A análise parou antes do fim"); a análise e a limpeza voltaram a funcionar.
 
 Na 0.27.1: **ligar ao SOC pela aba Sistema.** Basta digitar o endereço do servidor do SOC. A máquina entra sozinha, no cliente com o nome dado na instalação.
 
