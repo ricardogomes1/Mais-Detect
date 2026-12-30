@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -63,6 +64,11 @@ func (s *SOC) rotasPainel() http.Handler {
 	com("GET /api/maquinas/{id}", false, s.apiMaquina)
 	com("DELETE /api/maquinas/{id}", true, s.apiExcluirMaquina)
 	com("GET /api/eventos", false, s.apiEventos)
+	com("GET /api/avisos", false, s.apiAvisos)
+	com("POST /api/maquinas/{id}/ordens", false, s.apiNovaOrdem)
+	com("GET /api/ordens", false, s.apiOrdens)
+	com("GET /api/ordens/{id}", false, s.apiOrdem)
+	com("POST /api/ordens/{id}/cancelar", false, s.apiCancelarOrdem)
 	com("GET /api/equipe", true, s.apiEquipe)
 	com("POST /api/equipe", true, s.apiNovoUsuario)
 	com("POST /api/equipe/{id}/convite", true, s.apiNovoConvite)
@@ -142,6 +148,7 @@ func (s *SOC) apiGeral(w http.ResponseWriter, r *http.Request, u *sessao) {
 	}
 	var total, vivas, criticas int
 	s.mu.RLock()
+	iso := s.isoladas()
 	for _, m := range s.maqs {
 		total++
 		if aoVivo(m) {
@@ -159,7 +166,7 @@ func (s *SOC) apiGeral(w http.ResponseWriter, r *http.Request, u *sessao) {
 	}
 	ult, _ := s.eventos("1", nil, 14)
 	responde(w, 200, map[string]any{"Maquinas": total, "AoVivo": vivas, "ComCriticos": criticas, "Bloqueios24h": tot[10], "Criticos24h": tot[gCritico], "Alertas24h": tot[gAlerta],
-		"Alertas": ale, "Ultimos": ult, "Clientes": s.listaClientes(c)})
+		"Isoladas": iso, "Alertas": ale, "Ultimos": ult, "Clientes": s.listaClientes(c)})
 }
 
 type clienteResp struct {
@@ -281,6 +288,9 @@ func (s *SOC) tirarMaquinas(ids map[int64]bool) error {
 		if _, err := tx.Exec("DELETE FROM maquinas WHERE id = ?", id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM ordens WHERE maquina = ?", id); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -295,6 +305,12 @@ func (s *SOC) tirarMaquinas(ids map[int64]bool) error {
 		}
 	}
 	s.mu.Unlock()
+	s.ord.mu.Lock()
+	for id := range ids {
+		delete(s.ord.ativas, id)
+		s.ord.acorda(id)
+	}
+	s.ord.mu.Unlock()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -411,6 +427,9 @@ type maqResp struct {
 	Usuarios                                  *int
 	Sentinela                                 bool
 	Pontuacao, Criticos, Alertas, Descartados int
+	Isolada                                   int64
+	Acoes                                     int
+	Regras                                    string
 }
 
 func (s *SOC) paraResp(m *Maquina) maqResp {
@@ -419,7 +438,34 @@ func (s *SOC) paraResp(m *Maquina) maqResp {
 		d = m.descartados
 	}
 	return maqResp{m.ID, m.Cliente, m.Nome, s.clientes[m.Cliente], m.Versao, m.Resumo.SO, m.Ip, m.Ultimo, aoVivo(m), m.Duplicada, m.Resumo.Tem, m.Pulso.Cpu, m.Pulso.Ram, m.Pulso.Disco,
-		m.Pulso.Usuarios, m.Pulso.Sentinela, m.Resumo.Pontuacao, m.Resumo.Criticos, m.Resumo.Alertas, d}
+		m.Pulso.Usuarios, m.Pulso.Sentinela, m.Resumo.Pontuacao, m.Resumo.Criticos, m.Resumo.Alertas, d, m.Isolada, m.Acoes, m.Pulso.Regras}
+}
+
+type normalResp struct {
+	Dias, Amostras  int
+	Cpu, Ram, Disco float64
+	Enviado, Agora  int64 // bytes numa hora: o de costume e o da hora mais cheia entre a atual e a anterior
+	Vezes           float64
+}
+
+// O costume da máquina neste horário, uma hora para mais ou para menos, nos últimos 14 dias. Sai do que já está guardado por hora.
+func (s *SOC) normal(id int64) *normalResp {
+	h := time.Now().Unix() / 3600
+	var x normalResp
+	var cpu, ram, dis sql.NullFloat64
+	var env sql.NullFloat64
+	s.b.r.QueryRow(`SELECT count(*), count(DISTINCT hora/24), avg(cpu/n), avg(ram/n), avg(disco/n), avg(CASE WHEN enviado > 0 THEN enviado END) FROM medidas
+		WHERE maquina = ? AND hora BETWEEN ? AND ? AND ((hora - ?) % 24 IN (-23, -1, 0))`, id, h-24*14-1, h-22, h).Scan(&x.Amostras, &x.Dias, &cpu, &ram, &dis, &env)
+	if x.Dias < 3 {
+		return nil
+	}
+	x.Cpu, x.Ram, x.Disco, x.Enviado = cpu.Float64, ram.Float64, dis.Float64, int64(env.Float64)
+	s.b.r.QueryRow("SELECT coalesce(max(enviado), 0) FROM medidas WHERE maquina = ? AND hora >= ?", id, h-1).Scan(&x.Agora)
+	// Abaixo de 200 MB numa hora, a diferença não quer dizer nada.
+	if x.Enviado > 0 && x.Agora > 200<<20 {
+		x.Vezes = float64(x.Agora) / float64(x.Enviado)
+	}
+	return &x
 }
 
 func (s *SOC) apiMaquinas(w http.ResponseWriter, r *http.Request, u *sessao) {
@@ -474,7 +520,8 @@ func (s *SOC) apiMaquina(w http.ResponseWriter, r *http.Request, u *sessao) {
 		rs.Close()
 	}
 	ev, _ := s.eventos("e.maquina = ?", []any{id}, 30)
-	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev})
+	ords, _ := s.lerOrdens("maquina = ?", []any{id}, 20)
+	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev, "Ordens": s.paraTela(ords), "Normal": s.normal(id)})
 }
 
 type evResp struct {

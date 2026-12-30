@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.27.1'
+$VersaoAgente = '0.28.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2033,6 +2033,8 @@ function Gravar-ResumoSoc($r) {
     $o.Add('Achados', [object[]]$ach)
     $o.Add('Portas', [object[]]$portas)
     $o.Add('Administradores', [object[]]@($inv['Administradores'] | ForEach-Object { "$_" }))
+    # Sem a chave quando a consulta ao Windows Update não funcionou: zero diria que está tudo em dia
+    if ($null -ne $inv['AtualizacoesPendentes']) { $o.Add('Atualizacoes', @($inv['AtualizacoesPendentes'] | Where-Object { $_ }).Count) }
     Gravar-Json $o (Join-Path $opts.DirDados 'soc-resumo.json') 5
 }
 
@@ -2751,13 +2753,16 @@ let saMsg='',saQuer=null;
 let socMsg='',socOcup=false,socEnd='',marcaSoc='';
 function htmlSoc(){
  const s=(st&&st.Soc)||{};let h=`${socMsg}<div class="box"><h3>Mais Detect SOC</h3>`;
+ if(s.Isolada)h=`<div class="aviso er"><b>Esta máquina está fora da rede</b><span class="det">Isolada pela equipe do SOC (${esc(s.IsoladaPor)}). Volta sozinha em ${esc(fmt(s.Isolada))}.</span><p style="margin-bottom:0"><button id="socVoltar" ${socOcup?'disabled':''}>Voltar à rede agora</button></p></div>`+h;
  if(!s.Ligado)h+=`<p class="det">Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Ela entra no cliente com o nome dado na instalação.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="text" id="socEnd" aria-label="Endereço do SOC" placeholder="Exemplo: 200.10.20.30" value="${esc(socEnd)}" ${socOcup?'disabled':''} style="width:280px"><button class="pri" id="socLigar" ${socOcup?'disabled':''}>${socOcup?'Ligando...':'Ligar ao SOC'}</button></div>`;
- else h+=`<div class="kv"><div>Endereço</div><div>${esc(s.Url.replace('https://',''))}</div><div>Cliente</div><div>${esc(s.Cliente||'-')}</div><div>Situação</div><div>${s.Erro?'Sem enviar: '+esc(s.Erro):s.Aguardando?'Esperando a equipe do SOC aceitar. Código para conferir: <b>'+esc(s.Codigo)+'</b>':s.UltimoOk?'Enviando. Último envio em '+esc(fmt(s.UltimoOk)):'Ligado, primeiro envio em até 1 minuto'}</div></div><p style="margin-bottom:0"><button id="socSair" ${socOcup?'disabled':''}>${socOcup?'Desligando...':'Desligar do SOC'}</button></p>`;
+ else h+=`<div class="kv"><div>Endereço</div><div>${esc(s.Url.replace('https://',''))}</div><div>Cliente</div><div>${esc(s.Cliente||'-')}</div><div>Situação</div><div>${s.Erro?'Sem enviar: '+esc(s.Erro):s.Aguardando?'Esperando a equipe do SOC aceitar. Código para conferir: <b>'+esc(s.Codigo)+'</b>':s.UltimoOk?'Enviando. Último envio em '+esc(fmt(s.UltimoOk)):'Ligado, primeiro envio em até 1 minuto'}</div></div><p style="margin-bottom:0"><button id="socSair" ${socOcup?'disabled':''}>${socOcup?'Aguarde...':'Desligar do SOC'}</button> <label style="margin-left:12px"><input type="checkbox" id="socAcoes" ${s.RecusarAcoes?'':'checked'} ${socOcup?'disabled':''}> Aceitar ações pedidas pelo SOC</label></p>`;
  return h+'</div>';
 }
 function ligarSoc(){
  const e=$('#socEnd'),vai=async(corpo,bom)=>{socOcup=true;socMsg='';render();const r=await postJson('/api/soc',corpo);socOcup=false;if(r.Ok)socEnd='';socMsg=caixaMsg(r,bom,'Nada foi alterado');try{st=await (await fetch('/api/status')).json()}catch(x){}render()};
  if(e){e.oninput=()=>{socEnd=e.value};const f=()=>{if(socEnd.trim())vai({Endereco:socEnd},'Ligada ao SOC')};e.onkeydown=k=>{if(k.key==='Enter')f()};$('#socLigar').onclick=f}
+ if($('#socVoltar'))$('#socVoltar').onclick=()=>vai({Voltar:true},'De volta à rede');
+ if($('#socAcoes'))$('#socAcoes').onchange=k=>{const v=k.target.checked;vai({Aceitar:v},v?'O SOC pode agir nesta máquina':'O SOC só recebe informações')};
  if($('#socSair'))$('#socSair').onclick=()=>vai({Desligar:true},'Desligada do SOC');
 }
 
@@ -5446,13 +5451,18 @@ $Recepcao = {
     # Situação do envio ao SOC, para a aba Sistema. A chave da máquina nunca sai daqui.
     function Get-SocPainel {
         $o = New-Object System.Collections.Specialized.OrderedDictionary
-        foreach ($n in 'Ligado', 'Aguardando') { $o.Add($n, $false) }
-        foreach ($n in 'Url', 'Cliente', 'Codigo', 'UltimoOk', 'Erro') { $o.Add($n, '') }
+        foreach ($n in 'Ligado', 'Aguardando', 'RecusarAcoes') { $o.Add($n, $false) }
+        foreach ($n in 'Url', 'Cliente', 'Codigo', 'UltimoOk', 'Erro', 'Isolada', 'IsoladaPor') { $o.Add($n, '') }
         try {
             $a = Join-Path $d.DirDados 'soc-envio.json'
             if (-not [IO.File]::Exists($a)) { return $o }
             $c = [IO.File]::ReadAllText($a) | ConvertFrom-Json
-            $o['Ligado'] = $true; $o['Url'] = "$($c.Url)"; $o['Cliente'] = "$($c.Cliente)"; $o['Aguardando'] = [bool]$c.Aguardando; $o['Codigo'] = "$($c.Codigo)"
+            $o['Ligado'] = $true; $o['Url'] = "$($c.Url)"; $o['Cliente'] = "$($c.Cliente)"; $o['Aguardando'] = [bool]$c.Aguardando; $o['Codigo'] = "$($c.Codigo)"; $o['RecusarAcoes'] = [bool]$c.RecusarAcoes
+            $a = Join-Path $d.DirDados 'isolamento.json'
+            if ([IO.File]::Exists($a)) {
+                $i = [IO.File]::ReadAllText($a) | ConvertFrom-Json
+                $o['Isolada'] = [datetime]::ParseExact("$($i.AteTicks)", 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal').ToLocalTime().ToString('s'); $o['IsoladaPor'] = "$($i.Quem)".Replace('SOC: ', '')
+            }
             $a = Join-Path $d.DirDados 'registros\soc-estado-envio.json'
             if ([IO.File]::Exists($a)) {
                 $t = [IO.File]::ReadAllText($a); $e = $t | ConvertFrom-Json
@@ -5558,9 +5568,9 @@ $Recepcao = {
                     try {
                         if (-not $d.ProtectOk) { throw 'A proteção não carregou nesta máquina, e é ela que envia. Instale o Mais Detect de novo.' }
                         $c = Read-Corpo $req
-                        if ($null -eq $c -or -not ("$($c.Endereco)".Trim() -or $c.Desligar -eq $true)) { throw 'Informe o endereço do SOC.' }
+                        if ($null -eq $c -or -not ("$($c.Endereco)".Trim() -or $c.Desligar -eq $true -or $c.Voltar -eq $true -or $c.Aceitar -is [bool])) { throw 'Informe o endereço do SOC.' }
                         Assert-SenhaPainel $req
-                        $quer = @{ Endereco = "$($c.Endereco)"; Desligar = ($c.Desligar -eq $true) }
+                        $quer = @{ Endereco = "$($c.Endereco)"; Desligar = ($c.Desligar -eq $true); Voltar = ($c.Voltar -eq $true); Aceitar = $c.Aceitar }
                     } catch { $msg = "$($_.Exception.Message)" }
                     if ($quer) { if (Rodar-AParte $d.LigaSoc $ctx $quer) { break }; $msg = 'O Mais Detect está ocupado com outro pedido. Tente de novo em alguns segundos.' }
                     $o = New-Object System.Collections.Specialized.OrderedDictionary
@@ -5597,6 +5607,12 @@ $LigaSoc = {
     try {
         if (-not (Get-Module MaisDetect.Protect)) { Import-Module $d.Protect -ErrorAction Stop }
         if ($quer.Desligar) { [void](Disconnect-MDSoc -ErrorAction Stop); $m = 'Esta máquina não envia mais nada ao SOC.' }
+        elseif ($quer.Voltar) { Restore-MDSocNetwork -ErrorAction Stop; $m = 'A máquina voltou à rede. O SOC foi avisado.' }
+        elseif ($quer.Aceitar -is [bool]) {
+            Set-MDSocAction -Aceitar $quer.Aceitar -ErrorAction Stop
+            $m = 'A equipe do SOC não consegue mais agir nesta máquina. As informações continuam sendo enviadas.'
+            if ($quer.Aceitar) { $m = 'A equipe do SOC já pode agir nesta máquina, sempre com motivo e código do celular.' }
+        }
         else {
             $cli = "$($d.Cfg.Cliente)"
             if ($cli -eq 'SemCliente') { $cli = '' }
@@ -5950,6 +5966,121 @@ if ($Analise) {
     Write-Host ''
 }
 
+# ---------------------------------------------------------------- Pedidos do SOC que são do painel: análise, limpeza e contas
+# Chegam por arquivo, deixados pelo módulo Protect numa pasta onde só administrador grava (Send-MDSocPanelOrder).
+$script:SocTarefa = $null
+$script:SocProx = [datetime]::MinValue
+
+function Get-ArqSoc([string]$nome) { Join-Path (Join-Path $DirDados 'soc-ordens') $nome }
+
+function Step-PedidoSoc {
+    $arq = Get-ArqSoc 'painel.pedido.json'
+    if ([IO.File]::Exists($arq)) {
+        $x = $null
+        try { $x = [IO.File]::ReadAllText($arq) | ConvertFrom-Json } finally { [IO.File]::Delete($arq) }
+        if ($x) {
+            try { Invoke-PedidoSoc $x }
+            catch { Write-MDSocResult -Id ([long]$x.Id) -Estado 'Falhou' -Texto "$($_.Exception.Message)" }
+        }
+    }
+    if ($script:SocTarefa -and (Get-Date) -ge $script:SocProx) { $script:SocProx = (Get-Date).AddSeconds(8); Update-TarefaSoc }
+}
+
+function Set-TarefaSoc($t) {
+    # Guardada em disco: se o Mais Detect reiniciar no meio da análise, o resultado ainda chega ao SOC.
+    $script:SocTarefa = $t
+    $script:SocProx = [datetime]::MinValue
+    $a = Get-ArqSoc 'analise.json'
+    if ($t) { [IO.File]::WriteAllText($a, (ConvertTo-Json -Compress -InputObject $t)) } else { [IO.File]::Delete($a) }
+}
+
+function Invoke-PedidoSoc($x) {
+    $id = [long]$x.Id
+    $de = "pelo $($x.Quem)"
+    if ($x.Tipo -eq 'conta') {
+        $p = "$($x.Par.Usuario)".Split('\\')
+        $nome = $p[-1]
+        if ($p.Count -gt 1 -and $p[0] -ne $env:COMPUTERNAME) { throw "$($x.Par.Usuario) é uma conta do domínio. Desative no controlador de domínio." }
+        $c = @(Get-ContasLocais | Where-Object { $_.Nome -eq $nome })
+        if ($c.Count -ne 1) { throw "Não existe a conta local '$nome' nesta máquina. Conta de domínio se desativa no controlador de domínio." }
+        $ativa = [bool]$x.Par.Ativa
+        $verbo = 'desativada'
+        if ($ativa) { $verbo = 'ativada' }
+        if ($c[0].Ativa -eq $ativa) { Write-MDSocResult -Id $id -Estado 'Feita' -Texto "A conta $nome já estava $verbo."; return }
+        if ($c[0].Trava) { throw $c[0].Trava }
+        Set-ContaLocalAtiva $c[0] $ativa
+        $extra = ''
+        if (-not $ativa -and $c[0].Sessao) { $extra = ' Ela está com sessão aberta: derrube a sessão para tirá-la agora.' }
+        Add-EventoExterno 'Info' "Conta $verbo" "Conta local '$nome' $verbo $de."
+        Write-MDSocResult -Id $id -Estado 'Feita' -Texto "Conta $nome $verbo.$extra"
+        $sync.VerificarAgora = $true
+        return
+    }
+    if (-not $LimpezaOk) { throw 'A Limpeza não está disponível nesta máquina.' }
+    if ($x.Tipo -eq 'pararanalise') {
+        if (-not (Stop-LimpezaVarredura)) { throw 'Não há análise em andamento.' }
+        Write-MDSocResult -Id $id -Estado 'Feita' -Texto 'A análise está parando.'
+        return
+    }
+    if ($x.Tipo -eq 'analise') {
+        $ped = New-Object System.Collections.Specialized.OrderedDictionary
+        $prof = [bool]$x.Par.Profunda
+        $ped.Add('Caminho', ''); $ped.Add('SemSistema', $false); $ped.Add('Profunda', $prof)
+        New-LimpezaAnalise 'varrer' $ped @() $null
+        Add-EventoExterno 'Info' 'Limpeza de malware' "Varredura iniciada $de (não altera nada)."
+    } else {
+        Start-LimpezaItens ([pscustomobject]@{ Nome = "$($x.Par.Analise)"; Selecionados = @($x.Par.Itens); ApagarDeVez = $false; Defender = ''; Reparar = $false; Blindar = $false; IsolarRede = $false }) $de
+    }
+    $pasta = Split-Path -Leaf $script:LimpTarefa.Pasta
+    Set-TarefaSoc ([pscustomobject]@{ Id = $id; Tipo = "$($x.Tipo)"; Nome = $pasta })
+}
+
+function Update-TarefaSoc {
+    $t = $script:SocTarefa
+    if ($script:LimpTarefa -and $script:LimpTarefa.Pasta -and (Split-Path -Leaf $script:LimpTarefa.Pasta) -eq $t.Nome) {
+        $j = ConvertFrom-Json (Get-LimpezaJson)
+        $txt = 'Análise em andamento'
+        if ($t.Tipo -eq 'limpeza') { $txt = 'Limpeza em andamento' }
+        if ([long]$j.Arquivos -gt 0) { $txt += ', ' + ([long]$j.Arquivos).ToString('N0', [Globalization.CultureInfo]::GetCultureInfo('pt-BR')) + ' arquivos vistos' }
+        if ("$($j.Fase)") { $txt += ". $($j.Fase)" }
+        Write-MDSocResult -Id ([long]$t.Id) -Estado 'Andamento' -Texto $txt
+        return
+    }
+    $u = $script:LimpUltima
+    $rel = Read-LimpezaTexto (Join-Path (Join-Path $LimpezaSaida "$($t.Nome)") 'relatorio.json')
+    $r = $null
+    if ($rel) { try { $r = ConvertFrom-LimpezaJson $rel } catch { $r = $null } }
+    if (-not $r) {
+        $m = 'A análise parou antes do fim. Não considere a máquina limpa.'
+        if ($t.Tipo -eq 'limpeza') { $m = 'A limpeza parou antes do fim. Não considere a máquina limpa.' }
+        Write-MDSocResult -Id ([long]$t.Id) -Estado 'Falhou' -Texto $m
+        Set-TarefaSoc $null
+        return
+    }
+    $l = New-Object System.Collections.ArrayList
+    $n = -1
+    foreach ($a in @($r.achados)) {
+        $n++
+        if (-not $a -or $l.Count -ge 1000) { continue }
+        $i = New-Object System.Collections.Specialized.OrderedDictionary
+        $pode = ($a.Nivel -ne 'INFO' -and [bool]"$($a.Acao)" -and "$($a.Acao)" -ne 'manual')
+        $i.Add('N', $n); $i.Add('Nivel', "$($a.Nivel)"); $i.Add('Categoria', "$($a.Categoria)"); $i.Add('Alvo', (Hide-MDSecret "$($a.Alvo)")); $i.Add('Motivo', "$($a.Motivo)"); $i.Add('Pode', $pode); $i.Add('Resultado', "$($a.Resultado)")
+        [void]$l.Add($i)
+    }
+    $o = New-Object System.Collections.Specialized.OrderedDictionary
+    $o.Add('Analise', "$($t.Nome)"); $o.Add('Limpeza', ($t.Tipo -eq 'limpeza')); $o.Add('Incompleto', [bool]$r.incompleto)
+    foreach ($k in 'confirmados', 'suspeitos', 'criptografados') { $o.Add($k, [int]$r.$k) }
+    $o.Add('Achados', $l.ToArray())
+    $msg = "Terminou: $([int]$r.confirmados) confirmados, $([int]$r.suspeitos) suspeitos."
+    if ($u -and $u['Nome'] -eq $t.Nome -and $u['Mensagem']) { $msg = "$($u['Mensagem'])".Replace(' Abra a aba Limpeza para tratar.', '') }
+    Write-MDSocResult -Id ([long]$t.Id) -Estado 'Feita' -Texto $msg -Progresso 100 -Json (ConvertTo-Json -Compress -Depth 4 -InputObject $o)
+    Set-TarefaSoc $null
+}
+
+if ($ProtectOk -and -not $Analise) {
+    try { $a = Get-ArqSoc 'analise.json'; if ([IO.File]::Exists($a)) { $script:SocTarefa = [IO.File]::ReadAllText($a) | ConvertFrom-Json } } catch { }
+}
+
 $script:AtalhoRefeito = $false
 $recepcoes = @((Start-Recepcao), (Start-Recepcao))
 $proxGarantia = (Get-Date).AddSeconds(5)
@@ -5978,6 +6109,7 @@ try {
             try { Write-RegistrosPendentes } catch {}
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
+            if ($ProtectOk -and -not $Analise) { try { Step-PedidoSoc } catch { $sync.Log.Enqueue("[Erro] Pedido do SOC: $($_.Exception.Message)") } }
             try { Test-InstalacaoConcluida } catch {}
             if ($ImplantaOk) { try { Test-ImplantaConcluida } catch {} }
             # Proteção sempre ativa: confere logo ao iniciar e a cada 30 minutos

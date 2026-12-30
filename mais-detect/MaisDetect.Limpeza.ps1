@@ -381,6 +381,45 @@ function Stop-LimpezaVarredura {
     return $true
 }
 
+function Start-LimpezaItens($c, [string]$De = 'pelo painel') {
+    # Trata os itens escolhidos de uma varredura que já terminou.
+    $p = Get-LimpezaPasta "$($c.Nome)"
+    $j = ConvertFrom-LimpezaJson (Read-LimpezaTexto (Join-Path $p 'relatorio.json'))
+    if ($j.modo -eq 'Limpeza') { throw 'Esta análise já é de uma limpeza. Faça uma varredura nova.' }
+    $sel = @{}
+    foreach ($n in @($c.Selecionados)) { if ($null -ne $n) { $sel[[int]$n] = $true } }
+    if ($sel.Count -eq 0) { throw 'Selecione pelo menos um item.' }
+    $manter = New-Object System.Collections.ArrayList
+    $n = -1
+    foreach ($a in @($j.achados)) {
+        $n++
+        if (-not $a -or $a.Nivel -eq 'INFO' -or -not $a.Acao -or $a.Acao -eq 'manual') { continue }
+        $i = New-Object System.Collections.Specialized.OrderedDictionary
+        if ($sel.ContainsKey($n)) { $i.Add('Escolhido', $true) }
+        $i.Add('Categoria', "$($a.Categoria)"); $i.Add('Alvo', "$($a.Alvo)"); $i.Add('Acao', "$($a.Acao)")
+        [void]$manter.Add($i)
+    }
+    $pj = $null
+    try { $pj = ConvertFrom-Json (Read-LimpezaTexto (Join-Path $p 'pedido.json')) } catch { $pj = $null }
+    if (-not $pj) { throw 'Não sei o que esta varredura analisou. Faça uma varredura nova.' }
+    $ped = New-Object System.Collections.Specialized.OrderedDictionary
+    $semSis = [bool]$pj.SemSistema
+    $prof = [bool]$pj.Profunda
+    $ped.Add('Caminho', "$($pj.Caminho)"); $ped.Add('SemSistema', $semSis); $ped.Add('Profunda', $prof)
+    $extra = @()
+    if ($c.ApagarDeVez -ne $true) { $extra += '-SoQuarentena' }
+    if (-not $ped.SemSistema) {
+        $def = "$($c.Defender)"
+        if ($def -and $def -notin 'Nao', 'Rapido', 'Completo', 'Offline') { throw 'Opção do Defender inválida.' }
+        if ($def -and $def -ne 'Nao') { $extra += @('-Defender', $def) }
+        if ($c.Reparar -eq $true) { $extra += '-Reparar' }
+        if ($c.Blindar -eq $true) { $extra += '-Blindar' }
+        if ($c.IsolarRede -eq $true) { $extra += '-IsolarRede' }
+    }
+    New-LimpezaAnalise 'limpar' $ped $extra $manter.ToArray()
+    Add-EventoExterno 'Info' 'Limpeza de malware' "Limpeza iniciada ${De}: $(Get-LimpezaPlural $sel.Count 'item selecionado' 'itens selecionados')."
+}
+
 function Invoke-LimpezaPainel($req, [string]$acao) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     try {
@@ -398,43 +437,7 @@ function Invoke-LimpezaPainel($req, [string]$acao) {
                 New-LimpezaAnalise 'varrer' $ped @() $null
                 Add-EventoExterno 'Info' 'Limpeza de malware' 'Varredura iniciada pelo painel (não altera nada).'
             }
-            'limpar' {
-                $p = Get-LimpezaPasta "$($c.Nome)"
-                $j = ConvertFrom-LimpezaJson (Read-LimpezaTexto (Join-Path $p 'relatorio.json'))
-                if ($j.modo -eq 'Limpeza') { throw 'Esta análise já é de uma limpeza. Faça uma varredura nova.' }
-                $sel = @{}
-                foreach ($n in @($c.Selecionados)) { if ($null -ne $n) { $sel[[int]$n] = $true } }
-                if ($sel.Count -eq 0) { throw 'Selecione pelo menos um item.' }
-                $manter = New-Object System.Collections.ArrayList
-                $n = -1
-                foreach ($a in @($j.achados)) {
-                    $n++
-                    if (-not $a -or $a.Nivel -eq 'INFO' -or -not $a.Acao -or $a.Acao -eq 'manual') { continue }
-                    $i = New-Object System.Collections.Specialized.OrderedDictionary
-                    if ($sel.ContainsKey($n)) { $i.Add('Escolhido', $true) }
-                    $i.Add('Categoria', "$($a.Categoria)"); $i.Add('Alvo', "$($a.Alvo)"); $i.Add('Acao', "$($a.Acao)")
-                    [void]$manter.Add($i)
-                }
-                $pj = $null
-                try { $pj = ConvertFrom-Json (Read-LimpezaTexto (Join-Path $p 'pedido.json')) } catch { $pj = $null }
-                if (-not $pj) { throw 'Não sei o que esta varredura analisou. Faça uma varredura nova.' }
-                $ped = New-Object System.Collections.Specialized.OrderedDictionary
-                $semSis = [bool]$pj.SemSistema
-                $prof = [bool]$pj.Profunda
-                $ped.Add('Caminho', "$($pj.Caminho)"); $ped.Add('SemSistema', $semSis); $ped.Add('Profunda', $prof)
-                $extra = @()
-                if ($c.ApagarDeVez -ne $true) { $extra += '-SoQuarentena' }
-                if (-not $ped.SemSistema) {
-                    $def = "$($c.Defender)"
-                    if ($def -and $def -notin 'Nao', 'Rapido', 'Completo', 'Offline') { throw 'Opção do Defender inválida.' }
-                    if ($def -and $def -ne 'Nao') { $extra += @('-Defender', $def) }
-                    if ($c.Reparar -eq $true) { $extra += '-Reparar' }
-                    if ($c.Blindar -eq $true) { $extra += '-Blindar' }
-                    if ($c.IsolarRede -eq $true) { $extra += '-IsolarRede' }
-                }
-                New-LimpezaAnalise 'limpar' $ped $extra $manter.ToArray()
-                Add-EventoExterno 'Info' 'Limpeza de malware' "Limpeza iniciada pelo painel: $(Get-LimpezaPlural $sel.Count 'item selecionado' 'itens selecionados')."
-            }
+            'limpar' { Start-LimpezaItens $c }
             'parar' { if (-not (Stop-LimpezaVarredura)) { throw 'Não há varredura em andamento.' } }
             'restaurar' {
                 Assert-SenhaPainel $req

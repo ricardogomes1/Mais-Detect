@@ -287,8 +287,9 @@ public partial class Painel {
             c.KeyDown += (o, e) => { if (e.Key == System.Windows.Input.Key.Enter) LigarSoc(); };
             Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Det("Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Exemplo: 200.10.20.30. Ela entra no cliente com o nome dado na instalação."), Ui.Linha(c, Ui.Btn(socOcup ? "Ligando..." : "Ligar ao SOC", LigarSoc, true, !socOcup)))); return;
         }
+        if (s["Isolada"].B) Add(Ui.Aviso("er", "Esta máquina está fora da rede", "Isolada pela equipe do SOC (" + s["IsoladaPor"].S + "). Volta sozinha em " + Ui.Data(s["Isolada"]) + ".", Ui.Btn(socOcup ? "Voltando..." : "Voltar à rede agora", delegate { EnviarSoc(new Obj().P("Voltar", true), "De volta à rede"); }, false, !socOcup)));
         string sit = s["Erro"].B ? "Sem enviar: " + s["Erro"].S : s["Aguardando"].B ? "Esperando a equipe do SOC aceitar. Código para conferir: " + s["Codigo"].S : s["UltimoOk"].B ? "Enviando. Último envio em " + Ui.Data(s["UltimoOk"]) : "Ligado, primeiro envio em até 1 minuto";
-        Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Kv("Endereço", s["Url"].S.Replace("https://", ""), "Cliente", s["Cliente"].Ou("-"), "Situação", sit), Ui.Linha(Ui.Btn(socOcup ? "Desligando..." : "Desligar do SOC", delegate { EnviarSoc(new Obj().P("Desligar", true), "Desligada do SOC"); }, false, !socOcup))));
+        Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Kv("Endereço", s["Url"].S.Replace("https://", ""), "Cliente", s["Cliente"].Ou("-"), "Situação", sit), Ui.Linha(Ui.Btn(socOcup ? "Aguarde..." : "Desligar do SOC", delegate { EnviarSoc(new Obj().P("Desligar", true), "Desligada do SOC"); }, false, !socOcup), Ui.Check("Aceitar ações pedidas pelo SOC", !s["RecusarAcoes"].B, v => EnviarSoc(new Obj().P("Aceitar", v), v ? "O SOC pode agir nesta máquina" : "O SOC só recebe informações"), !socOcup))));
     }
     void LigarSoc() { if (socEnd.Trim() != "" && !socOcup) EnviarSoc(new Obj().P("Endereco", socEnd), "Ligada ao SOC"); }
     async void EnviarSoc(Obj corpo, string bom) {

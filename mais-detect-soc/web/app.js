@@ -70,7 +70,7 @@ const vazio = (t, b) => el("div", { class: "vazio" }, t, b && el("div", {}, b));
 function janela(titulo, corpo, botoes) {
   const er = el("div", { class: "er", role: "alert" });
   const d = el("dialog", {}, el("h2", {}, titulo), corpo, er, el("div", { class: "bts" }, botoes.map(b => {
-    const x = el("button", { class: "bt " + (b.c || ""), type: "button" }, b.t);
+    const x = el("button", { class: "bt " + (b.c || ""), type: "button" }, b.i && ic(b.i, 17), b.t);
     x.addEventListener("click", async () => {
       if (!b.f) return d.close();
       x.disabled = true; er.textContent = "";
@@ -119,14 +119,14 @@ async function telaConvite(cod) {
 }
 
 // ---- casca
-const MENU = [["Monitoramento"], ["geral", "achados", "Visão geral"], ["eventos", "eventos", "Eventos ao vivo"], ["Ambiente"], ["clientes", "gente", "Clientes"], ["maquinas", "pc", "Máquinas"], ["Operação", 1], ["equipe", "chave", "Equipe e acesso", 1], ["sistema", "sistema", "Sistema", 1]];
+const MENU = [["Monitoramento"], ["geral", "achados", "Visão geral"], ["eventos", "eventos", "Eventos ao vivo"], ["Ambiente"], ["clientes", "gente", "Clientes"], ["maquinas", "pc", "Máquinas"], ["Operação"], ["acoes", "correcoes", "Ações remotas"], ["equipe", "chave", "Equipe e acesso", 1], ["sistema", "sistema", "Sistema", 1]];
 let folha, miolo, trilha, vivo;
 function casca() {
   miolo = el("div"); trilha = el("span"); vivo = el("span", { class: "pil" });
   const tema = el("button", { class: "bt", title: "Trocar entre claro e escuro", "aria-label": "Trocar entre claro e escuro", onclick: () => { const n = document.documentElement.dataset.tema === "escuro" ? "claro" : "escuro"; localStorage.setItem("tema", n); aplicaTema(); } }, ic("lua", 17));
   folha = el("main", { class: "folha" }, el("div", { class: "topo" }, trilha, el("span", { class: "fim" }, vivo, tema)), miolo);
   app.replaceChildren(el("div", { class: "casca" }, el("aside", { class: "lado" }, marca(),
-    el("nav", { class: "navs" }, MENU.filter(m => eu.Admin || !(m.length === 2 || m[3])).map(m => m.length < 3 ? el("div", { class: "grupo" }, m[0]) : el("a", { class: "nav", href: "#" + m[0], "data-r": m[0] }, ic(m[1]), m[2]))),
+    el("nav", { class: "navs" }, MENU.filter(m => eu.Admin || !(m.length === 2 || m[3])).map(m => m.length < 3 ? el("div", { class: "grupo" }, m[0]) : el("a", { class: "nav", href: "#" + m[0], "data-r": m[0] }, ic(m[1]), m[2], el("u", { hidden: true })))),
     el("div", { class: "eu" }, ic("gente"), el("span", {}, el("b", {}, eu.Nome), el("small", {}, eu.Admin ? "Administrador" : "Analista")),
       el("button", { title: "Sair", "aria-label": "Sair", onclick: async () => { try { await api("sair", "POST", {}); } catch { } eu = null; telaEntrar(); } }, ic("sair", 18)))), folha));
 }
@@ -134,22 +134,32 @@ function caminho(...p) { trilha.replaceChildren(...p.flatMap((x, i) => [i ? " �
 function aoVivo(v, t) { vivo.replaceChildren(el("i", { class: "pt" + (v < t ? " off" : "") }), "Ao vivo, " + num(v) + " de " + plural(t, "máquina", "máquinas")); }
 function aplicaTema() { document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "escuro" : "claro"); }
 
-const TELAS = { geral: [telaGeral, 10], eventos: [telaEventos, 10], clientes: [telaClientes, 30], cliente: [telaMaquinas, 20], maquinas: [telaMaquinas, 20], maquina: [telaMaquina, 30], equipe: [telaEquipe, 0], sistema: [telaSistema, 10] };
+const TELAS = { geral: [telaGeral, 10], eventos: [telaEventos, 10], clientes: [telaClientes, 30], cliente: [telaMaquinas, 20], maquinas: [telaMaquinas, 20], maquina: [telaMaquina, 15], equipe: [telaEquipe, 0], sistema: [telaSistema, 10], acoes: [telaAcoes, 10] };
+// Contadores do menu
+async function atualizaAvisos() {
+  if (!eu) return;
+  const a = await api("avisos").catch(() => null); if (!a) return;
+  aoVivo(a.AoVivo, a.Maquinas);
+  const n = { acoes: a.Ordens };
+  for (const k in n) { const u = document.querySelector('.nav[data-r="' + k + '"] u'); if (u) { u.hidden = !n[k]; u.textContent = n[k]; } }
+}
+setInterval(() => { if (!document.hidden && document.querySelector(".casca")) atualizaAvisos(); }, 15000);
 async function rota() {
   const h = location.hash.slice(1);
   if (h.startsWith("convite=")) return telaConvite(h.slice(8));
   if (!eu) { try { eu = await api("eu"); } catch { return telaEntrar(); } }
-  if (!document.querySelector(".casca")) casca();
+  if (!document.querySelector(".casca")) { casca(); atualizaAvisos(); }
   const [r, id] = (h || "geral").split("/"), t = TELAS[r] || TELAS.geral, minha = ++vez;
   document.querySelectorAll(".nav").forEach(n => n.classList.toggle("on", n.dataset.r === ({ maquina: "maquinas", cliente: "clientes" }[r] || (TELAS[r] ? r : "geral"))));
-  clearInterval(relogio); miolo.replaceChildren(el("p", { class: "vazio" }, "Carregando...")); scrollTo(0, 0);
+  clearInterval(relogio); clearTimeout(logoMais); refaz = null; miolo.replaceChildren(el("p", { class: "vazio" }, "Carregando...")); scrollTo(0, 0);
   let ocupado = false;
   const roda = async primeira => {
-    if (ocupado || (!primeira && (document.hidden || document.querySelector("dialog")))) return;
+    if (ocupado || (!primeira && (document.hidden || document.querySelector("dialog")) || (!primeira && miolo.contains(document.activeElement) && document.activeElement.matches(".pn .cp")))) return;
     ocupado = true;
     try { await t[0](id, primeira, () => minha === vez); } catch (e) { if (minha === vez && eu && primeira) miolo.replaceChildren(vazio(e.message, el("button", { class: "bt", onclick: rota }, "Tentar de novo"))); }
     ocupado = false;
   };
+  refaz = roda;
   await roda(true);
   if (t[1] && minha === vez) relogio = setInterval(roda, t[1] * 1000, false);
 }
@@ -162,8 +172,9 @@ async function telaGeral(_, primeira, vale) {
   const kp = (r, v, s) => el("div", {}, el("span", { class: "mu" }, r), el("strong", {}, num(v)), s);
   miolo.replaceChildren(painelPedidos(ped) || "",
     painel("Todos os clientes agora", el("span", { class: "mu" }, "Últimas 24 horas"), el("div", { class: "k" },
-      kp("Críticos", g.Criticos24h, g.Criticos24h ? selo("cr", "Confira") : selo("ok", "Tudo calmo")), kp("Alertas", g.Alertas24h, el("span", { class: "mu" }, "pedem um olhar")),
-      kp("Bloqueados sozinho", g.Bloqueios24h, el("span", { class: "mu" }, "sem ação da equipe")), kp("Sem enviar dados", sem, sem ? selo("al", "Há mais de 5 min") : el("span", { class: "mu" }, "todas falando")))),
+      kp("Críticos", g.Criticos24h, g.Criticos24h ? selo("cr", "Confira") : selo("ok", "Tudo calmo")),
+      kp("Bloqueados sozinho", g.Bloqueios24h, el("span", { class: "mu" }, "sem ação da equipe")),
+      kp("Máquinas isoladas", g.Isoladas.length, g.Isoladas.length ? el("a", { class: "mu", href: "#maquina/" + g.Isoladas[0].Id }, g.Isoladas[0].Nome + ", " + g.Isoladas[0].Cliente + (g.Isoladas.length > 1 ? " e mais " + num(g.Isoladas.length - 1) : "")) : el("span", { class: "mu" }, "todas na rede")), kp("Sem enviar dados", sem, sem ? selo("al", "Há mais de 5 min") : el("span", { class: "mu" }, "todas falando")))),
     el("div", { class: "c2" }, el("div", {},
       painel("Alertas para olhar", el("a", { class: "lk", href: "#eventos" }, "Ver todos"), g.Alertas.length ? tabela(["Gravidade", "O que houve", "Quando"], g.Alertas.map(e => ({ ir: "#maquina/" + e.MaquinaId, c: [selo(GRAV[e.Gravidade][0], GRAV[e.Gravidade][1]), [el("b", {}, tipo(e)), el("div", { class: "mu corte" }, e.Mensagem), el("div", { class: "mu" }, e.Maquina + ", " + e.Cliente)], el("span", { class: "nw" }, ha(e.Quando))] }))) : vazio("Nenhum alerta até agora.")),
       painel("Clientes", el("a", { class: "lk", href: "#clientes" }, "Ver todos"), tabClientes(g.Clientes.slice(0, 8)))),
@@ -268,23 +279,27 @@ function excluirCliente(c) {
 }
 
 // ---- uma máquina
+let achTodos = 0;
 async function telaMaquina(id, primeira, vale) {
   const r = await api("maquinas/" + encodeURIComponent(id)); if (!vale()) return;
   const m = r.Maquina, e = r.Estado || {}, s = e.Sistema || {}, ach = (e.Achados || []).sort((a, b) => (b.Status === "Critico") - (a.Status === "Critico"));
   caminho(["Máquinas", "#maquinas"], [m.NomeCliente, "#cliente/" + m.Cliente], [m.Nome]);
-  vivo.replaceChildren(el("i", { class: "pt" + (m.AoVivo ? "" : " off") }), m.AoVivo ? "Conectada" : "Sem sinal " + ha(m.Ultimo));
-  const med = (n, v) => el("div", { class: "med" }, el("div", {}, el("b", {}, n), pct(v)), el("div", { class: "bar" }, el("i", { largura: (v || 0) + "%" })));
+  if (r.Ordens.some(o => ANDANDO[o.Estado])) daqui(2);
+  const fora = m.Isolada > Date.now(), reg = m.Regras || "", conta = reg.replace(/-/g, "").length;
   const kv = (k, v) => v !== "" && v != null && el("div", { class: "kv" }, el("span", {}, k), el("b", {}, v));
   miolo.replaceChildren(...[
-    el("div", { class: "tit" }, el("div", {}, el("h1", {}, m.Nome), el("div", { class: "mu" }, (m.SO || "Aguardando a primeira verificação") + ", último envio " + ha(m.Ultimo))), situacao(m), eu.Admin && el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => mudarCliente(m) }, "Mudar de cliente"), el("button", { class: "bt", onclick: () => excluirMaquina(m) }, "Tirar do SOC"))),
+    el("div", { class: "tit" }, el("div", {}, el("h1", {}, m.Nome), el("div", { class: "mu" }, (m.SO || "Aguardando a primeira verificação") + (m.AoVivo ? ", Mais Detect ativo" : "") + ", último envio " + ha(m.Ultimo))), selo(m.AoVivo ? "ok" : "in", m.AoVivo ? "Conectada" : "Sem sinal"), fora && selo("cr", "Fora da rede"), eu.Admin && el("span", { class: "fim" }, el("button", { class: "bt", onclick: () => mudarCliente(m) }, "Mudar de cliente"), el("button", { class: "bt", onclick: () => excluirMaquina(m) }, "Tirar do SOC"))),
     m.Duplicada && el("div", { class: "faixa" }, "Duas máquinas estão usando a mesma chave, o que acontece quando uma máquina é copiada. Em uma delas, abra Sistema no Mais Detect, desligue do SOC e ligue de novo."),
     m.Descartados > 0 && el("div", { class: "faixa" }, "Esta máquina passou do limite do dia e " + plural(m.Descartados, "evento comum ficou", "eventos comuns ficaram") + " só na tela Logs dela."),
-    el("div", { class: "c2" }, el("div", {},
-      painel("O que pede atenção", ach.length > 0 && el("span", { class: "mu" }, plural(ach.length, "item", "itens")), ach.length ? tabela(["Status", "Item", "O que fazer"], ach.map(a => ({ c: [selo(a.Status === "Critico" ? "cr" : "al", a.Status === "Critico" ? "Crítico" : "Alerta"), [el("b", {}, a.Item), el("div", { class: "mu" }, a.Detalhe)], el("span", { class: "mu" }, a.Recomendacao)] }))) : vazio(m.TemEstado ? "Nada fora de ordem na última verificação." : "A primeira verificação ainda não chegou.")),
+    fora && el("div", { class: "faixa ln" }, el("span", {}, "Isolada da rede pelo SOC. Volta sozinha em " + cheio(m.Isolada) + "."), el("span", { class: "fim" }, el("button", { class: "bt", disabled: !m.AoVivo, onclick: () => isolar(m, true) }, "Manter por mais tempo"), el("button", { class: "bt p", disabled: !m.AoVivo, onclick: () => liberar(m) }, "Voltar à rede"))),
+    painelAcoes(m),
+    el("div", { class: "c2" }, el("div", {}, painelLista(m), ultimasAcoes(r),
+      painel("O que pede atenção", ach.length > 0 && el("span", { class: "mu" }, plural(ach.length, "item", "itens")), ach.length ? tabela(["Status", "Item", "O que fazer"], (achTodos === m.Id ? ach : ach.slice(0, 5)).map(a => ({ c: [selo(a.Status === "Critico" ? "cr" : "al", a.Status === "Critico" ? "Crítico" : "Alerta"), [el("b", {}, a.Item), el("div", { class: "mu" }, a.Detalhe)], el("span", { class: "mu" }, a.Recomendacao)] }))) : vazio(m.TemEstado ? "Nada fora de ordem na última verificação." : "A primeira verificação ainda não chegou."), ach.length > 5 && achTodos !== m.Id && el("div", { class: "vazio" }, el("button", { class: "bt", onclick: () => { achTodos = m.Id; refaz(false); } }, "Mostrar os " + num(ach.length)))),
       painel("CPU e memória, 7 dias", null, grafico(r.Medidas)),
       painel("Últimos eventos", el("a", { class: "lk", href: "#eventos/" + m.Id }, "Ver todos"), r.Eventos.length ? r.Eventos.map(x => linhaEvento(x, false)) : vazio("Nenhum evento desta máquina ainda."))),
-      el("div", {}, painel("Agora", null, med("CPU", m.Cpu), med("Memória", m.Ram), med("Disco do Windows", m.Disco)),
-        painel("Ficha", null, kv("Pontuação", m.TemEstado ? num(m.Pontuacao) : null), kv("Mais Detect", e.Agente), kv("Proteção", m.Versao), kv("IP de saída", m.Ip), kv("Domínio", s.Dominio), kv("Modelo", [s.Fabricante, s.Modelo].filter(Boolean).join(" ")), kv("Memória", s.MemoriaGB ? num(s.MemoriaGB) + " GB" : null), kv("Ligada desde", s.UltimoBoot ? cheio(Date.parse(s.UltimoBoot)) : null), kv("Verificação recebida", cheio(r.EstadoEm))),
+      el("div", {}, comportamento(m, r.Normal),
+        painel("Situação", null, kv("Regras ativas", conta ? (reg.match(/A/g) || []).length + " de " + conta : null), kv("Pontuação", m.TemEstado ? num(m.Pontuacao) : null), kv("Itens que pedem atenção", m.TemEstado ? num(ach.length) : null), kv("Atualizações pendentes", e.Atualizacoes == null ? null : num(e.Atualizacoes)), kv("Usuários conectados", m.Usuarios == null ? null : num(m.Usuarios)), kv("Portas abertas", e.Portas ? num(e.Portas.length) : null)),
+        painel("Ficha", null, kv("Mais Detect", e.Agente), kv("Proteção", m.Versao), kv("IP de saída", m.Ip), kv("Domínio", s.Dominio), kv("Modelo", [s.Fabricante, s.Modelo].filter(Boolean).join(" ")), kv("Memória", s.MemoriaGB ? num(s.MemoriaGB) + " GB" : null), kv("Ligada desde", s.UltimoBoot ? cheio(Date.parse(s.UltimoBoot)) : null), kv("Verificação recebida", cheio(r.EstadoEm))),
         (e.Portas || []).length > 0 && painel("Portas abertas", null, el("div", { class: "med mu" }, e.Portas.join(", "))),
         (e.Administradores || []).length > 0 && painel("Administradores", null, el("div", { class: "med mu" }, e.Administradores.join(", ")))))].filter(Boolean));
 }

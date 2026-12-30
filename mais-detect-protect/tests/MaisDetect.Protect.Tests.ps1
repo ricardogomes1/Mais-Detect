@@ -2147,3 +2147,89 @@ Describe 'Envio ao SOC' {
         { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin 'x' } | Should -Throw '*digital*'
     }
 }
+
+Describe 'Ordens do SOC' {
+    BeforeEach { $script:pastaVelha = $env:MAISDETECT_HOME; $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME); InModuleScope MaisDetect.Protect { $script:MDRegistroPasta = '' } }
+    AfterEach { $env:MAISDETECT_HOME = $script:pastaVelha }
+    It 'Faixas de IP deixam de fora so o que foi pedido' {
+        InModuleScope MaisDetect.Protect {
+            (Get-MDIpRest '10.0.0.5') -join ' ' | Should -Be '0.0.0.0-10.0.0.4 10.0.0.6-126.255.255.255 128.0.0.0-255.255.255.255'
+            (Get-MDIpRest '10.0.0.5', '10.0.0.6', '255.255.255.255', '10.0.0.5') -join ' ' | Should -Be '0.0.0.0-10.0.0.4 10.0.0.7-126.255.255.255 128.0.0.0-255.255.255.254'
+            (Get-MDIpRest @()) -join ' ' | Should -Be '0.0.0.0-126.255.255.255 128.0.0.0-255.255.255.255'
+        }
+    }
+    It 'Isola, renova, volta e devolve o firewall como estava' {
+        InModuleScope MaisDetect.Protect {
+            $script:regras = @(); $script:perfis = @{ Domain = 'True'; Private = 'False'; Public = 'True' }
+            Mock New-NetFirewallRule { $script:regras += [pscustomobject]@{ Nome = $DisplayName; Remoto = $RemoteAddress; Porta = $RemotePort } }
+            Mock Get-NetFirewallRule { $script:regras }
+            Mock Remove-NetFirewallRule { $script:regras = @() }
+            Mock Get-NetFirewallProfile { foreach ($k in 'Domain', 'Private', 'Public') { [pscustomobject]@{ Name = $k; Enabled = $script:perfis[$k]; AllowLocalFirewallRules = 'NotConfigured' } } }
+            Mock Set-NetFirewallProfile { foreach ($k in $Name) { $script:perfis[$k] = "$Enabled" } }
+            Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+            Mock Register-MDSocReturnTask { }; Mock Remove-MDSchedulerTask { }; Mock Send-MDUserNotice { }
+            if (-not ('MaisDetect.CentralHttp' -as [type])) {
+                Add-Type 'namespace MaisDetect { public static class CentralHttp { public static string Codigo = "200"; public static System.Threading.Tasks.Task<string[]> Enviar(string a, string b, string c, string d) { return System.Threading.Tasks.Task.FromResult(new string[] { Codigo, "" }); } } }'
+            }
+            [IO.File]::WriteAllText((Get-MDSocConfigPath), '{"Url":"https://203.0.113.9:9443","Chave":"mdm_x","Pin":"AA"}')
+            $ate = Set-MDSocIsolation -Horas 4 -Motivo 'teste' -Quem 'SOC: ana'
+            ($ate - (Get-Date)).TotalHours | Should -BeGreaterThan 3.9
+            $script:regras.Count | Should -Be 10
+            $script:perfis['Private'] | Should -Be 'True'
+            @($script:regras | Where-Object { $_.Nome -like '*(SOC TCP)' })[0].Porta -join ',' | Should -Be '1-9442,9444-65535'
+            @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'IsolamentoSoc' }).Count | Should -Be 1
+            [void](Set-MDSocIsolation -Horas 8 -Motivo 'mais' -Quem 'SOC: ana')
+            $script:regras.Count | Should -Be 10
+            ((Get-MDSocIsolation).Ate - (Get-Date)).TotalHours | Should -BeGreaterThan 7.9
+            Restore-MDSocNetwork -SoVencido
+            Get-MDSocIsolation | Should -Not -BeNullOrEmpty
+            Restore-MDSocNetwork
+            $script:regras.Count | Should -Be 0
+            $script:perfis['Private'] | Should -Be 'False'
+            Get-MDSocIsolation | Should -BeNullOrEmpty
+            @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'IsolamentoSoc' }).Count | Should -Be 0
+            # Sem contato com o SOC, desfaz e continua na rede
+            if ([MaisDetect.CentralHttp].GetField('Codigo')) {
+                [MaisDetect.CentralHttp]::Codigo = '0'; Mock Start-Sleep { }
+                { Set-MDSocIsolation -Horas 4 -Motivo 'teste' -Quem 'x' } | Should -Throw '*continua na rede*'
+                $script:regras.Count | Should -Be 0; Get-MDSocIsolation | Should -BeNullOrEmpty
+                [MaisDetect.CentralHttp]::Codigo = '200'
+            }
+        }
+    }
+    It 'Isolamento vencido ou com arquivo estragado volta sozinho' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-NetFirewallRule { }; Mock Remove-MDSchedulerTask { }; Mock Set-NetFirewallProfile { }
+            Save-MDSocIsolation -Ate (Get-Date).AddMinutes(-1) -Id '' -Quem 'x' -Motivo 'y' -Desligados @()
+            Step-MDSocOrder (New-MDSocState)
+            [IO.File]::Exists((Get-MDSocIsolationPath)) | Should -BeFalse
+            [IO.File]::WriteAllText((Get-MDSocIsolationPath), 'lixo')
+            Remove-MDExpiredBlock -Confirm:$false
+            [IO.File]::Exists((Get-MDSocIsolationPath)) | Should -BeFalse
+        }
+    }
+    It 'Ordem repetida nao roda de novo e acao fora da lista e recusada' {
+        InModuleScope MaisDetect.Protect {
+            [IO.File]::WriteAllText((Get-MDSocConfigPath), '{"Url":"https://203.0.113.9:9443","Chave":"mdm_x","Pin":"AA"}')
+            $s = New-MDSocState
+            Add-MDSocOrder $s '{"Ordens":[{"Id":100,"Tipo":"liberar","Par":{}},{"Id":101,"Tipo":"rodar","Par":{}},{"Id":102,"Tipo":"isolar","Par":{"Horas":4}}]}'
+            $s.Ordens.Fila.Count | Should -Be 2
+            $s.Ordens.Fila.Peek().Tipo | Should -Be 'isolar'
+            [IO.File]::ReadAllText((Join-Path (Get-MDSocOrderFolder) '101.res.json')) | Should -Match 'Falhou'
+            $n = New-MDSocState
+            Add-MDSocOrder $n '{"Ordens":[{"Id":100,"Tipo":"liberar","Par":{}},{"Id":102,"Tipo":"isolar","Par":{}}]}'
+            $n.Ordens.Fila.Count | Should -Be 0
+            Set-MDSocAction -Aceitar $false
+            (Get-MDSocStatus).RecusarAcoes | Should -BeTrue
+            Add-MDSocOrder $n '{"Ordens":[{"Id":103,"Tipo":"reiniciar","Par":{}}]}'
+            $n.Ordens.Fila.Count | Should -Be 0
+        }
+    }
+    It 'Separa programa e argumentos do desinstalador' {
+        InModuleScope MaisDetect.Protect {
+            (Split-MDCommand '"C:\Arq uivos\a\unins000.exe" /x') -join '|' | Should -Be 'C:\Arq uivos\a\unins000.exe|/x'
+            (Split-MDCommand 'C:\Arq uivos\a\un.exe /S /D=1') -join '|' | Should -Be 'C:\Arq uivos\a\un.exe|/S /D=1'
+            (Split-MDCommand 'rundll32 abc')[0] | Should -Be ''
+        }
+    }
+}

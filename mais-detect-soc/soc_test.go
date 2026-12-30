@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -393,5 +395,111 @@ func TestBancoAntigo(t *testing.T) {
 	d := int64(9)
 	if err := b.r.QueryRow("SELECT desvio FROM usuarios WHERE nome='velho'").Scan(&d); err != nil || d != 0 {
 		t.Fatal(err, d)
+	}
+}
+
+func TestOrdens(t *testing.T) {
+	s := novoTeste(t)
+	c := ligaMaquina(t, s, "0123456789abcdef-o")
+	c2 := ligaMaquina(t, s, "0123456789abcdef-p")
+	conv, _ := criarConvite(s.b, "ana", false, true)
+	var seg string
+	s.b.r.QueryRow("SELECT segredo FROM usuarios WHERE nome = 'ana'").Scan(&seg)
+	_ = conv
+	u := &sessao{id: 1, nome: "ana", conf: &atomic.Int64{}}
+	pede := func(maq int, corpo string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(corpo))
+		r.SetPathValue("id", strconv.Itoa(maq))
+		w := httptest.NewRecorder()
+		s.apiNovaOrdem(w, r, u)
+		return w
+	}
+	passo := time.Now().Unix()/30 - 1
+	cod := func() string { passo++; return codigoCelular(seg, passo) }
+	iso := func(cod string) string {
+		return `{"Tipo":"isolar","Motivo":"teste do isolamento","Codigo":"` + cod + `","Par":{"Horas":4,"Nome":"não vai"}}`
+	}
+	if w := pede(1, iso("")); w.Code != 409 || !strings.Contains(w.Body.String(), "0.28.0") {
+		t.Fatal("máquina antiga", w.Code, w.Body)
+	}
+	manda(s, "/api/v1/envio", c, `{"Acoes":false}`)
+	if w := pede(1, iso("")); w.Code != 409 || !strings.Contains(w.Body.String(), "não aceita") {
+		t.Fatal("recusa", w.Code, w.Body)
+	}
+	manda(s, "/api/v1/envio", c, `{"Acoes":true}`)
+	if w := pede(1, iso("000")); w.Code != 403 {
+		t.Fatal("sem código", w.Code, w.Body)
+	}
+	if w := pede(1, `{"Tipo":"rodar","Motivo":"xxx"}`); w.Code != 400 {
+		t.Fatal("ação fora da lista", w.Code)
+	}
+	// A máquina espera; a ordem chega na hora.
+	veio := make(chan string, 1)
+	go func() { veio <- manda(s, "/api/v1/ordens", c, `{"Ultima":0}`).Body.String() }()
+	time.Sleep(50 * time.Millisecond)
+	co := cod()
+	w := pede(1, iso(co))
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	var o Ordem
+	json.Unmarshal(w.Body.Bytes(), &o)
+	select {
+	case b := <-veio:
+		if !strings.Contains(b, `"Tipo":"isolar"`) || !strings.Contains(b, `{"Horas":4}`) {
+			t.Fatal(b)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a ordem não chegou")
+	}
+	if w := pede(1, iso(co)); w.Code != 403 {
+		t.Fatal("o mesmo código valeu duas vezes")
+	}
+	res := fmt.Sprintf(`{"Itens":[{"Id":%d,"Estado":"Feita","Texto":"pronto","Isolada":%d}]}`, o.Id, time.Now().Add(time.Hour).UnixMilli())
+	manda(s, "/api/v1/resultado", c2, res) // outra máquina não mexe na ordem alheia
+	if l, _ := s.lerOrdens("id = ?", []any{o.Id}, 1); l[0].Fim != 0 {
+		t.Fatal("ordem alheia")
+	}
+	manda(s, "/api/v1/resultado", c, res)
+	l, _ := s.lerOrdens("id = ?", []any{o.Id}, 1)
+	if l[0].Estado != oFeita || l[0].Texto != "pronto" || s.maqs[1].Isolada == 0 || len(s.ord.ativas) != 0 {
+		t.Fatalf("%+v", l[0])
+	}
+	// Ação comum: um código vale 5 minutos. Consulta não pede nada e não vai ao banco.
+	u.conf.Store(time.Now().UnixMilli())
+	if w := pede(1, `{"Tipo":"liberar","Motivo":"acabou"}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := pede(1, `{"Tipo":"listar","Par":{"Que":"programas"}}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	var n int
+	s.b.r.QueryRow("SELECT count(*) FROM ordens").Scan(&n)
+	if n != 2 {
+		t.Fatal("no banco:", n)
+	}
+	// Quem perdeu a resposta recebe de novo; quem já recebeu, não.
+	for range 2 {
+		if b := manda(s, "/api/v1/ordens", c, `{"Ultima":`+strconv.FormatInt(o.Id, 10)+`}`).Body.String(); strings.Count(b, `"Tipo"`) != 2 {
+			t.Fatal(b)
+		}
+	}
+	s.ord.mu.Lock()
+	for _, x := range s.ord.ativas[1] {
+		x.Entregue, x.Noticia, x.Criada = 1, 1, 1
+	}
+	s.ord.mu.Unlock()
+	s.rotinaOrdens()
+	if len(s.ord.ativas) != 0 || len(s.ord.leves) != 0 {
+		t.Fatal("ordem sem notícia não venceu")
+	}
+	// Parar o serviço solta quem espera.
+	go func() { veio <- manda(s, "/api/v1/ordens", c, `{"Ultima":9999999999999}`).Body.String() }()
+	time.Sleep(50 * time.Millisecond)
+	s.dispensarEspera()
+	select {
+	case <-veio:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ficou preso")
 	}
 }

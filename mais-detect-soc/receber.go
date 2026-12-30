@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,11 +29,15 @@ const (
 	semSinalMin   = 10
 )
 
+var reRegras = regexp.MustCompile(`^[AOD-]{0,200}$`)
+
 type Pulso struct {
 	Cpu, Ram, Disco *float64
 	Usuarios        *int
 	Boot            string
 	Sentinela       bool
+	Enviado         *int64 `json:",omitempty"` // bytes que saíram pela rede desde o sinal anterior
+	Regras          string `json:",omitempty"` // uma letra por regra: A, O, D
 }
 
 type Maquina struct {
@@ -51,10 +56,20 @@ type Maquina struct {
 	hora                   int64
 	n                      int
 	sCpu, mCpu, sRam, mRam float64
+	sDisco                 float64
+	enviado                int64
 	outroNome              string
 	outroEm                int64
 	criada                 int64
+	Isolada                int64 // até quando fica fora da rede, em ms
+	Acoes                  int   // aceita ordens do SOC?
 }
+
+const (
+	acoesNaoSei = iota // proteção antiga, que só envia
+	acoesSim
+	acoesRecusa
+)
 
 // O que a lista de máquinas precisa do estado, sem abrir o JSON inteiro a cada tela.
 type Resumo struct {
@@ -97,6 +112,7 @@ type SOC struct {
 	ses                 sessoes
 	senhaSem            chan struct{}
 	acertos             acertos
+	ord                 ordens
 	pin                 string
 	fim                 chan struct{}
 	wg                  sync.WaitGroup
@@ -130,6 +146,10 @@ func novoSOC(pasta string, cfg Config) (*SOC, error) {
 	s.tent.m = map[string]*tentativa{}
 	s.ses.m = map[string]*sessao{}
 	if err := s.carregar(); err != nil {
+		b.fechar()
+		return nil, err
+	}
+	if err := s.carregarOrdens(); err != nil {
 		b.fechar()
 		return nil, err
 	}
@@ -229,6 +249,8 @@ func (s *SOC) rotasMaquinas() http.Handler {
 	m.HandleFunc("POST /api/v1/entrar", s.entrarMaquina)
 	m.HandleFunc("POST /api/v1/pedir", s.pedirEntrada)
 	m.HandleFunc("POST /api/v1/envio", s.envio)
+	m.HandleFunc("POST /api/v1/ordens", s.esperarOrdens)
+	m.HandleFunc("POST /api/v1/resultado", s.receberResultado)
 	return m
 }
 
@@ -330,6 +352,7 @@ func (s *SOC) envio(w http.ResponseWriter, r *http.Request) {
 		Pulso                       Pulso
 		Eventos                     []json.RawMessage
 		Estado                      json.RawMessage
+		Acoes                       *bool
 	}
 	if r.ContentLength > 0 {
 		s.bytesRec.Add(r.ContentLength)
@@ -369,12 +392,29 @@ func (s *SOC) envio(w http.ResponseWriter, r *http.Request) {
 		m.Versao = corta(p.Versao, 20)
 	}
 	p.Pulso.Cpu, p.Pulso.Ram, p.Pulso.Disco, p.Pulso.Boot = num(p.Pulso.Cpu), num(p.Pulso.Ram), num(p.Pulso.Disco), corta(p.Pulso.Boot, 40)
+	if !reRegras.MatchString(p.Pulso.Regras) {
+		p.Pulso.Regras = ""
+	}
 	m.Pulso, m.Ultimo, m.Ip, m.sujo = p.Pulso, ms, ip, true
 	if p.Pulso.Cpu != nil && p.Pulso.Ram != nil {
 		m.n++
 		m.sCpu += *p.Pulso.Cpu
 		m.sRam += *p.Pulso.Ram
 		m.mCpu, m.mRam = max(m.mCpu, *p.Pulso.Cpu), max(m.mRam, *p.Pulso.Ram)
+		if p.Pulso.Disco != nil {
+			m.sDisco += *p.Pulso.Disco
+		}
+	}
+	if e := p.Pulso.Enviado; e != nil && *e > 0 && *e < 1<<43 {
+		m.enviado += *e
+	}
+	switch {
+	case p.Acoes == nil:
+		m.Acoes = acoesNaoSei
+	case *p.Acoes:
+		m.Acoes = acoesSim
+	default:
+		m.Acoes = acoesRecusa
 	}
 	if m.dia != hoje {
 		m.dia, m.noDia, m.descartados = hoje, 0, 0
@@ -526,7 +566,8 @@ func (s *SOC) gravarPulsos(fechar bool) {
 		nome, versao, ip, pul string
 		hora                  int64
 		n                     int
-		sc, mc, sr, mr        float64
+		sc, mc, sr, mr, sd    float64
+		env                   int64
 	}
 	var ls []linha
 	hora := time.Now().Unix() / 3600
@@ -536,8 +577,11 @@ func (s *SOC) gravarPulsos(fechar bool) {
 			continue
 		}
 		b, _ := json.Marshal(m.Pulso)
-		ls = append(ls, linha{m.ID, m.Ultimo, m.Nome, m.Versao, m.Ip, string(b), hora, m.n, m.sCpu, m.mCpu, m.sRam, m.mRam})
-		m.sujo, m.n, m.sCpu, m.mCpu, m.sRam, m.mRam = false, 0, 0, 0, 0, 0
+		ls = append(ls, linha{m.ID, m.Ultimo, m.Nome, m.Versao, m.Ip, string(b), hora, m.n, m.sCpu, m.mCpu, m.sRam, m.mRam, m.sDisco, m.enviado})
+		m.sujo, m.n, m.sCpu, m.mCpu, m.sRam, m.mRam, m.sDisco = false, 0, 0, 0, 0, 0, 0
+		if ls[len(ls)-1].n > 0 {
+			m.enviado = 0
+		}
 	}
 	s.mu.Unlock()
 	if len(ls) == 0 {
@@ -556,8 +600,8 @@ func (s *SOC) gravarPulsos(fechar bool) {
 		}
 		if l.n > 0 {
 			// cpu e ram guardam a soma; a média sai na leitura.
-			if _, err := tx.Exec(`INSERT INTO medidas VALUES(?,?,?,?,?,?,?) ON CONFLICT(maquina,hora) DO UPDATE SET n=n+excluded.n, cpu=cpu+excluded.cpu,
-				cpumax=max(cpumax,excluded.cpumax), ram=ram+excluded.ram, rammax=max(rammax,excluded.rammax)`, l.id, l.hora, l.n, l.sc, l.mc, l.sr, l.mr); err != nil {
+			if _, err := tx.Exec(`INSERT INTO medidas(maquina,hora,n,cpu,cpumax,ram,rammax,disco,enviado) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(maquina,hora) DO UPDATE SET n=n+excluded.n, cpu=cpu+excluded.cpu,
+				cpumax=max(cpumax,excluded.cpumax), ram=ram+excluded.ram, rammax=max(rammax,excluded.rammax), disco=disco+excluded.disco, enviado=enviado+excluded.enviado`, l.id, l.hora, l.n, l.sc, l.mc, l.sr, l.mr, l.sd, l.env); err != nil {
 				log.Printf("medidas: %v", err)
 				return
 			}
@@ -612,6 +656,7 @@ func (s *SOC) rotina() {
 		}
 		s.gravarPulsos(false)
 		s.verSemSinal()
+		s.rotinaOrdens()
 		s.tent.limpar()
 		s.limparPedidos()
 		s.ses.limpar()
@@ -634,6 +679,7 @@ func (s *SOC) rotina() {
 }
 
 func (s *SOC) parar() {
+	s.dispensarEspera()
 	close(s.fim)
 	s.wg.Wait()
 	s.b.fechar()

@@ -27,6 +27,7 @@ func main() {
 	cada := flag.Duration("cada", 60*time.Second, "")
 	dura := flag.Duration("dura", 60*time.Second, "")
 	evs := flag.Float64("eventos", 0.3, "média de eventos por envio")
+	espera := flag.Bool("ordens", true, "deixa a conexão de ordens esperando, como a máquina de verdade")
 	flag.Parse()
 	cs := strings.Split(*codigos, ",")
 	var ok, ruim atomic.Int64
@@ -39,7 +40,7 @@ func main() {
 		go func() {
 			defer wg.Done()
 			time.Sleep(time.Duration(rand.Int63n(int64(min(*cada, *dura/3)))))
-			cl := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, IdleConnTimeout: 100 * time.Second}}
+			cl := &http.Client{Timeout: 70 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, IdleConnTimeout: 100 * time.Second}}
 			post := func(rota, chave string, v any, saida any) bool {
 				b, _ := json.Marshal(v)
 				r, _ := http.NewRequest("POST", *url+rota, bytes.NewReader(b))
@@ -59,6 +60,10 @@ func main() {
 					return false
 				}
 				ok.Add(1)
+				if rota == "/api/v1/ordens" {
+					json.Unmarshal(c, saida)
+					return true
+				}
 				mu.Lock()
 				tempos = append(tempos, float64(time.Since(t).Microseconds())/1000)
 				mu.Unlock()
@@ -67,7 +72,7 @@ func main() {
 			}
 			nome := fmt.Sprintf("%s-%02d", nomes[i%len(nomes)], i/len(nomes)+1)
 			var e struct{ Chave string }
-			if !post("/api/v1/entrar", cs[i%len(cs)], map[string]string{"Guid": fmt.Sprintf("simulada-%08d-0000", i), "Maquina": nome, "Versao": "0.17.0"}, &e) {
+			if !post("/api/v1/entrar", cs[i%len(cs)], map[string]string{"Guid": fmt.Sprintf("simulada-%08d-0000", i), "Maquina": nome, "Versao": "0.18.0"}, &e) {
 				return
 			}
 			so := sos[i%len(sos)]
@@ -80,6 +85,24 @@ func main() {
 			for len(ach) < 25 {
 				ach = append(ach, map[string]string{"Categoria": "Sistema", "Item": fmt.Sprint("Item simulado ", len(ach)), "Status": "Alerta", "Detalhe": strings.Repeat("detalhe do item ", 8), "Recomendacao": strings.Repeat("o que fazer ", 5)})
 			}
+			var isolada atomic.Int64
+			if *espera {
+				go func() {
+					ultima := int64(0)
+					for time.Now().Before(fim) {
+						var r struct{ Ordens []ordem }
+						if !post("/api/v1/ordens", e.Chave, map[string]any{"Ultima": ultima, "Isolada": isolada.Load()}, &r) {
+							time.Sleep(5 * time.Second)
+						}
+						for _, o := range r.Ordens {
+							ultima = o.Id
+							go atende(o, &isolada, func(m map[string]any) {
+								post("/api/v1/resultado", e.Chave, map[string]any{"Itens": []any{m}}, nil)
+							})
+						}
+					}
+				}()
+			}
 			hash := fmt.Sprint("h", i)
 			manda := true
 			cpu := 10 + rand.Float64()*40
@@ -89,9 +112,9 @@ func main() {
 				for rand.Float64() < *evs/(1+*evs) {
 					es = append(es, evento())
 				}
-				c := map[string]any{"Maquina": nome, "Versao": "0.17.0", "EstadoHash": hash, "Pulso": map[string]any{"Sentinela": true, "Cpu": cpu, "Ram": 40 + cpu/2, "Disco": 55.5}, "Eventos": es}
+				c := map[string]any{"Maquina": nome, "Versao": "0.18.0", "EstadoHash": hash, "Acoes": true, "Pulso": map[string]any{"Sentinela": true, "Regras": regrasSim, "Usuarios": i % 7, "Enviado": rand.Int63n(8 << 20), "Cpu": cpu, "Ram": 40 + cpu/2, "Disco": 55.5}, "Eventos": es}
 				if manda {
-					c["Estado"] = map[string]any{"Agente": "0.27.0", "Pontuacao": 90 - 10*crit - i%20, "Resumo": map[string]int{"Critico": crit, "Alerta": len(ach) - crit}, "Achados": ach, "Portas": []string{"3389 svchost", "445 System", "80 httpd"}, "Administradores": []string{"Administrador", "suporte"},
+					c["Estado"] = map[string]any{"Agente": "0.28.0", "Atualizacoes": 3, "Pontuacao": 90 - 10*crit - i%20, "Resumo": map[string]int{"Critico": crit, "Alerta": len(ach) - crit}, "Achados": ach, "Portas": []string{"3389 svchost", "445 System", "80 httpd"}, "Administradores": []string{"Administrador", "suporte"},
 						"Sistema": map[string]any{"SO": so, "Dominio": "EXEMPLO", "Fabricante": "Dell", "Modelo": "PowerEdge T330", "MemoriaGB": 16, "UltimoBoot": time.Now().AddDate(0, 0, -12).Format("2006-01-02T15:04:05")}}
 				}
 				var r struct{ PedirEstado bool }

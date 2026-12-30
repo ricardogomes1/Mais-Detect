@@ -24,9 +24,13 @@ CREATE TABLE IF NOT EXISTS eventos(id INTEGER PRIMARY KEY AUTOINCREMENT, maquina
 CREATE INDEX IF NOT EXISTS ev_quando ON eventos(quando);
 CREATE INDEX IF NOT EXISTS ev_maquina ON eventos(maquina, id);
 CREATE INDEX IF NOT EXISTS ev_grav ON eventos(id) WHERE grav >= 2;
-CREATE TABLE IF NOT EXISTS medidas(maquina INTEGER NOT NULL, hora INTEGER NOT NULL, n INTEGER NOT NULL, cpu REAL NOT NULL, cpumax REAL NOT NULL, ram REAL NOT NULL, rammax REAL NOT NULL, PRIMARY KEY(maquina, hora)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS medidas(maquina INTEGER NOT NULL, hora INTEGER NOT NULL, n INTEGER NOT NULL, cpu REAL NOT NULL, cpumax REAL NOT NULL, ram REAL NOT NULL, rammax REAL NOT NULL, disco REAL NOT NULL DEFAULT 0, enviado INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(maquina, hora)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE, admin INTEGER NOT NULL, senha TEXT NOT NULL DEFAULT '', segredo TEXT NOT NULL, passo INTEGER NOT NULL DEFAULT 0,
   convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0, desvio INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ordens(id INTEGER PRIMARY KEY, maquina INTEGER NOT NULL, tipo TEXT NOT NULL, alvo TEXT NOT NULL, par TEXT NOT NULL, motivo TEXT NOT NULL, usuario TEXT NOT NULL, criada INTEGER NOT NULL,
+  entregue INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0, fim INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', progresso INTEGER NOT NULL DEFAULT 0, dados TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS or_maquina ON ordens(maquina, id);
+CREATE INDEX IF NOT EXISTS or_ativas ON ordens(id) WHERE fim = 0;
 CREATE TABLE IF NOT EXISTS auditoria(id INTEGER PRIMARY KEY, quando INTEGER NOT NULL, usuario TEXT NOT NULL, ip TEXT NOT NULL, texto TEXT NOT NULL);
 `
 
@@ -65,13 +69,15 @@ func abrirBanco(pasta string) (*Banco, error) {
 		w.Close()
 		return nil, fmt.Errorf("tabelas do banco: %w", err)
 	}
-	// Bancos criados até a 0.1.1 não têm a diferença de hora do celular
-	n := 0
-	w.QueryRow("SELECT count(*) FROM pragma_table_info('usuarios') WHERE name = 'desvio'").Scan(&n)
-	if n == 0 {
-		if _, err := w.Exec("ALTER TABLE usuarios ADD COLUMN desvio INTEGER NOT NULL DEFAULT 0"); err != nil {
-			w.Close()
-			return nil, fmt.Errorf("tabelas do banco: %w", err)
+	// Colunas que os bancos das versões anteriores não têm
+	for _, c := range [][3]string{{"usuarios", "desvio", "INTEGER"}, {"medidas", "disco", "REAL"}, {"medidas", "enviado", "INTEGER"}} {
+		n := 0
+		w.QueryRow("SELECT count(*) FROM pragma_table_info('" + c[0] + "') WHERE name = '" + c[1] + "'").Scan(&n)
+		if n == 0 {
+			if _, err := w.Exec("ALTER TABLE " + c[0] + " ADD COLUMN " + c[1] + " " + c[2] + " NOT NULL DEFAULT 0"); err != nil {
+				w.Close()
+				return nil, fmt.Errorf("tabelas do banco: %w", err)
+			}
 		}
 	}
 	r, err := abre(3, "query_only(1)")
@@ -120,6 +126,8 @@ func (b *Banco) limpar(dias, tetoMB int) (int64, error) {
 	if _, err := apaga("DELETE FROM medidas WHERE hora < ?", agora.AddDate(0, 0, -30).Unix()/3600); err != nil {
 		return total, err
 	}
+	apaga("UPDATE ordens SET dados = '' WHERE dados <> '' AND id < ?", corte)
+	apaga("DELETE FROM ordens WHERE id < ?", agora.AddDate(-1, 0, 0).UnixMilli())
 	apaga("DELETE FROM auditoria WHERE quando < ?", agora.AddDate(-1, 0, 0).UnixMilli())
 	apaga("DELETE FROM entradas WHERE expira < ?", agora.UnixMilli())
 	for i := 0; i < 10000 && b.usadoMB() > float64(tetoMB)*0.95; i++ {

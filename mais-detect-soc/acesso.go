@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"rsc.io/qr"
@@ -73,6 +74,7 @@ type sessao struct {
 	nome     string
 	admin    bool
 	fim, uso time.Time
+	conf     *atomic.Int64 // última vez que confirmou uma ação com o código do celular
 }
 type sessoes struct {
 	mu sync.Mutex
@@ -88,7 +90,7 @@ func (s *sessoes) nova(id int64, nome string, admin bool) string {
 	t := sorteia(32)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[hashTxt(t)] = &sessao{id, nome, admin, time.Now().Add(sessaoMax), time.Now()}
+	s.m[hashTxt(t)] = &sessao{id, nome, admin, time.Now().Add(sessaoMax), time.Now(), &atomic.Int64{}}
 	return t
 }
 func (s *sessoes) ver(t string) *sessao {

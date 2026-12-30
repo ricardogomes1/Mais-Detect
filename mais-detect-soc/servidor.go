@@ -127,6 +127,7 @@ func rodar(pasta string, parar <-chan struct{}) error {
 	case <-parar:
 	case ret = <-falha:
 	}
+	s.dispensarEspera()
 	ctx, c := context.WithTimeout(context.Background(), 8*time.Second)
 	defer c()
 	for _, a := range abertos {
