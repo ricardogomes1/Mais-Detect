@@ -113,6 +113,7 @@ type SOC struct {
 	senhaSem            chan struct{}
 	acertos             acertos
 	ord                 ordens
+	inc                 casos
 	pin                 string
 	fim                 chan struct{}
 	wg                  sync.WaitGroup
@@ -147,6 +148,9 @@ func novoSOC(pasta string, cfg Config) (*SOC, error) {
 	s.ses.m = map[string]*sessao{}
 	if err := s.carregar(); err != nil {
 		b.fechar()
+		return nil, err
+	}
+	if err := s.carregarIncidentes(); err != nil {
 		return nil, err
 	}
 	if err := s.carregarOrdens(); err != nil {
@@ -539,11 +543,17 @@ func (s *SOC) gravarTx(lote []pedidoGravar) error {
 		return err
 	}
 	defer st.Close()
+	var novos []evNovo
 	for _, p := range lote {
 		for i, e := range p.evs {
-			if _, err := st.Exec(p.maq, e.Id, p.quando[i], e.Regra, e.Tipo, gravidade(e.Gravidade), e.Acao, e.Mensagem, e.Origem, e.Usuario); err != nil {
+			res, err := st.Exec(p.maq, e.Id, p.quando[i], e.Regra, e.Tipo, gravidade(e.Gravidade), e.Acao, e.Mensagem, e.Origem, e.Usuario)
+			if err != nil {
 				log.Printf("gravar evento: %v", err)
 				return err
+			}
+			if n, _ := res.RowsAffected(); n == 1 {
+				id, _ := res.LastInsertId()
+				novos = append(novos, evNovo{id, p.maq, p.quando[i], e, gravidade(e.Gravidade)})
 			}
 		}
 		if p.estado != "" {
@@ -555,6 +565,9 @@ func (s *SOC) gravarTx(lote []pedidoGravar) error {
 	if err := tx.Commit(); err != nil {
 		log.Printf("gravar: %v", err)
 		return err
+	}
+	if len(novos) > 0 {
+		s.agrupar(novos)
 	}
 	return nil
 }

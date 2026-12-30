@@ -60,3 +60,10 @@ dialog h2{font-size:19px;margin-bottom:8px}dialog p{margin:8px 0}dialog label{di
 .corte1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 dialog ul{padding-left:20px;margin:10px 0}dialog li{margin:6px 0}dialog.larga{width:min(820px,calc(100vw - 24px))}dialog .cp.codigo{width:190px;letter-spacing:4px;display:block}dialog td label{margin:0}.rola{max-height:44vh;overflow:auto;margin-top:10px}pre.cod{white-space:pre-wrap;font-size:12px}
 @media(max-width:760px){.ac{grid-template-columns:1fr 1fr}.abas{margin-left:0}}
+.ac.uma{grid-template-columns:1fr}.ac.uma .bt{justify-content:center}.barra.baixo{padding:8px 4px 2px}.e.passo{align-items:center;cursor:pointer}.passo input,.lin input{width:17px;height:17px;flex:none;accent-color:var(--btn)}
+.sino{border-radius:18px;position:relative;padding:0 10px}.sino u{text-decoration:none;font-size:12px}.sino u:empty{display:none}.sino.tem{color:var(--cr);border-color:var(--cr)}
+.novo{position:fixed;right:20px;bottom:20px;z-index:5;background:var(--card);color:var(--tx);border:1px solid var(--cr);border-radius:14px;padding:12px 16px;display:flex;gap:12px;align-items:center;max-width:min(420px,calc(100vw - 40px));box-shadow:0 4px 18px #0a123040}
+.barrasg rect{fill:var(--g1)}.logor{width:52px;border-radius:10px;margin-left:auto}.lk:disabled{opacity:.5}td .corte{max-width:420px}
+@media(max-height:820px){.lado .grupo{padding-top:8px}.lado .nav{height:33px}}
+@page{margin:12mm}
+@media print{body{background:#fff}.lado,.topo,.filtros,.novo{display:none!important}.casca,.folha{display:block;padding:0;background:#fff;border-radius:0}.pn{break-inside:auto;background:#fff;border:0;padding:0}.cx{overflow:visible}tr,.k,.graf{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

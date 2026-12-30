@@ -202,6 +202,7 @@ type Ordem struct {
 	Dados                          json.RawMessage `json:",omitempty"`
 	TemDados                       bool
 	leve                           bool
+	Lote                           int64 // a mesma ordem em várias máquinas: o número da primeira
 }
 
 func (o *Ordem) acabou() bool { return o.Fim > 0 }
@@ -233,7 +234,7 @@ func (s *SOC) carregarOrdens() error {
 func (s *SOC) dispensarEspera() { s.ord.porto.Do(func() { close(s.ord.saindo) }) }
 
 func (s *SOC) lerOrdens(onde string, args []any, n int) ([]*Ordem, error) {
-	rs, err := s.b.r.Query("SELECT id, maquina, tipo, alvo, par, motivo, usuario, criada, entregue, noticia, fim, estado, texto, progresso, dados <> '' FROM ordens WHERE "+onde+" ORDER BY id DESC LIMIT "+strconv.Itoa(n), args...)
+	rs, err := s.b.r.Query("SELECT id, maquina, tipo, alvo, par, motivo, usuario, criada, entregue, noticia, fim, estado, texto, progresso, dados <> '', lote FROM ordens WHERE "+onde+" ORDER BY id DESC LIMIT "+strconv.Itoa(n), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +243,7 @@ func (s *SOC) lerOrdens(onde string, args []any, n int) ([]*Ordem, error) {
 	for rs.Next() {
 		o := &Ordem{}
 		var par string
-		if err := rs.Scan(&o.Id, &o.Maquina, &o.Tipo, &o.Alvo, &par, &o.Motivo, &o.Usuario, &o.Criada, &o.Entregue, &o.Noticia, &o.Fim, &o.Estado, &o.Texto, &o.Progresso, &o.TemDados); err != nil {
+		if err := rs.Scan(&o.Id, &o.Maquina, &o.Tipo, &o.Alvo, &par, &o.Motivo, &o.Usuario, &o.Criada, &o.Entregue, &o.Noticia, &o.Fim, &o.Estado, &o.Texto, &o.Progresso, &o.TemDados, &o.Lote); err != nil {
 			return nil, err
 		}
 		o.Par = json.RawMessage(par)
@@ -276,6 +277,10 @@ func (s *SOC) guardarOrdem(o *Ordem, dados string) error {
 
 // Cria a ordem já conferida. Chamar sem travas.
 func (s *SOC) novaOrdem(maq int64, tipo, alvo string, par params, motivo, usuario string) (*Ordem, error) {
+	return s.novaOrdemLote(maq, tipo, alvo, par, motivo, usuario, nil)
+}
+
+func (s *SOC) novaOrdemLote(maq int64, tipo, alvo string, par params, motivo, usuario string, lote *int64) (*Ordem, error) {
 	t := acoes[tipo]
 	b, _ := json.Marshal(par)
 	agora := time.Now().UnixMilli()
@@ -293,12 +298,17 @@ func (s *SOC) novaOrdem(maq int64, tipo, alvo string, par params, motivo, usuari
 	// A hora em milésimos serve de número: continua crescendo mesmo se o banco voltar de uma cópia antiga.
 	s.ord.ultimo = max(s.ord.ultimo+1, agora)
 	o := &Ordem{Id: s.ord.ultimo, Maquina: maq, Tipo: tipo, Alvo: alvo, Par: b, Motivo: motivo, Usuario: usuario, Criada: agora, Estado: oEspera, leve: t.nivel == nLivre}
+	if lote != nil {
+		if o.Lote = *lote; o.Lote == 0 {
+			o.Lote = o.Id
+		}
+	}
 	if o.leve {
 		if len(s.ord.leves) > 300 {
 			return nil, errors.New("Consultas demais ao mesmo tempo. Aguarde alguns segundos.")
 		}
 		s.ord.leves[o.Id] = o
-	} else if _, err := s.b.w.Exec("INSERT INTO ordens(id, maquina, tipo, alvo, par, motivo, usuario, criada, estado) VALUES(?,?,?,?,?,?,?,?,?)", o.Id, maq, tipo, alvo, string(b), motivo, usuario, agora, o.Estado); err != nil {
+	} else if _, err := s.b.w.Exec("INSERT INTO ordens(id, maquina, tipo, alvo, par, motivo, usuario, criada, estado, incidente, lote) VALUES(?,?,?,?,?,?,?,?,?,?,?)", o.Id, maq, tipo, alvo, string(b), motivo, usuario, agora, o.Estado, s.casoDaMaquina(maq), o.Lote); err != nil {
 		log.Printf("ordem: %v", err)
 		return nil, errors.New("Não consegui gravar.")
 	}
@@ -621,6 +631,7 @@ func tituloOrdem(o *Ordem) string {
 type ordemResp struct {
 	Ordem
 	Titulo, NomeMaquina, Cliente string
+	NoLote, Feitas, Falhas       int `json:",omitempty"`
 }
 
 func (s *SOC) paraTela(l []*Ordem) []ordemResp {
@@ -638,16 +649,33 @@ func (s *SOC) paraTela(l []*Ordem) []ordemResp {
 }
 
 func (s *SOC) apiOrdens(w http.ResponseWriter, r *http.Request, u *sessao) {
-	onde, args := "1", []any{}
+	// Um pedido para várias máquinas aparece uma vez só, com a conta de quantas já fizeram.
+	onde, args := "(lote = 0 OR lote = id)", []any{}
 	if n, _ := strconv.ParseInt(r.URL.Query().Get("maquina"), 10, 64); n > 0 {
 		onde, args = "maquina = ?", []any{n}
 	}
-	l, err := s.lerOrdens(onde, args, 200)
+	if n, _ := strconv.ParseInt(r.URL.Query().Get("lote"), 10, 64); n > 0 {
+		onde, args = "lote = ?", []any{n}
+	}
+	l, err := s.lerOrdens(onde, args, map[bool]int{true: 200, false: 5000}[len(args) == 0 || onde[0] == 'm'])
 	if err != nil {
 		erro(w, 503, "Banco ocupado.")
 		return
 	}
-	responde(w, 200, s.paraTela(l))
+	t := s.paraTela(l)
+	if len(args) == 0 {
+		s.contarLotes(t)
+	}
+	responde(w, 200, t)
+}
+
+func (s *SOC) contarLotes(t []ordemResp) {
+	for i := range t {
+		if t[i].Lote == 0 {
+			continue
+		}
+		s.b.r.QueryRow("SELECT count(*), coalesce(sum(estado = 'Feita'), 0), coalesce(sum(fim > 0 AND estado <> 'Feita'), 0) FROM ordens WHERE lote = ?", t[i].Lote).Scan(&t[i].NoLote, &t[i].Feitas, &t[i].Falhas)
+	}
 }
 
 func (s *SOC) apiOrdem(w http.ResponseWriter, r *http.Request, u *sessao) {
@@ -699,17 +727,27 @@ func (s *SOC) apiCancelarOrdem(w http.ResponseWriter, r *http.Request, u *sessao
 
 // Números do menu e do sino, leves o bastante para todas as telas consultarem.
 func (s *SOC) apiAvisos(w http.ResponseWriter, r *http.Request, u *sessao) {
-	n := 0
+	n, lotes := 0, map[int64]bool{}
 	s.ord.mu.Lock()
 	for _, l := range s.ord.ativas {
 		for _, o := range l {
-			if !o.leve {
+			if o.Lote > 0 {
+				lotes[o.Lote] = true
+			} else if !o.leve {
 				n++
 			}
 		}
 	}
+	n += len(lotes)
 	s.ord.mu.Unlock()
 	viv, tot := 0, 0
+	abertos, sem, novo := s.casosAbertos(), 0, int64(0)
+	for _, i := range abertos {
+		if i.Dono == "" {
+			sem++
+			novo = max(novo, i.Id)
+		}
+	}
 	s.mu.RLock()
 	for _, m := range s.maqs {
 		tot++
@@ -718,7 +756,7 @@ func (s *SOC) apiAvisos(w http.ResponseWriter, r *http.Request, u *sessao) {
 		}
 	}
 	s.mu.RUnlock()
-	responde(w, 200, map[string]any{"Ordens": n, "AoVivo": viv, "Maquinas": tot, "Confirmado": u.confirmado()})
+	responde(w, 200, map[string]any{"Ordens": n, "AoVivo": viv, "Maquinas": tot, "Confirmado": u.confirmado(), "Incidentes": len(abertos), "SemDono": sem, "Novo": novo})
 }
 
 type isoladaResp struct {

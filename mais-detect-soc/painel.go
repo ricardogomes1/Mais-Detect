@@ -65,7 +65,15 @@ func (s *SOC) rotasPainel() http.Handler {
 	com("DELETE /api/maquinas/{id}", true, s.apiExcluirMaquina)
 	com("GET /api/eventos", false, s.apiEventos)
 	com("GET /api/avisos", false, s.apiAvisos)
+	com("GET /api/incidentes", false, s.apiIncidentes)
+	com("GET /api/incidentes/{id}", false, s.apiIncidente)
+	com("POST /api/incidentes/{id}", false, s.apiMudarIncidente)
+	com("DELETE /api/silencios/{id}", false, s.apiTirarSilencio)
 	com("POST /api/maquinas/{id}/ordens", false, s.apiNovaOrdem)
+	com("POST /api/varias", false, s.apiVarias)
+	com("GET /api/ips", false, s.apiIps)
+	com("GET /api/regras", false, s.apiRegras)
+	com("GET /api/relatorio", false, s.apiRelatorio)
 	com("GET /api/ordens", false, s.apiOrdens)
 	com("GET /api/ordens/{id}", false, s.apiOrdem)
 	com("POST /api/ordens/{id}/cancelar", false, s.apiCancelarOrdem)
@@ -139,6 +147,7 @@ func (s *SOC) contagem24h() map[int64]map[int]int {
 func aoVivo(m *Maquina) bool { return time.Now().UnixMilli()-m.Ultimo < 5*60000 }
 
 func (s *SOC) apiGeral(w http.ResponseWriter, r *http.Request, u *sessao) {
+	abertos := s.casosAbertos()
 	c := s.contagem24h()
 	tot := map[int]int{}
 	for _, x := range c {
@@ -146,13 +155,21 @@ func (s *SOC) apiGeral(w http.ResponseWriter, r *http.Request, u *sessao) {
 			tot[g] += n
 		}
 	}
-	var total, vivas, criticas int
+	var total, vivas, criticas, casosCrit int
+	mudo := int64(0) // a que parou de enviar por último
+	for _, i := range abertos {
+		if i.Grav == 3 {
+			casosCrit++
+		}
+	}
 	s.mu.RLock()
 	iso := s.isoladas()
 	for _, m := range s.maqs {
 		total++
 		if aoVivo(m) {
 			vivas++
+		} else {
+			mudo = max(mudo, m.Ultimo)
 		}
 		if m.Resumo.Criticos > 0 {
 			criticas++
@@ -166,22 +183,30 @@ func (s *SOC) apiGeral(w http.ResponseWriter, r *http.Request, u *sessao) {
 	}
 	ult, _ := s.eventos("1", nil, 14)
 	responde(w, 200, map[string]any{"Maquinas": total, "AoVivo": vivas, "ComCriticos": criticas, "Bloqueios24h": tot[10], "Criticos24h": tot[gCritico], "Alertas24h": tot[gAlerta],
-		"Isoladas": iso, "Alertas": ale, "Ultimos": ult, "Clientes": s.listaClientes(c)})
+		"Isoladas": iso, "Incidentes": abertos[:min(len(abertos), 8)], "Abertos": len(abertos), "CasosCriticos": casosCrit, "MudoHa": mudo, "Alertas": ale, "Ultimos": ult, "Clientes": s.listaClientes(c)})
 }
 
 type clienteResp struct {
 	Id                                                                   int64
 	Nome                                                                 string
 	Maquinas, SemSinal, Criticos24h, Alertas24h, Bloqueios24h, Pontuacao int
+	Incidentes, PiorCaso                                                 int
 }
 
 func (s *SOC) listaClientes(c map[int64]map[int]int) []clienteResp {
+	abertos := s.casosAbertos()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	por := map[int64]*clienteResp{}
 	soma := map[int64][2]int{}
 	for id, n := range s.clientes {
 		por[id] = &clienteResp{Id: id, Nome: n, Criticos24h: c[id][gCritico], Alertas24h: c[id][gAlerta], Bloqueios24h: c[id][10], Pontuacao: -1}
+	}
+	for _, i := range abertos {
+		if p := por[i.Cliente]; p != nil {
+			p.Incidentes++
+			p.PiorCaso = max(p.PiorCaso, i.Grav)
+		}
 	}
 	for _, m := range s.maqs {
 		p := por[m.Cliente]
@@ -205,6 +230,9 @@ func (s *SOC) listaClientes(c map[int64]map[int]int) []clienteResp {
 		l = append(l, *p)
 	}
 	sort.Slice(l, func(i, j int) bool {
+		if l[i].PiorCaso != l[j].PiorCaso {
+			return l[i].PiorCaso > l[j].PiorCaso
+		}
 		if l[i].Criticos24h != l[j].Criticos24h {
 			return l[i].Criticos24h > l[j].Criticos24h
 		}
@@ -311,6 +339,7 @@ func (s *SOC) tirarMaquinas(ids map[int64]bool) error {
 		s.ord.acorda(id)
 	}
 	s.ord.mu.Unlock()
+	s.tirarCasos(ids)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -521,7 +550,14 @@ func (s *SOC) apiMaquina(w http.ResponseWriter, r *http.Request, u *sessao) {
 	}
 	ev, _ := s.eventos("e.maquina = ?", []any{id}, 30)
 	ords, _ := s.lerOrdens("maquina = ?", []any{id}, 20)
-	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev, "Ordens": s.paraTela(ords), "Normal": s.normal(id)})
+	casos := []*Incidente{}
+	doCaso := s.maquinasDosCasos()
+	for _, i := range s.casosAbertos() {
+		if doCaso[i.Id][id] {
+			casos = append(casos, i)
+		}
+	}
+	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev, "Ordens": s.paraTela(ords), "Normal": s.normal(id), "Incidentes": casos})
 }
 
 type evResp struct {

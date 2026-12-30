@@ -10,6 +10,7 @@ $LimpezaSaida = Join-Path $DirDados 'limpeza'
 $ArqLimpezaAtual = Join-Path $LimpezaSaida 'atual.json'
 $LimpezaUtf8 = New-Object Text.UTF8Encoding($false)
 $script:LimpTarefa = $null      # o que está rodando agora
+$script:LimpMotivo = ''         # última linha de uma tarefa que parou no meio, para o SOC mostrar
 $script:LimpUltima = $null      # resultado da última tarefa, para o painel mostrar
 $script:LimpLista = $null       # análises anteriores (lidas do disco só quando muda)
 $script:LimpRegras = $null
@@ -330,6 +331,7 @@ function Test-LimpezaConcluida {
         if (-not $j) {
             $ok = $false; $st = 'Critico'
             $msg = "$o não terminou. Não considere a máquina limpa."
+            $script:LimpMotivo = ("$(@(($txt -split "`n") | Where-Object { $_.Trim() })[-1])").Trim()
             Add-EventoExterno 'Erro' 'Limpeza de malware' "$o não terminou: $(@($txt -split "`n")[-1])"
         } else {
             $res = "$(Get-LimpezaPlural $j.confirmados 'item confirmado' 'itens confirmados'), $(Get-LimpezaPlural $j.suspeitos 'suspeito' 'suspeitos') e $(Get-LimpezaPlural $j.criptografados 'arquivo criptografado' 'arquivos criptografados')"

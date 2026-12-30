@@ -1,10 +1,12 @@
-# Mais Detect v0.27.1: monitor contínuo
+# Mais Detect v0.28.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.27.1: **ligar ao SOC pela aba Sistema.** Basta digitar o endereço do servidor do SOC. A máquina entra sozinha, no cliente com o nome dado na instalação.
+Novo na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema.
+
+Na 0.27.1: **ligar ao SOC pela aba Sistema.** Basta digitar o endereço do servidor do SOC. A máquina entra sozinha, no cliente com o nome dado na instalação.
 
 Na 0.27.0: **envio ao Mais Detect SOC.** A máquina ligada ao SOC manda para lá as ações, os alertas, os logs e a situação dela. Sem ligar, nada muda e nada é enviado. Veja "Mais Detect SOC".
 
@@ -396,7 +398,8 @@ O SOC é um painel separado, onde a equipe acompanha as máquinas de todos os cl
 - **Segurança:** a conexão sai da máquina (nenhuma porta é aberta), sempre por HTTPS, e só com o certificado do seu SOC. Cada máquina tem uma chave própria.
 - **Desligar:** botão Desligar do SOC, na aba Sistema, ou `Ligar-SOC.ps1 -Desligar`, em `C:\Program Files\MaisDetect`.
 
-Nesta versão o SOC só recebe e mostra: ele não manda comandos para a máquina.
+- **Ações à distância:** a lista de ações é fechada, não existe "rode este comando". A máquina busca a ordem numa conexão que ela mesma abre, e cada ação entra nos Logs com o nome de quem pediu e o motivo. Para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema.
+- **Máquina isolada:** só conversa com o SOC e volta à rede sozinha no fim do prazo, mesmo com o SOC desligado. Para voltar antes, use "Voltar à rede agora" na aba Sistema.
 
 ## Vários clientes
 

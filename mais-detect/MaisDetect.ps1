@@ -430,6 +430,7 @@ if ($Desinstalar) {
         Write-Host 'Envio para o Mais Detect Central removido.' -ForegroundColor Green
     }
     foreach ($n in 'soc-envio.json', 'soc-resumo.json', 'soc-agora.json', 'registros\soc-estado-envio.json') { Remove-Item -LiteralPath (Join-Path $DirDados $n) -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path $DirDados 'soc-ordens') -Recurse -Force -ErrorAction SilentlyContinue
     $instDir = Join-Path $env:ProgramFiles 'MaisDetect'
     if ((Test-Path -LiteralPath $instDir) -and ($Pasta -ne $instDir)) { Remove-Item -LiteralPath $instDir -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $instDir) { Write-Host "Sobraram arquivos em $instDir (nada mais roda deles). Pode apagar essa pasta." -ForegroundColor Yellow }
@@ -6053,6 +6054,7 @@ function Update-TarefaSoc {
     if (-not $r) {
         $m = 'A análise parou antes do fim. Não considere a máquina limpa.'
         if ($t.Tipo -eq 'limpeza') { $m = 'A limpeza parou antes do fim. Não considere a máquina limpa.' }
+        if ($script:LimpMotivo) { $m += " Motivo: $($script:LimpMotivo)"; $script:LimpMotivo = '' }
         Write-MDSocResult -Id ([long]$t.Id) -Estado 'Falhou' -Texto $m
         Set-TarefaSoc $null
         return

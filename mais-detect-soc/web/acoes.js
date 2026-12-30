@@ -12,16 +12,18 @@ function seloOrdem(o) {
 }
 const levou = ms => ms < 1000 ? "menos de 1 s" : ms < 9e4 ? Math.round(ms / 1000) + " s" : ms < 54e5 ? Math.round(ms / 6e4) + " min" : Math.round(ms / 36e5) + " h";
 function linhaOrdem(o, comMaquina) {
+  const lote = o.NoLote > 0, abre = () => lote ? verLote(o.Lote) : verOrdem(o.Id), falta = lote ? o.NoLote - (o.Feitas || 0) - (o.Falhas || 0) : 0;
+  if (lote) o = { ...o, Estado: falta ? "Andamento" : o.Falhas ? "Falhou" : "Feita", Texto: "" };
   const c = o.Estado === "Feita" ? "ok" : o.Estado === "Falhou" ? "cr" : "in";
-  return el("div", { class: "e cl", tabindex: "0", role: "button", onclick: ev => { if (!ev.target.closest("a")) verOrdem(o.Id); }, onkeydown: ev => { if (ev.key === "Enter" && ev.target === ev.currentTarget) verOrdem(o.Id); } }, el("time", { title: cheio(o.Criada) }, curto(o.Criada)), el("span", { class: "o " + c }, ic(ICORDEM[o.Tipo] || "correcoes", 17)),
-    el("div", {}, el("b", {}, o.Titulo), " ", seloOrdem(o), el("div", { class: "mu" }, "Pedida por " + o.Usuario + (o.Estado === "Feita" ? ", confirmada pela máquina em " + levou(o.Fim - o.Criada) : "")), o.Texto && el("div", { class: "mu corte" }, o.Texto),
-      comMaquina && el("a", { class: "mu", href: "#maquina/" + o.Maquina }, (o.NomeMaquina || "máquina excluída") + (o.Cliente ? ", " + o.Cliente : ""))));
+  return el("div", { class: "e cl", tabindex: "0", role: "button", onclick: ev => { if (!ev.target.closest("a")) abre(); }, onkeydown: ev => { if (ev.key === "Enter" && ev.target === ev.currentTarget) abre(); } }, el("time", { title: cheio(o.Criada) }, curto(o.Criada)), el("span", { class: "o " + c }, ic(ICORDEM[o.Tipo] || "correcoes", 17)),
+    el("div", {}, el("b", {}, o.Titulo), " ", lote ? selo(falta ? "in" : o.Falhas ? "al" : "ok", falta ? "Feita em " + num(o.Feitas || 0) + " de " + num(o.NoLote) : o.Falhas ? "Não deu certo em " + num(o.Falhas) + " de " + num(o.NoLote) : "Feita em " + plural(o.NoLote, "máquina", "máquinas")) : seloOrdem(o), el("div", { class: "mu" }, "Pedida por " + o.Usuario + (!lote && o.Estado === "Feita" ? ", confirmada pela máquina em " + levou(o.Fim - o.Criada) : "")), o.Texto && el("div", { class: "mu corte" }, o.Texto),
+      comMaquina && !lote && el("a", { class: "mu", href: "#maquina/" + o.Maquina }, (o.NomeMaquina || "máquina excluída") + (o.Cliente ? ", " + o.Cliente : ""))));
 }
 async function verOrdem(id) {
   const o = await api("ordens/" + id).catch(() => null); if (!o) return;
   const kv = (k, v) => v && el("div", { class: "kv" }, el("span", {}, k), el("b", {}, v)), d = o.Dados;
   const bts = [{ t: "Fechar", c: "p" }];
-  if (o.Estado === "Espera") bts.unshift({ t: "Cancelar o pedido", f: async () => { await api("ordens/" + id + "/cancelar", "POST", {}); refaz && refaz(false); } });
+  if (o.Estado === "Espera") bts.unshift({ t: "Cancelar o pedido", f: async () => { await api("ordens/" + id + "/cancelar", "POST", {}); daqui(0.1); } });
   if (o.Tipo === "analise" && ANDANDO[o.Estado] && o.Estado !== "Espera") bts.unshift({ t: "Parar a análise", f: async () => { pedirAcao({ Id: o.Maquina, Nome: o.NomeMaquina, Acoes: 1, AoVivo: true }, { tipo: "pararanalise", titulo: "Parar a análise de " + o.NomeMaquina + "?", itens: ["O que já foi visto não vale como máquina limpa."], botao: "Parar" }); } });
   if (d) bts.unshift({ t: "Baixar", f: async () => { baixar(o.Tipo + "-" + (o.NomeMaquina || "maquina") + "-" + id + ".json", JSON.stringify(d, null, 1), "application/json"); return false; } });
   if (o.Tipo === "analise" && d && (d.Achados || []).some(a => a.Pode)) bts.splice(-1, 0, { t: "Tratar o que achou", c: "r", f: async () => { limpar({ Id: o.Maquina, Nome: o.NomeMaquina }, o); } });
@@ -53,7 +55,7 @@ async function pedirAcao(m, a) {
     if (!lco.hidden && !co.value.trim()) { co.focus(); throw new Error("Digite o código que aparece agora no celular."); }
     try { await api("maquinas/" + m.Id + "/ordens", "POST", { Tipo: a.tipo, Par: par, Motivo: mo.value, Codigo: lco.hidden ? "" : co.value }); }
     catch (e) { if (/ódigo/.test(e.message)) { lco.hidden = false; co.value = ""; co.focus(); } throw e; }
-    a.depois && a.depois(); atualizaAvisos(); refaz && refaz(false);
+    a.depois && a.depois(); atualizaAvisos(); daqui(0.1);
   } }]);
   if (a.larga) d.classList.add("larga");
   (a.foco || mo).focus();
@@ -145,7 +147,7 @@ function pintaLista() {
       lin = p => [[el("b", { title: p.Caminho }, p.Nome), el("div", { class: "mu corte1", title: p.Caminho }, [p.Descricao || p.Caminho, num(p.MB) + " MB"].filter(Boolean).join(", "))], semDominio(p.Usuario), pct(p.Cpu), p.Situacao ? selo(p.Situacao === "Conhecido" ? "ok" : "al", p.Situacao) : "", p.Fixo ? el("span", { class: "mu" }, "Do Windows") : bt("Encerrar", () => pedirAcao(m, { tipo: "encerrar", titulo: "Encerrar " + p.Nome + " em " + m.Nome + "?", sub: [p.Caminho, p.Usuario].filter(Boolean).join(", "), itens: ["O programa fecha na hora e o que não foi salvo se perde.", "Ele pode ser aberto de novo. Para tirar de vez, use Excluir aplicativo ou uma análise."], par: () => ({ Pid: p.Pid, Inicio: p.Inicio, Nome: p.Nome }), botao: "Encerrar programa", classe: "r", depois: () => tira(p) }))];
     } else if (q === "aplicativos") {
       l.sort((a, b) => a.Nome.localeCompare(b.Nome)); cab = ["Aplicativo", "Versão", "Instalado", ""];
-      lin = a => [[el("b", {}, a.Nome), el("div", { class: "mu" }, a.Fabricante)], a.Versao, el("span", { class: "nw" }, a.Instalado), a.Sozinho ? bt("Excluir", () => pedirAcao(m, { tipo: "desinstalar", forte: true, titulo: "Excluir " + a.Nome + " de " + m.Nome + "?", sub: [a.Fabricante, a.Versao].filter(Boolean).join(", "), itens: ["A máquina roda o desinstalador do próprio aplicativo, sem perguntas.", "Para ter de volta, é preciso instalar de novo."], par: () => ({ Chave: a.Chave, Nome: a.Nome }), botao: "Excluir aplicativo", classe: "r" })) : el("span", { class: "mu", title: "O desinstalador dele só funciona com alguém na tela da máquina" }, "Só na máquina")];
+      lin = a => [[el("b", {}, a.Nome), el("div", { class: "mu" }, a.Fabricante)], a.Versao, el("span", { class: "nw" }, a.Instalado.split("-").reverse().join("/")), a.Sozinho ? bt("Excluir", () => pedirAcao(m, { tipo: "desinstalar", forte: true, titulo: "Excluir " + a.Nome + " de " + m.Nome + "?", sub: [a.Fabricante, a.Versao].filter(Boolean).join(", "), itens: ["A máquina roda o desinstalador do próprio aplicativo, sem perguntas.", "Para ter de volta, é preciso instalar de novo."], par: () => ({ Chave: a.Chave, Nome: a.Nome }), botao: "Excluir aplicativo", classe: "r" })) : el("span", { class: "mu", title: "O desinstalador dele só funciona com alguém na tela da máquina" }, "Só na máquina")];
     } else if (q === "conexoes") {
       l.sort((a, b) => a.Escuta - b.Escuta || ipFora(b.Ip) - ipFora(a.Ip) || a.Programa.localeCompare(b.Programa)); cab = ["Programa", "Conversa com", "Porta aqui", ""];
       lin = c => [el("b", {}, c.Programa), c.Escuta ? el("span", { class: "mu" }, "Esperando conexões") : [c.Ip + ", porta " + c.Porta, " ", ipFora(c.Ip) && selo("in", "Internet")], c.PortaLocal, !c.Escuta && ipFora(c.Ip) ? bt("Bloquear IP", () => bloquearIp(m, c.Ip)) : ""];
@@ -179,7 +181,7 @@ function comportamento(m, n) {
 async function telaAcoes(_, primeira, vale) {
   const l = await api("ordens"); if (!vale()) return;
   caminho(["Ações remotas"]);
-  const and = l.filter(o => ANDANDO[o.Estado]), res = l.filter(o => !ANDANDO[o.Estado]);
+  const vai = o => o.NoLote ? o.NoLote > (o.Feitas || 0) + (o.Falhas || 0) : !!ANDANDO[o.Estado], and = l.filter(vai), res = l.filter(o => !vai(o));
   if (and.length) daqui(2);
   miolo.replaceChildren(and.length ? painel("Em andamento", el("span", { class: "mu" }, plural(and.length, "ação", "ações")), and.map(o => linhaOrdem(o, true))) : "",
     painel("Ações pedidas pela equipe", el("span", { class: "mu" }, "Guardadas por 1 ano"), res.length ? res.map(o => linhaOrdem(o, true)) : vazio("Nenhuma ação terminada ainda. As ações são pedidas na tela de cada máquina.", el("a", { class: "bt", href: "#maquinas" }, "Ver as máquinas"))));

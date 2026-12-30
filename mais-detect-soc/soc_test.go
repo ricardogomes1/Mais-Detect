@@ -213,6 +213,15 @@ func TestVolume(t *testing.T) {
 	mede("busca que acha", "e.msg LIKE ?", "%203.0.7.9%")
 	mede("busca sem nada, tudo", "(e.msg LIKE ? OR e.origem LIKE ?)", "%nada disso%", "%nada disso%")
 	mede("busca sem nada, 7 dias", "e.quando > ? AND (e.msg LIKE ? OR e.origem LIKE ?)", time.Now().AddDate(0, 0, -7).UnixMilli(), "%nada disso%", "%nada disso%")
+	pede := admin(t, s)
+	s.b.w.Exec("INSERT INTO clientes(id, nome, criado) VALUES(1,'C',0)")
+	s.b.w.Exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 60) INSERT INTO maquinas(id, cliente, guid, nome, chave, criada) SELECT i, 1, i, 'PC', i, 0 FROM n")
+	s.clientes[1] = "C"
+	for _, r := range []string{"/api/ips?dias=1", "/api/ips?dias=30", "/api/regras", "/api/relatorio?cliente=1&de=" + time.Now().AddDate(0, 0, -29).Format("2006-01-02") + "&ate=" + time.Now().Format("2006-01-02")} {
+		i := time.Now()
+		w := pede("GET", r, "")
+		t.Logf("%s: %d em %v", r, w.Code, time.Since(i).Round(time.Millisecond))
+	}
 }
 
 func pedeEntrada(s *SOC, chave, guid, nome, cliente string) *httptest.ResponseRecorder {
@@ -501,5 +510,139 @@ func TestOrdens(t *testing.T) {
 	case <-veio:
 	case <-time.After(2 * time.Second):
 		t.Fatal("ficou preso")
+	}
+}
+
+func TestIncidentes(t *testing.T) {
+	s := novoTeste(t)
+	pede := admin(t, s)
+	s.b.w.Exec("UPDATE usuarios SET senha = 'x'")
+	a, b := ligaMaquina(t, s, "guid-aaaaaaaaaaaaaaaaaaaaaaaa"), ligaMaquina(t, s, "guid-bbbbbbbbbbbbbbbbbbbbbbbb")
+	n := 0
+	ev := func(chave, tipo, grav, origem string, regra int) {
+		t.Helper()
+		n++
+		c := fmt.Sprintf(`{"Maquina":"PC","Versao":"0.18.0","Acoes":true,"Pulso":{"Sentinela":true},"Eventos":[{"Id":"e%d","Quando":"%s","Regra":%d,"Tipo":"%s","Gravidade":"%s","Acao":"Avisou","Mensagem":"m","Origem":"%s"}]}`, n, time.Now().Format(time.RFC3339Nano), regra, tipo, grav, origem)
+		if w := manda(s, "/api/v1/envio", chave, c); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	confere := func(q string, casos int) []*Incidente {
+		t.Helper()
+		l := s.casosAbertos()
+		if len(l) != casos {
+			t.Fatalf("%s: %d casos, esperava %d", q, len(l), casos)
+		}
+		return l
+	}
+	ev(a, "ForcaBruta", "Info", "203.0.113.9", 0)
+	confere("só informação", 0)
+	ev(a, "Regra", "Alerta", "203.0.113.9", 38)
+	i := confere("alerta abre", 1)[0]
+	if i.Grav != 2 || i.Alertas != 1 {
+		t.Fatalf("%+v", i)
+	}
+	ev(a, "Ransomware", "Critico", "", 0)
+	i = confere("mesma máquina junta", 1)[0]
+	if i.Grav != 3 || i.Tipo != "Ransomware" || i.Alertas != 2 || i.Origem != "203.0.113.9" {
+		t.Fatalf("%+v", i)
+	}
+	ev(a, "ForcaBruta", "Info", "203.0.113.9", 0) // mesma origem entra na linha do tempo
+	ev(a, "ForcaBruta", "Info", "198.51.100.1", 0)
+	ev(b, "Regra", "Alerta", "203.0.113.9", 38) // outra máquina, mesma origem de fora
+	i = confere("mesma origem junta", 1)[0]
+	if i.Maquinas != 2 {
+		t.Fatal(i.Maquinas)
+	}
+	var liga int
+	s.b.r.QueryRow("SELECT count(*) FROM eventos WHERE incidente = ?", i.Id).Scan(&liga)
+	if liga != 5 { // o de antes, o alerta, o crítico, o da mesma origem e o da outra máquina
+		t.Fatal("eventos no caso:", liga)
+	}
+	ev(b, "Configuração", "Alerta", "", 0)
+	ev(b, "SOC", "Alerta", "", 0)
+	confere("configuração não abre", 1)
+	r := fmt.Sprintf("/api/incidentes/%d", i.Id)
+	for _, x := range []struct {
+		c   string
+		cod int
+	}{{`{"Fazer":"dono","Usuario":"ninguem"}`, 400}, {`{"Fazer":"dono","Usuario":"adm"}`, 200}, {`{"Fazer":"passo","Passo":"senha","Feito":true}`, 200}, {`{"Fazer":"passo","Passo":"A1"}`, 400}, {`{"Fazer":"nota","Texto":"liguei"}`, 200}, {`{"Fazer":"encerrar","Resultado":"x"}`, 400}, {`{"Fazer":"encerrar","Resultado":"Falso positivo","Silenciar":true}`, 200}, {`{"Fazer":"passo","Passo":"senha"}`, 409}} {
+		if w := pede("POST", r, x.c); w.Code != x.cod {
+			t.Fatal(x.c, w.Code, w.Body)
+		}
+	}
+	confere("encerrado", 0)
+	if w := pede("GET", r, ""); !strings.Contains(w.Body.String(), "liguei") || !strings.Contains(w.Body.String(), `"senha":{"Quem":"adm"`) {
+		t.Fatal(w.Body)
+	}
+	ev(a, "Ransomware", "Critico", "", 0)
+	confere("silenciado", 0)
+	ev(b, "Ransomware", "Critico", "", 0)
+	confere("o silêncio é só daquela máquina", 1)
+	// reiniciar o serviço não perde os casos
+	var v SOC
+	v.b = s.b
+	if err := v.carregarIncidentes(); err != nil || len(v.inc.abertos) != 1 || len(v.inc.silencio) != 1 {
+		t.Fatal(err, len(v.inc.abertos), len(v.inc.silencio))
+	}
+	// sinal: abre como médio e a volta encerra
+	pede("POST", fmt.Sprintf("/api/incidentes/%d", confere("", 1)[0].Id), `{"Fazer":"encerrar","Resultado":"Resolvido"}`)
+	ev(b, "Sinal", "Alerta", "", 0)
+	if x := confere("sem sinal", 1)[0]; x.Grav != 1 {
+		t.Fatal(x.Grav)
+	}
+	ev(b, "Sinal", "Info", "", 0)
+	confere("voltou", 0)
+}
+
+func TestVarias(t *testing.T) {
+	s := novoTeste(t)
+	pede := admin(t, s)
+	a, b := ligaMaquina(t, s, "guid-aaaaaaaaaaaaaaaaaaaaaaaa"), ligaMaquina(t, s, "guid-bbbbbbbbbbbbbbbbbbbbbbbb")
+	ligaMaquina(t, s, "guid-cccccccccccccccccccccccc") // versão antiga: fica de fora
+	for i, k := range []string{a, b} {
+		c := fmt.Sprintf(`{"Maquina":"PC","Versao":"0.18.0","Acoes":true,"Pulso":{"Sentinela":true,"Cpu":10,"Ram":20,"Disco":30,"Enviado":5000,"Regras":"AOD-A"},"Eventos":[{"Id":"e","Quando":"%s","Tipo":"ForcaBruta","Gravidade":"Info","Acao":"Bloqueou","Mensagem":"m","Origem":"203.0.113.%d"}]}`, time.Now().Format(time.RFC3339Nano), i)
+		if w := manda(s, "/api/v1/envio", k, c); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+	}
+	if w := pede("POST", "/api/varias", `{"Tipo":"isolar","Motivo":"teste"}`); w.Code != 400 {
+		t.Fatal("isolar em massa", w.Code)
+	}
+	if w := pede("POST", "/api/varias", `{"Tipo":"regra","Par":{"Regra":2,"Estagio":"Ativado"},"Motivo":"teste","Codigo":"000000"}`); w.Code != 403 {
+		t.Fatal("sem código", w.Code, w.Body)
+	}
+	s.ses.mu.Lock()
+	for _, x := range s.ses.m {
+		x.conf.Store(time.Now().UnixMilli())
+	}
+	s.ses.mu.Unlock()
+	w := pede("POST", "/api/varias", `{"Tipo":"bloquearip","Par":{"Ip":"198.51.100.7","Horas":24},"Motivo":"teste"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Pedidas":2`) || !strings.Contains(w.Body.String(), `"Fora":1`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := pede("GET", "/api/ordens", ""); strings.Count(w.Body.String(), `"NoLote":2`) != 1 || strings.Count(w.Body.String(), `"Titulo"`) != 1 {
+		t.Fatal(w.Body)
+	}
+	if w := pede("GET", "/api/avisos", ""); !strings.Contains(w.Body.String(), `"Ordens":1`) {
+		t.Fatal(w.Body)
+	}
+	if w := pede("GET", "/api/ips?dias=1", ""); !strings.Contains(w.Body.String(), "203.0.113.1") {
+		t.Fatal(w.Body)
+	}
+	if w := pede("GET", "/api/regras", ""); strings.Count(w.Body.String(), "AOD-A") != 2 {
+		t.Fatal(w.Body)
+	}
+	s.clientes[1] = "C"
+	h := time.Now().Format("2006-01-02")
+	if w := pede("GET", "/api/relatorio?cliente=1&de="+h+"&ate="+h, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"Bloqueios":2`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	s.gravarPulsos(true)
+	var d float64
+	var e int64
+	s.b.r.QueryRow("SELECT disco, enviado FROM medidas LIMIT 1").Scan(&d, &e)
+	if d != 30 || e != 5000 {
+		t.Fatal(d, e)
 	}
 }

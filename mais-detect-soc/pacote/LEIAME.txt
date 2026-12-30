@@ -1,10 +1,14 @@
-﻿MAIS DETECT SOC 0.1.2 (fase 1)
+﻿MAIS DETECT SOC 0.2.0
 
-Recebe os dados do Mais Detect de todos os clientes e mostra tudo numa tela. A Mais Detect Central continua igual, com o uso de hoje.
+Recebe os dados do Mais Detect de todos os clientes, junta os alertas em incidentes e deixa a equipe agir nas máquinas à distância. A Mais Detect Central continua igual, com o uso de hoje.
 
 O QUE PRECISA
 - Windows Server 2016 ou mais novo, ou Windows 10/11, de 64 bits. Pode ser uma máquina com outras ferramentas.
-- As máquinas dos clientes podem ser Server 2012 ou mais novas, com o Mais Detect 0.27.1.
+- As máquinas dos clientes podem ser Server 2012 ou mais novas, com o Mais Detect. Para agir à distância, precisa do 0.28.0 na máquina: com a 0.27 ela só envia informações.
+
+ATUALIZAR DA 0.1
+1. Neste servidor, rode o Instalar-SOC.cmd novo por cima. Usuários, clientes, máquinas e histórico continuam.
+2. Em cada máquina, instale o Mais Detect 0.28.0 por cima. Ela continua ligada ao SOC e passa a aceitar as ações.
 
 INSTALAR
 1. Dois cliques em Instalar-SOC.cmd e informe o seu nome de usuário.
@@ -17,6 +21,19 @@ LIGAR UMA MÁQUINA
 2. Em Mais Detect SOC, digite o IP ou o nome do servidor e clique em Ligar ao SOC.
 A máquina entra sozinha no cliente com o nome dado na instalação dela. Se o cliente não existe, o SOC cria. Para trocar, abra a máquina no SOC e use Mudar de cliente.
 Muitas máquinas de uma vez: em Clientes, Ligar máquinas, baixe o Ligar-ao-SOC.cmd e rode em cada uma. Ele vale 7 dias.
+
+AGIR NUMA MÁQUINA
+Em Máquinas, abra a máquina. Ali ficam Isolar da rede, Encerrar programa, Excluir aplicativo, Derrubar sessão, Iniciar análise, Iniciar limpeza, Bloquear IP e Reiniciar, e as listas de programas, aplicativos, conexões e logins, pedidas na hora.
+- Toda ação pede o motivo e o código do celular, e fica registrada. Nas ações comuns, um código vale por 5 minutos. Isolar, excluir aplicativo, limpar, reiniciar e desativar conta pedem um código novo sempre.
+- Máquina isolada só conversa com o SOC. Se ninguém renovar, ela volta à rede sozinha no prazo escolhido (4 horas, se você não mudar). Na própria máquina, um administrador também consegue voltar, em Sistema.
+- A máquina onde o SOC está instalado não pode ser isolada.
+- Isolar usa o Firewall do Windows. Se a política do domínio mantiver o firewall desligado, a máquina não é isolada e o SOC avisa.
+- A limpeza trata o que a última análise pedida pelo SOC encontrou, só nos itens que você marcar.
+- Se a máquina estiver sem sinal, a ação não é aceita. Ordem que a máquina não buscar em 10 minutos perde a validade.
+- Para uma máquina não aceitar ações, desmarque a opção em Sistema, no Mais Detect dela.
+
+INCIDENTES
+Alerta ou crítico abre um caso. Os alertas seguintes da mesma máquina, ou da mesma origem de fora no mesmo cliente, entram no mesmo caso. Clique em Atender para assumir. Ao encerrar como falso positivo, dá para não abrir mais casos daquele tipo naquela máquina.
 
 BOM SABER
 - O instalador abre as duas portas no firewall do Windows, faz este servidor confiar no certificado do SOC e cria o serviço "Mais Detect SOC", com conta própria e sem poder de administrador.

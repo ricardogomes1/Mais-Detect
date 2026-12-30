@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS maquinas(id INTEGER PRIMARY KEY, cliente INTEGER NOT 
   nome TEXT NOT NULL, chave TEXT NOT NULL UNIQUE, versao TEXT NOT NULL DEFAULT '', criada INTEGER NOT NULL, ultimo INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '',
   pulso TEXT NOT NULL DEFAULT '{}', estado TEXT NOT NULL DEFAULT '', estadohash TEXT NOT NULL DEFAULT '', estadoem INTEGER NOT NULL DEFAULT 0, UNIQUE(cliente, guid));
 CREATE TABLE IF NOT EXISTS eventos(id INTEGER PRIMARY KEY AUTOINCREMENT, maquina INTEGER NOT NULL, eid TEXT NOT NULL, quando INTEGER NOT NULL, regra INTEGER NOT NULL,
-  tipo TEXT NOT NULL, grav INTEGER NOT NULL, acao TEXT NOT NULL, msg TEXT NOT NULL, origem TEXT NOT NULL, usuario TEXT NOT NULL, UNIQUE(maquina, eid));
+  tipo TEXT NOT NULL, grav INTEGER NOT NULL, acao TEXT NOT NULL, msg TEXT NOT NULL, origem TEXT NOT NULL, usuario TEXT NOT NULL, incidente INTEGER NOT NULL DEFAULT 0, UNIQUE(maquina, eid));
 CREATE INDEX IF NOT EXISTS ev_quando ON eventos(quando);
 CREATE INDEX IF NOT EXISTS ev_maquina ON eventos(maquina, id);
 CREATE INDEX IF NOT EXISTS ev_grav ON eventos(id) WHERE grav >= 2;
@@ -28,9 +28,15 @@ CREATE TABLE IF NOT EXISTS medidas(maquina INTEGER NOT NULL, hora INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE, admin INTEGER NOT NULL, senha TEXT NOT NULL DEFAULT '', segredo TEXT NOT NULL, passo INTEGER NOT NULL DEFAULT 0,
   convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0, desvio INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ordens(id INTEGER PRIMARY KEY, maquina INTEGER NOT NULL, tipo TEXT NOT NULL, alvo TEXT NOT NULL, par TEXT NOT NULL, motivo TEXT NOT NULL, usuario TEXT NOT NULL, criada INTEGER NOT NULL,
-  entregue INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0, fim INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', progresso INTEGER NOT NULL DEFAULT 0, dados TEXT NOT NULL DEFAULT '');
+  entregue INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0, fim INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', progresso INTEGER NOT NULL DEFAULT 0, dados TEXT NOT NULL DEFAULT '', incidente INTEGER NOT NULL DEFAULT 0, lote INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS or_maquina ON ordens(maquina, id);
 CREATE INDEX IF NOT EXISTS or_ativas ON ordens(id) WHERE fim = 0;
+CREATE TABLE IF NOT EXISTS incidentes(id INTEGER PRIMARY KEY AUTOINCREMENT, cliente INTEGER NOT NULL, maquina INTEGER NOT NULL, grav INTEGER NOT NULL, regra INTEGER NOT NULL, tipo TEXT NOT NULL, msg TEXT NOT NULL, origem TEXT NOT NULL, usuario TEXT NOT NULL,
+  dono TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL, resultado TEXT NOT NULL DEFAULT '', aberto INTEGER NOT NULL, ultimo INTEGER NOT NULL, fim INTEGER NOT NULL DEFAULT 0, alertas INTEGER NOT NULL DEFAULT 0, maquinas INTEGER NOT NULL DEFAULT 1, passos TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS in_abertos ON incidentes(id) WHERE fim = 0;
+CREATE TABLE IF NOT EXISTS notas(id INTEGER PRIMARY KEY, incidente INTEGER NOT NULL, quando INTEGER NOT NULL, usuario TEXT NOT NULL, texto TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS no_incidente ON notas(incidente, id);
+CREATE TABLE IF NOT EXISTS silencios(id INTEGER PRIMARY KEY, maquina INTEGER NOT NULL, regra INTEGER NOT NULL, tipo TEXT NOT NULL, quem TEXT NOT NULL, quando INTEGER NOT NULL, UNIQUE(maquina, regra, tipo));
 CREATE TABLE IF NOT EXISTS auditoria(id INTEGER PRIMARY KEY, quando INTEGER NOT NULL, usuario TEXT NOT NULL, ip TEXT NOT NULL, texto TEXT NOT NULL);
 `
 
@@ -70,7 +76,7 @@ func abrirBanco(pasta string) (*Banco, error) {
 		return nil, fmt.Errorf("tabelas do banco: %w", err)
 	}
 	// Colunas que os bancos das versões anteriores não têm
-	for _, c := range [][3]string{{"usuarios", "desvio", "INTEGER"}, {"medidas", "disco", "REAL"}, {"medidas", "enviado", "INTEGER"}} {
+	for _, c := range [][3]string{{"usuarios", "desvio", "INTEGER"}, {"medidas", "disco", "REAL"}, {"medidas", "enviado", "INTEGER"}, {"eventos", "incidente", "INTEGER"}, {"ordens", "incidente", "INTEGER"}, {"ordens", "lote", "INTEGER"}} {
 		n := 0
 		w.QueryRow("SELECT count(*) FROM pragma_table_info('" + c[0] + "') WHERE name = '" + c[1] + "'").Scan(&n)
 		if n == 0 {
@@ -79,6 +85,10 @@ func abrirBanco(pasta string) (*Banco, error) {
 				return nil, fmt.Errorf("tabelas do banco: %w", err)
 			}
 		}
+	}
+	if _, err := w.Exec("CREATE INDEX IF NOT EXISTS ev_incidente ON eventos(incidente, id) WHERE incidente > 0; CREATE INDEX IF NOT EXISTS or_incidente ON ordens(incidente, id) WHERE incidente > 0; CREATE INDEX IF NOT EXISTS or_lote ON ordens(lote) WHERE lote > 0;"); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("tabelas do banco: %w", err)
 	}
 	r, err := abre(3, "query_only(1)")
 	if err != nil {
@@ -127,7 +137,10 @@ func (b *Banco) limpar(dias, tetoMB int) (int64, error) {
 		return total, err
 	}
 	apaga("UPDATE ordens SET dados = '' WHERE dados <> '' AND id < ?", corte)
-	apaga("DELETE FROM ordens WHERE id < ?", agora.AddDate(-1, 0, 0).UnixMilli())
+	umAno := agora.AddDate(-1, 0, 0).UnixMilli()
+	apaga("DELETE FROM ordens WHERE id < ?", umAno)
+	apaga("DELETE FROM notas WHERE quando < ?", umAno)
+	apaga("DELETE FROM incidentes WHERE fim > 0 AND fim < ?", umAno)
 	apaga("DELETE FROM auditoria WHERE quando < ?", agora.AddDate(-1, 0, 0).UnixMilli())
 	apaga("DELETE FROM entradas WHERE expira < ?", agora.UnixMilli())
 	for i := 0; i < 10000 && b.usadoMB() > float64(tetoMB)*0.95; i++ {
