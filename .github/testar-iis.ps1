@@ -62,7 +62,7 @@ Nota '00-preparo' {
   $sal = New-Object byte[] 16; (New-Object Security.Cryptography.RNGCryptoServiceProvider).GetBytes($sal)
   $k = New-Object Security.Cryptography.Rfc2898DeriveBytes 'teste', $sal, 200000; $h = [Convert]::ToBase64String($k.GetBytes(32)); $sal = [Convert]::ToBase64String($sal)
   foreach ($b in $raiz, "$raiz\velha") { foreach ($f in "$b\mais-detect\MaisDetect.ps1", "$b\mais-detect-protect\Desinstalar-Protect-Emergencia.ps1") {
-    $x = [IO.File]::ReadAllText($f); $y = [regex]::Replace($x, "(?m)^(\s*\`$\w*Salt\s*=\s*)'[A-Za-z0-9+/=]{20,30}'", "`${1}'$sal'"); $y = [regex]::Replace($y, "(?m)^(\s*\`$\w*Hash\s*=\s*)'[A-Za-z0-9+/=]{40,50}'", "`${1}'$h'"); "$f trocado: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true))) } }
+    $x = [IO.File]::ReadAllText($f); $y = [regex]::Replace($x, "(?m)^(\s*\`$\w*(?:Salt|sal)\s*=\s*)'[A-Za-z0-9+/=]{20,30}'", "`${1}'$sal'"); $y = [regex]::Replace($y, "(?m)^(\s*\`$\w*(?:Hash|hash)\s*=\s*)'[A-Za-z0-9+/=]{40,50}'", "`${1}'$h'"); "$f trocado: $($x -ne $y)"; [IO.File]::WriteAllText($f, $y, (New-Object Text.UTF8Encoding($true))) } }
   New-Item -ItemType Directory 'C:\md', $d -Force | Out-Null
   Compila 'C:\md\dorme.exe' 'um'; Compila 'C:\md\outro.exe' 'dois'; Compila 'C:\md\terceiro.exe' 'tres'
   $m = [IO.File]::ReadAllBytes('C:\md\outro.exe') + [Text.Encoding]::ASCII.GetBytes((@('stra' + 'tum+tcp://', 'donate' + '-level', 'xm' + 'rig', 'random' + 'x', 'crypto' + 'night') -join ' ')); [IO.File]::WriteAllBytes('C:\md\falso.exe', $m)
@@ -71,7 +71,9 @@ Nota '00-preparo' {
   New-Item -ItemType Directory $site, "$site\uploads" -Force | Out-Null
   & "$env:windir\System32\inetsrv\appcmd.exe" add app /site.name:"Default Web Site" /path:/app /physicalPath:$site
   & "$env:windir\System32\inetsrv\appcmd.exe" add apppool /name:PoolSistema /processModel.identityType:LocalSystem
-  No-Site 'ola' ''; Tem $pool
+  & "$env:windir\System32\inetsrv\appcmd.exe" list apppool DefaultAppPool /text:processModel.loadUserProfile
+  & "$env:windir\System32\inetsrv\appcmd.exe" set apppool DefaultAppPool /processModel.loadUserProfile:true /processModel.setProfileEnvironment:true; Restart-Service W3SVC; Start-Sleep 3
+  No-Site 'ola' 'Response.Write(System.IO.Path.GetTempPath() + " ");'; Start-Sleep 3; Tem $pool; Get-ChildItem C:\Users | ForEach-Object { $_.Name }; Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' | ForEach-Object { "$($_.PSChildName) $($_.GetValue('ProfileImagePath'))" }
   # Fraquezas que a 75 e a 76 devem achar
   [IO.File]::WriteAllText("$site\uploads\enviado.ashx", '<%-- arquivo de teste --%>')
   Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' LimitBlankPasswordUse 0; Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' EveryoneIncludesAnonymous 1 }
@@ -80,7 +82,7 @@ Nota '01-versao-antiga' { Instalar "$raiz\velha" "`r`n`r`n" 'instalar-velha'
   $t0 = Get-Date; $r = Manda 'api/protecao/instalar' @{ ClientName = 'Teste'; ClientId = 'teste'; Allowlist = @('10.99.0.0/24'); IntervaloMinutos = 5; SemListas = $true; SemRansomware = $false; SemMineracao = $false }
   while ($r.Andamento -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep 3; $r = Le 'api/protecao/instalacao' }; $r | ConvertTo-Json -Compress; Espera-Sentinela; "== dados"; icacls $d }
 $tNova = Get-Date
-Nota '02-por-cima' { Instalar $raiz "S`r`n`r`n`r`n" 'instalar-nova'; Get-Content "$s\instalar-nova.txt" -Encoding Oem | Select-Object -Last 40; $script:Ses = ''; Espera-Sentinela; "versao $(Versao) em $([int]((Get-Date) - $tNova).TotalSeconds) s"; (Get-Module MaisDetect.Protect -ListAvailable $mod).Version }
+Nota '02-por-cima' { Instalar $raiz "S`r`n`r`n`r`n" 'instalar-nova'; Get-Content "$s\instalar-nova.txt" -Encoding Oem | Select-Object -Last 40; $script:Ses = ''; Espera-Sentinela; "versao $(Versao) em $([int]((Get-Date) - $tNova).TotalSeconds) s"; (Test-ModuleManifest $mod).Version.ToString(); Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)" -like "*MaisDetect.Janela.ps1*" } | ForEach-Object { "janela: $($_.Name) desde $($_.CreationDate)" }; Get-ChildItem "$env:ProgramFiles\MaisDetect\programa"; Get-Content "$env:LOCALAPPDATA\MaisDetect\janela.log" -Tail 20 -ErrorAction SilentlyContinue }
 Import-Module $mod -Force
 Nota '03-pasta-de-dados' { icacls $d; Get-ChildItem $d | Format-Table Mode, Name, Length
   $c = New-Object Management.Automation.PSCredential('comum', (ConvertTo-SecureString $Pw -AsPlainText -Force)); New-Item -ItemType Directory C:\Users\Public\r -Force | Out-Null; icacls C:\Users\Public\r /grant '*S-1-1-0:(OI)(CI)F' | Out-Null
@@ -88,15 +90,18 @@ Nota '03-pasta-de-dados' { icacls $d; Get-ChildItem $d | Format-Table Mode, Name
   $p = Start-Process cmd.exe '/c C:\Users\Public\r\ve.cmd > C:\Users\Public\r\ve.txt 2>&1' -Credential $c -WorkingDirectory C:\Users\Public\r -PassThru; $null = $p.WaitForExit(30000); "== conta comum"; Get-Content C:\Users\Public\r\ve.txt -Encoding Oem }
 Nota '04-senha' {
   $reg = @{ Acao = 'teste' }
-  function Tenta($senha, $rota = 'api/desfazer', $corpo = '{"Id":"nao-existe"}') { $h = @{ 'X-MaisDetect' = '1' }; if ($script:Ses) { $h['X-MaisDetect-Sessao'] = $script:Ses }; if ($null -ne $senha) { $h['X-MaisDetect-Senha'] = [Uri]::EscapeDataString($senha) }
+  function Tenta($senha, $rota = 'api/entrar', $corpo = '{}') { $h = @{ 'X-MaisDetect' = '1' }; if ($script:Ses) { $h['X-MaisDetect-Sessao'] = $script:Ses }; if ($null -ne $senha) { $h['X-MaisDetect-Senha'] = [Uri]::EscapeDataString($senha) }
     try { $c = Invoke-WebRequest "$U/$rota" -Method Post -Headers $h -ContentType 'application/json' -Body $corpo -UseBasicParsing -TimeoutSec 60; "$([int]$c.StatusCode) $([Text.Encoding]::UTF8.GetString($c.RawContentStream.ToArray()))" } catch { "ERRO $($_.Exception.Message)" } }
   Entra; "sessao: $($script:Ses.Length)"
   "sem senha: $(Tenta $null)"; "errada: $(Tenta 'errada')"; "certa: $(Tenta 'teste')"; "certa com espaco: $(Tenta 'teste ')"; "certa com caractere escondido: $(Tenta ([string][char]22 + 'teste'))"; "maiuscula: $(Tenta 'TESTE')"
   "== abrir sem senha (opcao desligada)"; Tenta 'teste' 'api/senhaabrir' '{"Ligada":false}'; $g = $script:Ses; $script:Ses = ''
   "ler sem senha: $(try { (Invoke-WebRequest "$U/api/regras" -UseBasicParsing).StatusCode } catch { $_.Exception.Message })"; "mudar regra sem senha: $(Tenta $null 'api/regras' '{"Regras":{"71":"Desligado"}}')"; "corrigir sem senha: $(Tenta $null 'api/corrigir' '{"Reforcos":["SMB1"]}')"
   "ligar de novo: $(Tenta 'teste' 'api/senhaabrir' '{"Ligada":true}')"; $script:Ses = ''; Entra
-  "== cinco erradas"; 1..6 | ForEach-Object { "$_ $(Tenta "e$_")" }; "certa travada: $(Tenta 'teste')"; Start-Sleep 65; "certa depois: $(Tenta 'teste')" }
-Nota '04b-janela' { $script:Ses = ''; Start-Process "$env:ProgramFiles\MaisDetect\Abrir-MaisDetect.cmd"; $w = Janela 60; "janela: $([bool]$w)"; Start-Sleep 5; Foto 'j1-senha'; Digitar 'teste'; Start-Sleep 1; Clicar 'Mostrar a senha'; Start-Sleep 1; Foto 'j2-mostrar'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 12; Foto 'j3-aberta'; Get-Content "$d\janela*.log" -Tail 20 -ErrorAction SilentlyContinue }
+  "== cinco erradas"; 1..6 | ForEach-Object { "$_ $(Tenta "e$_")" }; "certa travada: $(Tenta 'teste')"; Start-Sleep 65; "certa depois: $(Tenta 'teste')"
+  "== outra conta errando de proposito"; $c = New-Object Management.Automation.PSCredential('comum', (ConvertTo-SecureString $Pw -AsPlainText -Force))
+  [IO.File]::WriteAllText('C:\Users\Public\r\erra.ps1', "1..7 | ForEach-Object { try { `"`$_ `" + (Invoke-WebRequest '$U/api/entrar' -Method Post -Headers @{ 'X-MaisDetect' = '1'; 'X-MaisDetect-Senha' = `"z`$_`" } -Body '{}' -UseBasicParsing).Content } catch { `"`$_`" } } | Set-Content C:\Users\Public\r\erra.txt")
+  $p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\Users\Public\r\erra.ps1' -Credential $c -WorkingDirectory C:\Users\Public\r -PassThru; $null = $p.WaitForExit(60000); Get-Content C:\Users\Public\r\erra.txt; $t0 = Get-Date; "administrador continua entrando: $(Tenta 'teste' 'api/entrar') em $([int]((Get-Date) - $t0).TotalMilliseconds) ms"; Start-Sleep 5; Mostra-Logs '&Texto=senhas' }
+Nota '04b-janela' { $script:Ses = ''; if (-not (Janela 5)) { Start-Process "$env:PUBLIC\Desktop\Mais Detect.lnk" }; $w = Janela 60; "janela: $([bool]$w)"; Start-Sleep 5; Foto 'j1-senha'; Digitar 'teste'; Start-Sleep 1; Clicar 'Mostrar a senha'; Start-Sleep 1; Foto 'j2-mostrar'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 12; Foto 'j3-aberta'; Get-Content "$env:LOCALAPPDATA\MaisDetect\janela.log" -Tail 20 -ErrorAction SilentlyContinue }
 Nota '05-regra-74' { Get-Content "$d\registros\base-travadas.json" -ErrorAction SilentlyContinue; icacls $pool; Regra 74 $tNova; $t = Get-Date
   No-Site 'p74' ((Copia 'C:\md\dorme.exe' "$pool\normal.exe") + (Abre "$pool\normal.exe" '')); Pausado '*\normal.exe*'; "== instalador em C:\Windows\Temp como administrador continua rodando"; Copy-Item C:\md\terceiro.exe C:\Windows\Temp\instala-teste.exe; try { $p = Start-Process C:\Windows\Temp\instala-teste.exe -PassThru -WindowStyle Hidden; Start-Sleep 2; "rodou: $(-not $p.HasExited)"; $p.Kill() } catch { "NAO rodou: $_" }; Remove-Item C:\Windows\Temp\instala-teste.exe -Force -ErrorAction SilentlyContinue
   Espera 72 $t 100; Tem "$pool\normal.exe" }

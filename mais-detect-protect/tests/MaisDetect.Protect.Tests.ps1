@@ -2141,6 +2141,26 @@ Describe 'Envio ao SOC' {
             Get-MDSocCheckCode 'ABC' ('mdm_' + 'a' * 64) | Should -Be 'JFGI-KKJ2'
         }
     }
+    It 'O codigo de conferencia continua a vista depois de o SOC aceitar' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDSocConfigPath { Join-Path $TestDrive 'soc-envio.json' }
+            [IO.File]::WriteAllText((Join-Path $TestDrive 'soc-envio.json'), '{"Url":"https://10.0.0.1:9443","Cliente":"X","Aguardando":false,"Codigo":"JFGI-KKJ2"}')
+            $s = Get-MDSocStatus
+            $s.Codigo | Should -Be 'JFGI-KKJ2'; $s.Aguardando | Should -BeFalse
+        }
+    }
+    It 'Arquivo que e a propria trava: marca para sair uma vez, solta e confere' {
+        InModuleScope MaisDetect.Protect {
+            $script:MDRegistroPasta = ''
+            $a = Join-Path $TestDrive 'preso.tmp'; [IO.File]::WriteAllText($a, 'x')
+            $t = New-Object IO.FileStream($a, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            $script:some = 0
+            Mock Remove-Item { $script:some++ } -ParameterFilter { $LiteralPath -eq $a }
+            Mock Test-Path { $t.CanRead } -ParameterFilter { $LiteralPath -eq $a }
+            (Move-MDFileToQuarantine -Caminho $a -Dias 0 -SemMemoria -SemReinicio -Trava $t).Removido | Should -BeTrue
+            $script:some | Should -Be 1
+        }
+    }
     It 'Recusa endereco sem HTTPS, codigo cortado e falta da impressao digital' {
         { Connect-MDSoc -Url 'http://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin ('A' * 64) } | Should -Throw '*https*'
         { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo 'mds_123' -Pin ('A' * 64) } | Should -Throw '*incompleto*'

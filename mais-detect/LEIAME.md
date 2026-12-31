@@ -1,8 +1,10 @@
-# Mais Detect v0.35.5: pedido de senha mais claro
+# Mais Detect v0.35.6: revisão geral e teste em Windows de verdade
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Na 0.35.6: errar a senha 5 vezes trava por 1 minuto só a conta do Windows que errou, e o aviso diz qual foi. Antes, um programa errando de propósito travava também quem administra a máquina. Ao atualizar com a janela antiga aberta, a nova agora abre (a antiga impedia, e o instalador caía no navegador). A máquina ligada ao SOC pelo endereço mostra sempre o código de conferência, igual ao da ficha dela no SOC. A regra 77 pausa e avisa uma vez só por ataque, e o texto da regra 76 não sai mais com asteriscos no lugar da explicação.
 
 Na 0.35.5: todo pedido de senha ganhou "Mostrar a senha" e aviso de Caps Lock e Num Lock; a senha colada com espaço ou caractere invisível é aceita; a tela separa senha errada de falta de resposta; depois de 5 erros seguidos ela conta os segundos e, na tela de abrir, tenta de novo sozinha. Corrigido: com a máquina lenta, a janela podia voltar ao pedido de senha logo depois de a senha certa ser aceita. Os dois desinstaladores aceitam 5 tentativas e, depois de um erro, podem mostrar o que é digitado.
 

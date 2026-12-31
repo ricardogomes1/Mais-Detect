@@ -608,17 +608,17 @@ public partial class Painel : Window {
     // Com o Mais Detect parado, outro programa pode escutar na porta e mostrar um pedido de senha igual.
     public static string ChaveProva = "";
     void ConferirPainel() {
-        if (string.IsNullOrEmpty(ChaveProva)) return;
-        if (Provou()) return;
+        if (string.IsNullOrEmpty(ChaveProva)) RelerChave();
+        if (string.IsNullOrEmpty(ChaveProva) || Provou()) return;
         // Reinstalar troca a chave com a janela aberta: le de novo a pasta instalada, onde so administrador grava
-        RelerChave(); if (string.IsNullOrEmpty(ChaveProva) || Provou()) return;
+        RelerChave(); if (Provou()) return;
         Log("O programa que responde na porta do painel nao provou ser o Mais Detect.");
         throw new PainelEstranho("o programa que responde nesta porta não provou ser o Mais Detect. Feche esta janela e abra de novo. Se continuar, avise a equipe de segurança.");
     }
     void RelerChave() {
         try {
             string arq = System.IO.Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MaisDetect\\painel.json");
-            if (!File.Exists(arq)) { ChaveProva = ""; return; }
+            if (!File.Exists(arq)) return;   // quem ja teve chave continua exigindo a prova
             var c = J.Ler(File.ReadAllText(arq)); if (c["Porta"].S == new Uri(url).Port.ToString(CultureInfo.InvariantCulture)) ChaveProva = c["Chave"].S;
         } catch (Exception e) { Log("Chave do painel: " + e.Message); }
     }

@@ -8270,13 +8270,13 @@ function Move-MDToQuarantine {
         return [pscustomobject]@{ Removido = $false; Copia = ''; Sha256 = ''; NoReinicio = $false }
     }
     if ($dePool -and -not $trava) { Write-MDLog "Quarentena: retirando $Caminho sem segurar a pasta, que negou acesso." }
-    try { return (Move-MDFileToQuarantine -Caminho $Caminho -Dias $Dias -SoComCopia:$SoComCopia -SemMemoria:$SemMemoria -SemReinicio:$dePool) } finally { if ($trava) { $trava.Dispose() } }
+    try { return (Move-MDFileToQuarantine -Caminho $Caminho -Dias $Dias -SoComCopia:$SoComCopia -SemMemoria:$SemMemoria -SemReinicio:$dePool -Trava $trava) } finally { if ($trava) { $trava.Dispose() } }
 }
 
 function Move-MDFileToQuarantine {
     # Tira o arquivo do lugar. Devolve Removido, Copia, Sha256 e NoReinicio (só sai quando a máquina reiniciar).
     # -SoComCopia: se a cópia falhar, o arquivo fica onde está.
-    param([Parameter(Mandatory)][string]$Caminho, [int]$Dias = 30, [switch]$SoComCopia, [switch]$SemMemoria, [switch]$SemReinicio)
+    param([Parameter(Mandatory)][string]$Caminho, [int]$Dias = 30, [switch]$SoComCopia, [switch]$SemMemoria, [switch]$SemReinicio, [IDisposable]$Trava)
     $tam = [long]0; $criado = [datetime]::MinValue
     try { $fi = New-Object IO.FileInfo($Caminho); $tam = $fi.Length; $criado = $fi.CreationTime } catch { }
     $sha = ''
@@ -8298,12 +8298,15 @@ function Move-MDFileToQuarantine {
             if ($SoComCopia) { return [pscustomobject]@{ Removido = $false; Copia = ''; Sha256 = $sha; NoReinicio = $false } }
         }
     }
-    $removido = $false
+    $removido = $false; $marcado = $false
     for ($k = 0; $k -lt 6 -and -not $removido; $k++) {
-        try {
+        # Já marcado para sair: só espera. Apagar de novo, sem a trava, poderia pegar outro arquivo.
+        if (-not $marcado) { try {
             (Get-Item -LiteralPath $Caminho -Force -ErrorAction Stop).Attributes = [IO.FileAttributes]::Normal
             Remove-Item -LiteralPath $Caminho -Force -ErrorAction Stop
-        } catch { }
+            # Quando a trava é o próprio arquivo, o Windows antigo só some com ele depois que ela solta. A exclusão já está marcada no arquivo certo.
+            if ($Trava -and $Trava.Name -ieq $Caminho) { $marcado = $true; $Trava.Dispose() }
+        } catch { } }
         $removido = -not (Test-Path -LiteralPath $Caminho)
         if (-not $removido) { Start-Sleep -Milliseconds 500 }
     }
@@ -10602,6 +10605,8 @@ function Invoke-MDProcessRule {
             if ($pr.Certo -and [string]$Processo.Pai -notmatch '(?i)(^|\\)net1?(\.exe)?$') { $quem = [int]$Processo.PaiPid }
             [void](Invoke-MDRuleHit -Regra 77 -Policy $Policy -Estado $Estado -Texto "$($pr.Nomes.Count) serviços e programas de banco, backup ou antivírus parados em 5 minutos" -Detalhe "Parados: $((@($pr.Nomes | Select-Object -First 12)) -join ', '). É o que o ransomware faz logo antes de criptografar." `
                     -Usuario ([string]$Processo.Usuario) -ProcessId $quem -Chave 'paradas' -Silencio 30)
+            # Já respondeu: o próximo serviço parado não gera outro aviso e outra pausa do mesmo programa
+            if ($pr.Certo) { $Estado['Paradas'].Clear() }
         }
     } catch { Write-MDLog "Regra 77: $($_.Exception.Message)" }
     $d = Test-MDProcessRule -Processo $Processo -LsassPid $Estado.LsassPid
@@ -11030,7 +11035,7 @@ function Invoke-MDAnonymousMinute {
     foreach ($k in $script:MDReforcoAnonimo) {
         $h = $script:MDHardening[$k]
         if ([bool](Invoke-MDHardeningStep $h 'Testar')) { continue }
-        $par = @{ Regra = 76; Policy = $Policy; Estado = $Estado; Texto = "o Windows estava aceitando acesso sem senha: $($h.Descricao)"; Chave = "reforco|$k"; Silencio = 10080 }
+        $par = @{ Regra = 76; Policy = $Policy; Estado = $Estado; Texto = "o Windows estava aceitando acesso sem senha. O que voltou ao normal: $(([string]$h.Descricao).TrimEnd('.'))"; Chave = "reforco|$k"; Silencio = 10080 }
         # Já mudou uma vez e a pessoa desfez (ou outro programa voltou): não insiste, só avisa.
         if ($ja -notcontains $k) {
             $par['Detalhe'] = 'Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.'
@@ -15310,7 +15315,8 @@ function Connect-MDSoc {
     $nomeCli = [string](Get-MDField $j 'Cliente')
     if ($espera) { $nomeCli = $Cliente }
     $cfg = [pscustomobject]@{ Url = $Url; Pin = $Pin.ToUpperInvariant(); Chave = $chave; Guid = $guid; Maquina = $env:COMPUTERNAME; Cliente = $nomeCli; LigadoEm = (Get-Date).ToString('o'); Aguardando = $espera; Codigo = '' }
-    if ($espera) { $cfg.Codigo = Get-MDSocCheckCode $cfg.Pin $chave }
+    # Só com o endereço, o certificado é aceito na primeira vez: o código deixa conferir com a ficha da máquina no SOC, mesmo depois de aceita.
+    if ($soEndereco) { $cfg.Codigo = Get-MDSocCheckCode $cfg.Pin $chave }
     Save-MDSocConfig $cfg
     [IO.File]::WriteAllText($arqId, "$guid|$env:COMPUTERNAME")
     # O erro da ligação anterior não vale mais; a fila continua de onde parou.
@@ -15415,7 +15421,7 @@ function Get-MDSocStatus {
     $o = [pscustomobject]@{ Ligado = $false; Cliente = ''; Url = ''; UltimoOk = ''; Erro = ''; Aguardando = $false; Codigo = ''; RecusarAcoes = $false }
     $arq = Get-MDSocConfigPath
     if (-not (Test-Path -LiteralPath $arq)) { return $o }
-    try { $c = [IO.File]::ReadAllText($arq) | ConvertFrom-Json; $o.Ligado = $true; $o.Cliente = [string](Get-MDField $c 'Cliente'); $o.Url = [string]$c.Url; $o.RecusarAcoes = [bool](Get-MDField $c 'RecusarAcoes'); if (Get-MDField $c 'Aguardando') { $o.Aguardando = $true; $o.Codigo = [string](Get-MDField $c 'Codigo') } } catch { $o.Erro = 'Configuração ilegível.'; return $o }
+    try { $c = [IO.File]::ReadAllText($arq) | ConvertFrom-Json; $o.Ligado = $true; $o.Cliente = [string](Get-MDField $c 'Cliente'); $o.Url = [string]$c.Url; $o.RecusarAcoes = [bool](Get-MDField $c 'RecusarAcoes'); $o.Aguardando = [bool](Get-MDField $c 'Aguardando'); $o.Codigo = [string](Get-MDField $c 'Codigo') } catch { $o.Erro = 'Configuração ilegível.'; return $o }
     $e = New-MDSocState
     $o.UltimoOk = $e.UltimoOk; $o.Erro = $e.Erro
     return $o

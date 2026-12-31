@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.35.5'
+$VersaoAgente = '0.35.6'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -124,7 +124,7 @@ function New-AtalhoPainel([string]$Janela, [string]$Endereco) {
     "[InternetShortcut]`r`nURL=$Endereco`r`n" | Set-Content -Path $url -Encoding ASCII
     return $url
 }
-# Fecha as janelas próprias abertas (só na desinstalação: elas seguram arquivos da pasta)
+# Fecha as janelas próprias abertas: elas seguram arquivos da pasta e, na atualização, a antiga aberta impede a nova de abrir
 function Stop-JanelaPainel {
     $filtro = { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*MaisDetect.Janela.ps1*' }
     $ids = @()
@@ -520,6 +520,8 @@ if ($Instalar) {
     # Para a versão que estiver rodando (tarefa e janelas abertas), senão ela segura a porta e o painel antigo continua aparecendo
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
     Stop-PainelAntigo $cfg.Porta
+    # Instalação silenciosa não abre janela nenhuma: lá a que está aberta fica, e avisa que há versão nova
+    if (-not $SemNavegador) { Stop-JanelaPainel }
     Start-Sleep -Seconds 2
     # Autoproteção: guarda primeiro a versão nova, para os vigias que já rodam aqui não devolverem a antiga
     $protNovo = Find-ProtectDir
@@ -2755,7 +2757,7 @@ function htmlSoc(){
  const s=(st&&st.Soc)||{};let h=`${socMsg}<div class="box"><h3>Mais Detect SOC</h3>`;
  if(s.Isolada)h=`<div class="aviso er"><b>Esta máquina está fora da rede</b><span class="det">Isolada pela equipe do SOC (${esc(s.IsoladaPor)}). Volta sozinha em ${esc(fmt(s.Isolada))}.</span><p style="margin-bottom:0"><button id="socVoltar" ${socOcup?'disabled':''}>Voltar à rede agora</button></p></div>`+h;
  if(!s.Ligado)h+=`<p class="det">Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Ela entra no cliente com o nome dado na instalação.</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="text" id="socEnd" aria-label="Endereço do SOC" placeholder="Exemplo: 200.10.20.30" value="${esc(socEnd)}" ${socOcup?'disabled':''} style="width:280px"><button class="pri" id="socLigar" ${socOcup?'disabled':''}>${socOcup?'Ligando...':'Ligar ao SOC'}</button></div>`;
- else h+=`<div class="kv"><div>Endereço</div><div>${esc(s.Url.replace('https://',''))}</div><div>Cliente</div><div>${esc(s.Cliente||'-')}</div><div>Situação</div><div>${s.Erro?'Sem enviar: '+esc(s.Erro):s.Aguardando?'Esperando a equipe do SOC aceitar. Código para conferir: <b>'+esc(s.Codigo)+'</b>':s.UltimoOk?'Enviando. Último envio em '+esc(fmt(s.UltimoOk)):'Ligado, primeiro envio em até 1 minuto'}</div></div><p style="margin-bottom:0"><button id="socSair" ${socOcup?'disabled':''}>${socOcup?'Aguarde...':'Desligar do SOC'}</button> <label style="margin-left:12px"><input type="checkbox" id="socAcoes" ${s.RecusarAcoes?'':'checked'} ${socOcup?'disabled':''}> Aceitar ações pedidas pelo SOC</label></p>`;
+ else h+=`<div class="kv"><div>Endereço</div><div>${esc(s.Url.replace('https://',''))}</div><div>Cliente</div><div>${esc(s.Cliente||'-')}</div><div>Situação</div><div>${s.Erro?'Sem enviar: '+esc(s.Erro):s.Aguardando?'Esperando a equipe do SOC aceitar':s.UltimoOk?'Enviando. Último envio em '+esc(fmt(s.UltimoOk)):'Ligado, primeiro envio em até 1 minuto'}</div>${s.Codigo?`<div>Código de conferência</div><div><b>${esc(s.Codigo)}</b> <span class="det">igual ao da ficha desta máquina no SOC</span></div>`:''}</div><p style="margin-bottom:0"><button id="socSair" ${socOcup?'disabled':''}>${socOcup?'Aguarde...':'Desligar do SOC'}</button> <label style="margin-left:12px"><input type="checkbox" id="socAcoes" ${s.RecusarAcoes?'':'checked'} ${socOcup?'disabled':''}> Aceitar ações pedidas pelo SOC</label></p>`;
  return h+'</div>';
 }
 function ligarSoc(){
@@ -4084,28 +4086,59 @@ $NavegadorAntigoHtml = @'
 </div></body></html>
 '@
 
-$script:FalhasSenha = 0
-$script:SenhaBloqueadaAte = [datetime]::MinValue
-$script:UltimaFalhaSenha = [datetime]::MinValue
+# Conta do Windows do programa que fez o pedido, pela porta de onde ele veio. '' = não deu para saber.
+function Get-ContaPedido($req) {
+    try {
+        $de = $req.RemoteEndPoint; $para = $req.LocalEndPoint; $id = 0
+        foreach ($l in @(& "$env:windir\System32\netstat.exe" -ano 2>$null)) {
+            $c = "$l".Trim() -split '\s+'
+            if ($c.Count -lt 5 -or $c[0] -ne 'TCP' -or -not $c[1].EndsWith(":$($de.Port)") -or -not $c[2].EndsWith(":$($para.Port)")) { continue }
+            if ([int]$c[4] -gt 4) { $id = [int]$c[4]; break }
+        }
+        if ($id -eq 0) { return '' }
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -OperationTimeoutSec 5 -ErrorAction Stop
+        return [string](Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec 5 -ErrorAction Stop).Sid
+    } catch { return '' }
+}
+
+# Confere a senha do pedido. Cinco erros seguidos fazem esperar 1 minuto, mas só a conta do Windows que errou: um vírus
+# errando de propósito em outra conta não tranca quem administra a máquina. O contador é um só para todas as telas.
+# Devolve Ok, Espera (segundos) e Falhas.
+function Test-SenhaPedido($req) {
+    $r = @{ Ok = $false; Espera = 0; Falhas = 0 }
+    $t = $sync.Travas
+    $conta = $null
+    # Só procura a conta quando alguém errou: a senha certa de primeira não espera por isso
+    if ($t.Count -gt 0) {
+        $conta = "c$(Get-ContaPedido $req)"
+        $v = $t[$conta]
+        if ($v) { $falta = [Math]::Ceiling(($v.Ate - (Get-Date)).TotalSeconds); if ($falta -gt 0) { $r.Espera = [int]$falta; return $r } }
+    }
+    if (Test-SenhaDesinstalar ([Uri]::UnescapeDataString("$($req.Headers['X-MaisDetect-Senha'])"))) { if ($conta) { $t.Remove($conta) }; $r.Ok = $true; return $r }
+    if (-not $conta) { $conta = "c$(Get-ContaPedido $req)" }
+    [Threading.Monitor]::Enter($t.SyncRoot)
+    try {
+        $agora = Get-Date
+        $v = $t[$conta]
+        # Erro antigo não soma com o de agora
+        if (-not $v -or ($agora - $v.Ultima).TotalMinutes -gt 10) { $v = @{ Falhas = 0; Ate = [datetime]::MinValue; Ultima = $agora }; $t[$conta] = $v }
+        $v.Ultima = $agora
+        $v.Falhas++
+        $r.Falhas = $v.Falhas
+        if ($v.Falhas -ge 5) { $v.Falhas = 0; $v.Ate = $agora.AddMinutes(1); $r.Espera = 60; $sync.SenhasErradas = $conta.Substring(1) + '|' }
+        foreach ($k in @($t.Keys)) { if (($agora - $t[$k].Ultima).TotalMinutes -gt 10) { $t.Remove($k) } }
+    } finally { [Threading.Monitor]::Exit($t.SyncRoot) }
+    return $r
+}
+
 # O painel abre sem senha, então qualquer programa desta máquina consegue chamá-lo. O que desliga ou enfraquece a
 # proteção pede a senha de desinstalação (vem no cabeçalho). "SENHA:" no começo da mensagem faz a página perguntar.
 function Assert-SenhaPainel($req) {
-    $falta = [Math]::Ceiling(($script:SenhaBloqueadaAte - (Get-Date)).TotalSeconds)
-    if ($falta -gt 0) { throw "Foram 5 senhas erradas seguidas. Tente de novo em $falta segundos: até lá nem a senha certa entra." }
-    $s = "$($req.Headers['X-MaisDetect-Senha'])"
-    if (-not $s) { throw 'SENHA:Digite a senha de desinstalação para continuar.' }
-    if (Test-SenhaDesinstalar ([Uri]::UnescapeDataString($s))) { $script:FalhasSenha = 0; return }
-    # Erro antigo não soma com o de agora
-    if (((Get-Date) - $script:UltimaFalhaSenha).TotalMinutes -gt 10) { $script:FalhasSenha = 0 }
-    $script:UltimaFalhaSenha = Get-Date
-    $script:FalhasSenha++
-    if ($script:FalhasSenha -ge 5) {
-        $script:FalhasSenha = 0
-        $script:SenhaBloqueadaAte = (Get-Date).AddMinutes(1)
-        Add-EventoExterno 'Alerta' 'Senha errada no painel' 'Cinco senhas de desinstalação erradas seguidas.'
-        throw 'Foram 5 senhas erradas seguidas. Tente de novo em 60 segundos: até lá nem a senha certa entra.'
-    }
-    throw "SENHA:Senha incorreta (tentativa $($script:FalhasSenha) de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."
+    if (-not "$($req.Headers['X-MaisDetect-Senha'])") { throw 'SENHA:Digite a senha de desinstalação para continuar.' }
+    $r = Test-SenhaPedido $req
+    if ($r.Ok) { return }
+    if ($r.Espera -gt 0) { throw "Foram 5 senhas erradas seguidas. Tente de novo em $($r.Espera) segundos: até lá nem a senha certa entra." }
+    throw "SENHA:Senha incorreta (tentativa $($r.Falhas) de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."
 }
 
 # Com a senha para abrir desligada, todo pedido que muda algo pede a senha. Ficam livres só os que não mudam a proteção
@@ -5495,7 +5528,7 @@ $Recepcao = {
         Set-Item -Path function:Test-SenhaDesinstalar -Value ([scriptblock]::Create($d.TestSenha))
         # Ligar ou desligar a senha para abrir: a configuração é a mesma do laço principal, não uma cópia
         $cfg = $d.Cfg; $ArqConfig = $d.ArqConfig
-        $script:FalhasSenha = 0; $script:SenhaBloqueadaAte = [datetime]::MinValue; $script:UltimaFalhaSenha = [datetime]::MinValue; $script:SemRegistro = @()
+        $script:SemRegistro = @()
         foreach ($n in @($d.Funcoes.Keys)) { Set-Item -Path "function:$n" -Value ([scriptblock]::Create($d.Funcoes[$n])) }
     }
     # Trabalho que demora roda à parte e responde sozinho, sem passar pela fila do laço principal nem segurar as outras telas.
@@ -5543,7 +5576,6 @@ $Recepcao = {
         return $o
     }
     $rsaProva = $null
-    $trava = @{ Falhas = 0; Ate = [datetime]::MinValue; Ultima = [datetime]::MinValue }
     function Test-Sessao($req) {
         $ch = "$($req.Headers['X-MaisDetect-Sessao'])"
         if (-not $ch) { $ck = $req.Cookies['mdsessao']; if ($ck) { $ch = "$($ck.Value)" } }
@@ -5560,20 +5592,15 @@ $Recepcao = {
         $req = $ctx.Request
         if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; return }
         $agora = Get-Date
-        # "Espera" faz a tela aguardar e tentar de novo sozinha, com a senha que já foi digitada
-        $falta = [Math]::Ceiling(($trava.Ate - $agora).TotalSeconds)
-        if ($falta -gt 0) { Enviar $ctx 200 'application/json; charset=utf-8' ('{"Ok":false,"Espera":' + $falta + ',"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}'); return }
         if (-not "$($req.Headers['X-MaisDetect-Senha'])") { Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"A senha não chegou ao Mais Detect. Digite de novo."}'; return }
-        if (-not (Test-SenhaDesinstalar ([Uri]::UnescapeDataString("$($req.Headers['X-MaisDetect-Senha'])")))) {
-            if (($agora - $trava.Ultima).TotalMinutes -gt 10) { $trava.Falhas = 0 }
-            $trava.Ultima = $agora
-            $trava.Falhas++
-            $qual = $trava.Falhas
-            if ($trava.Falhas -ge 5) { $trava.Falhas = 0; $trava.Ate = $agora.AddMinutes(1); $sync.SenhasErradas = [int]$sync.SenhasErradas + 1 }
-            Enviar $ctx 200 'application/json; charset=utf-8' ('{"Ok":false,"Mensagem":"Senha incorreta (tentativa ' + $qual + ' de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}')
+        $r = Test-SenhaPedido $req
+        if (-not $r.Ok) {
+            # "Espera" faz a tela aguardar e tentar de novo sozinha, com a senha que já foi digitada
+            if ($r.Espera -gt 0 -and $r.Falhas -eq 0) { $txt = '{"Ok":false,"Espera":' + $r.Espera + ',"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}' }
+            else { $txt = '{"Ok":false,"Mensagem":"Senha incorreta (tentativa ' + $r.Falhas + ' de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}' }
+            Enviar $ctx 200 'application/json; charset=utf-8' $txt
             return
         }
-        $trava.Falhas = 0
         foreach ($k in @($sync.Sessoes.Keys)) { $v = $sync.Sessoes[$k]; if ($v -and ($agora - $v.Uso).TotalMinutes -gt 10) { $sync.Sessoes.Remove($k) } }
         $b = New-Object byte[] 32
         $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
@@ -5790,9 +5817,10 @@ $script:ChaveProva = $null
 function Start-Recepcao {
     if ($null -eq $script:ChaveProva) { $script:ChaveProva = Get-ChaveProva }
     if (-not $sync.Sessoes) { $sync.Sessoes = [hashtable]::Synchronized(@{}) }
+    if (-not $sync.Travas) { $sync.Travas = [hashtable]::Synchronized(@{}) }
     $sync.SemSenha = ($cfg.SenhaAbrir -eq $false)   # só o não escrito desliga: valor estranho no arquivo mantém a senha
     $funcoes = @{}
-    foreach ($n in 'Invoke-SenhaAbrirPainel', 'Assert-SenhaPainel', 'Read-Corpo', 'Add-EventoExterno') { $funcoes[$n] = (Get-Item -LiteralPath "function:$n").ScriptBlock.ToString() }
+    foreach ($n in 'Invoke-SenhaAbrirPainel', 'Get-ContaPedido', 'Test-SenhaPedido', 'Assert-SenhaPainel', 'Read-Corpo', 'Add-EventoExterno') { $funcoes[$n] = (Get-Item -LiteralPath "function:$n").ScriptBlock.ToString() }
     $dados = @{ Prova = $script:ChaveProva; Cfg = $cfg; ArqConfig = $ArqConfig; Funcoes = $funcoes; Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
         Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
         ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); LigaSoc = $LigaSoc.ToString(); DirDados = $DirDados; Log = (Join-Path $DirDados 'maisdetect.log') }
@@ -6233,7 +6261,11 @@ try {
                     $recepcoes[$ir] = Start-Recepcao
                 }
             }
-            if ([int]$sync.SenhasErradas -gt 0) { $sync.SenhasErradas = 0; Add-EventoExterno 'Alerta' 'Senha errada no painel' 'Cinco senhas erradas seguidas ao abrir o Mais Detect.' }
+            if ($sync.SenhasErradas) {
+                $sidErrou = "$($sync.SenhasErradas)".TrimEnd('|'); $sync.SenhasErradas = ''; $quemErrou = 'conta não identificada'
+                if ($sidErrou) { $quemErrou = "conta $sidErrou"; try { $quemErrou = 'conta ' + (New-Object Security.Principal.SecurityIdentifier($sidErrou)).Translate([Security.Principal.NTAccount]).Value } catch {} }
+                Add-EventoExterno 'Alerta' 'Senha errada no painel' "Cinco senhas erradas seguidas no Mais Detect, por um programa da $quemErrou. Se não foi a sua equipe, há um programa tentando entrar."
+            }
             try { Write-RegistrosPendentes } catch {}
             if ($RedeOk) { try { Test-RedeConcluida } catch {} }
             if ($LimpezaOk) { try { Test-LimpezaConcluida } catch {} }
