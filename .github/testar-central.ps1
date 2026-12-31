@@ -10,7 +10,7 @@ function Pega($r, $corpo, $tok) {
   if ($corpo) { $a.Method = 'Post'; $a.Body = [Text.Encoding]::UTF8.GetBytes($corpo); $a.ContentType = 'application/json' }
   try { $x = Invoke-WebRequest @a; "$([int]$x.StatusCode) $(([string]$x.Content).Substring(0, [Math]::Min(300, ([string]$x.Content).Length)))" }
   catch { $k = $_.Exception.Response; if ($k) { "$([int]$k.StatusCode)" } else { "SEM RESPOSTA $_" } } }
-function Entra($s) { "login: $(Pega '/api/login' "{`"Senha`":`"$s`"}")" }
+function Entra($s) { $corpo = '{"Senha":"' + $s + '"}'; "login: " + (Pega '/api/login' $corpo) }
 # Digita numa janela de console de verdade: Read-Host -AsSecureString nao le entrada redirecionada
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type 'using System;using System.Runtime.InteropServices;public static class Jan{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();}'
