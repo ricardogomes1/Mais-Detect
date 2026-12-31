@@ -1,0 +1,20 @@
+convite com o servico ligado: 32
+
+C:\ProgramData\MaisDetectSOC\soc.db NT SERVICE\MaisDetectSOC:(I)(M)
+C:\ProgramData\MaisDetectSOC\soc.db-shm NT SERVICE\MaisDetectSOC:(I)(M)
+C:\ProgramData\MaisDetectSOC\soc.db-wal NT SERVICE\MaisDetectSOC:(I)(M)
+conta: maria 31/12 18:07
+servidor atrasado 3 h: 12/31/2026 15:07:45
+codigo inventado: {"Erro":"O código do celular não confere. Use a entrada mais nova do Mais Detect SOC no aplicativo e compare a hora. Este servidor marca 15:07:45 de 31/12, fuso +00:00."}
+
+primeiro: {"Erro":"A hora deste servidor está 3 h atrasada em relação ao celular. Para confirmar, espere aparecer o próximo código e digite."}
+
+seguinte: ENTROU
+aviso em Sistema: 3 h 1 min atrasada
+agora: 12/31/2026 15:08:48
+entrar com a hora errada: ENTROU
+hora certa: 12/31/2026 18:09:50 ENTROU []
+
+
+
+(126 s)
