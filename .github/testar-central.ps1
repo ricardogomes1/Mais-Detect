@@ -8,7 +8,7 @@ function Pega($r, $corpo, $tok) {
   $a = @{ Uri = "$C$r"; UseBasicParsing = $true; TimeoutSec = 30; WebSession = $W; Headers = @{ 'X-MaisDetect' = '1' } }
   if ($tok) { $a.Headers['Authorization'] = "Bearer $tok" }
   if ($corpo) { $a.Method = 'Post'; $a.Body = [Text.Encoding]::UTF8.GetBytes($corpo); $a.ContentType = 'application/json' }
-  try { $x = Invoke-WebRequest @a; "$([int]$x.StatusCode) $(([string]$x.Content).Substring(0, [Math]::Min(300, ([string]$x.Content).Length)))" }
+  try { $x = Invoke-WebRequest @a; "$([int]$x.StatusCode) $(([string]$x.Content).Substring(0, [Math]::Min(900, ([string]$x.Content).Length)))" }
   catch { $k = $_.Exception.Response; if ($k) { "$([int]$k.StatusCode)" } else { "SEM RESPOSTA $_" } } }
 function Entra($s) { $corpo = '{"Senha":"' + $s + '"}'; "login: " + (Pega '/api/login' $corpo) }
 # Digita numa janela de console de verdade: Read-Host -AsSecureString nao le entrada redirecionada
