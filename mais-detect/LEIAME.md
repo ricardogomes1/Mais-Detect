@@ -1,8 +1,18 @@
-# Mais Detect v0.36.0: regras novas contra minerador, vírus e ransomware
+# Mais Detect v0.37.0: regras novas contra minerador, vírus e ransomware
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
+
+Novo na 0.37.0, segunda parte da lista aprovada (16 regras e 4 recursos). As regras vêm em Observar, menos a 87:
+
+- **Ransomware:** programa relendo e regravando muitos arquivos (84), criptografia lenta, conferida numa amostra de documentos 6 vezes por dia (85), antivírus isolado pelo firewall ou congelado (86), programa novo nas pastas que todas as máquinas executam (87, em Ativado), dados compactados com senha (88) e máquinas virtuais do Hyper-V desligadas em sequência (89).
+- **Mineração:** Windows Update derrubado junto (92), CPU constante com uma conexão fixa por 1 hora (93) e placa de vídeo minerando (94, só onde o Windows informa o uso da placa).
+- **Vírus e invasão:** serviço que já existia trocado (101), código escondido no registro (102), DLL trocada ao lado de programa bom (103), conteúdo malicioso no PowerShell (104, precisa do PowerShell 5), acesso remoto liberado escondido (105), conta criada e feita administradora (106) e programa nunca visto no servidor (107, começa 14 dias depois de instalar).
+- **Exame da memória (114):** uma vez por dia, às 2 h ou na hora escolhida na tela Regras, e também quando um programa levanta suspeita. Só pausa programa sem assinatura com família confirmada; dentro de programa assinado, avisa. Precisa de Windows de 64 bits.
+- **Vacina entre as máquinas (115):** o arquivo retirado com certeza de uma máquina é procurado e impedido nas outras do mesmo cliente, sempre com cópia e Desfazer. Restaurar na máquina de origem tira o arquivo da lista. Precisa da Central 0.5.0.
+- **Listas atualizadas sozinhas (116):** famílias de malware, drivers perigosos e extensões de ransomware, toda semana, direto do GitHub (codeload.github.com). Só troca se tudo baixar, compilar e não acusar nenhum programa do Windows. A lista de endereços de mineração continua vindo com cada versão.
+- **Proteções extras do Defender (117):** só onde ele é o antivírus ativo. Bloqueia roubo de senha, driver perigoso, reinício em modo de segurança, script que abre programa baixado e programa vindo de e-mail; a proteção avançada contra ransomware só registra, porque pode barrar programa pouco conhecido. O que o administrador ou a política já escolheu não muda. Sai na desinstalação.
 
 Novo na 0.36.0, primeira parte da lista aprovada (11 regras e 8 recursos):
 
