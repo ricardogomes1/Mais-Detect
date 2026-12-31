@@ -63,10 +63,13 @@ func (s *SOC) apiVarias(w http.ResponseWriter, r *http.Request, u *sessao) {
 		erro(w, 409, "Nenhuma dessas máquinas está conectada e aceitando ações do SOC.")
 		return
 	}
-	if !u.confirmado() {
+	if sempre := pedeSempre(p.Tipo, &p.Par); sempre || !u.confirmado() {
 		if av := s.confirmarCelular(u, ipDe(r), p.Codigo); av != "" {
 			erro(w, 403, av)
 			return
+		}
+		if sempre {
+			u.conf.Store(0)
 		}
 	}
 	lote, feitas := int64(0), 0

@@ -1,8 +1,15 @@
-# Mais Detect Central v0.4.1
+# Mais Detect Central v0.4.2
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
+
+Novo na 0.4.2:
+
+- No próprio servidor, o painel só abre sem senha para administrador do Windows. Os outros usuários da Área de Trabalho Remota, e programas de outras contas, passam a precisar da senha.
+- Uma máquina com internet lenta não segura mais as outras: os envios chegam ao mesmo tempo.
+- O arquivo de análise não troca mais o resultado de máquina que já envia pela instalação: o dela aparece com "(análise)" no nome.
+- A lista de clientes é gravada de uma vez e tem cópia, para não se perder numa queda de energia.
 
 Novo na 0.4.1:
 
@@ -85,13 +92,14 @@ Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e confi
 
 | Como o painel é aberto | Pede senha? |
 |---|---|
-| No próprio servidor, por `http://localhost:8800` | Não |
+| No próprio servidor, por `http://localhost:8800`, com um administrador do Windows | Não |
+| No próprio servidor, com outro usuário | Sim |
 | Pela internet (só existe com `PainelNaInternet`) | Sim, sempre |
 | Por túnel ou proxy que aponte para a porta 8800 | Sim, sempre |
 
 O envio das máquinas não mudou: cada uma continua usando o token do cliente.
 
-**Atenção:** sem a senha, qualquer pessoa que entre nesse servidor, inclusive um usuário comum da Área de Trabalho Remota, consegue abrir a Central, ver os clientes e excluir. Se outras pessoas usam o servidor, volte a pedir a senha também nele: `Instalar-Central.ps1 -ComSenha`. A escolha fica guardada nas próximas atualizações. Para tirar de novo, ponha `"SenhaNoServidor": false` no `config.json` e reinicie a Central.
+Para outros usuários do servidor entrarem, um administrador define a senha com `Servidor-Central.ps1 -DefinirSenha`. Para pedir a senha também aos administradores: `Instalar-Central.ps1 -ComSenha`. A escolha fica guardada nas próximas atualizações. Para tirar de novo, ponha `"SenhaNoServidor": false` no `config.json` e reinicie a Central.
 
 ## O painel
 

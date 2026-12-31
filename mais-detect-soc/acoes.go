@@ -551,6 +551,11 @@ func (s *SOC) confirmarCelular(u *sessao, ip, cod string) string {
 	return aviso
 }
 
+// Ação forte, e também desligar uma regra, pede um código novo sempre, mesmo que a pessoa tenha confirmado outra há pouco.
+func pedeSempre(tipo string, p *params) bool {
+	return acoes[tipo].nivel == nForte || tipo == "regra" && p.Estagio == "Desligado"
+}
+
 func (u *sessao) confirmado() bool {
 	return time.Now().UnixMilli()-u.conf.Load() < confirmaVale.Milliseconds()
 }
@@ -599,13 +604,13 @@ func (s *SOC) apiNovaOrdem(w http.ResponseWriter, r *http.Request, u *sessao) {
 				erro(w, 400, "Escreva o motivo.")
 				return
 			}
-			if t.nivel == nForte || !u.confirmado() {
+			if pedeSempre(p.Tipo, &p.Par) || !u.confirmado() {
 				if av := s.confirmarCelular(u, ip, p.Codigo); av != "" {
 					erro(w, 403, av)
 					return
 				}
 			}
-			if t.nivel == nForte {
+			if pedeSempre(p.Tipo, &p.Par) {
 				u.conf.Store(0) // o código de uma ação forte vale só para ela
 			}
 		}

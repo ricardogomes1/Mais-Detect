@@ -1,0 +1,44 @@
+name: teste-soc
+on:
+  push:
+    branches: ['claude/teste-windows']
+    paths: ['mais-detect-soc/**', 'mais-detect-central/**', '.github/testar-soc.ps1', '.github/testar-central.ps1', '.github/workflows/teste-soc.yml']
+permissions:
+  contents: write
+jobs:
+  instalar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        caso: [central, acesso, soc]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mais-detect-soc/go.mod
+          cache-dependency-path: mais-detect-soc/go.sum
+      - name: Montar o SOC
+        shell: bash
+        run: |
+          mkdir soc && cp mais-detect-soc/pacote/* soc/ && cd mais-detect-soc
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o ../soc/MaisDetectSOC.exe .
+          CGO_ENABLED=0 go build -o ../soc/simula.exe ./simula
+          go test -short .
+      - name: Instalar e observar
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 40
+        run: if ('${{ matrix.caso }}' -eq 'central') { .\.github\testar-central.ps1 } else { .\.github\testar-soc.ps1 -Caso ${{ matrix.caso }} }
+      - name: Guardar resultado
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/res" && cp -r saida/* "$RUNNER_TEMP/res/"
+          mkdir "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g" && git init -q && git config core.autocrlf false
+          git config user.name teste && git config user.email teste@example.invalid
+          git checkout -q -b "claude/teste-resultado-${{ matrix.os }}-${{ matrix.caso }}"
+          cp -r "$RUNNER_TEMP/res" resultado && git add -A && git commit -qm "Resultado ${{ matrix.os }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD

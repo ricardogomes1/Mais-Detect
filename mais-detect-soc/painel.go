@@ -526,8 +526,9 @@ func (s *SOC) apiMaquina(w http.ResponseWriter, r *http.Request, u *sessao) {
 	s.mu.RLock()
 	m := s.maqs[id]
 	var mr maqResp
+	cod := ""
 	if m != nil {
-		mr = s.paraResp(m)
+		mr, cod = s.paraResp(m), m.codigo
 	}
 	s.mu.RUnlock()
 	if m == nil {
@@ -562,7 +563,7 @@ func (s *SOC) apiMaquina(w http.ResponseWriter, r *http.Request, u *sessao) {
 			casos = append(casos, i)
 		}
 	}
-	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev, "Ordens": s.paraTela(ords), "Normal": s.normal(id), "Incidentes": casos})
+	responde(w, 200, map[string]any{"Maquina": mr, "Estado": json.RawMessage(est), "EstadoEm": em, "Medidas": med, "Eventos": ev, "Ordens": s.paraTela(ords), "Normal": s.normal(id), "Incidentes": casos, "Codigo": cod})
 }
 
 type evResp struct {

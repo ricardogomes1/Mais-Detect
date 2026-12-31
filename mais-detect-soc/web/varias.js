@@ -5,7 +5,8 @@
 async function pedirVarias(a) {
   const cs = await api("clientes"), conf = (await api("avisos").catch(() => ({}))).Confirmado;
   const q = el("select", { class: "cp" }, el("option", { value: "0" }, "Todos os clientes, " + plural(cs.reduce((n, c) => n + c.Maquinas, 0), "máquina", "máquinas")), cs.map(c => el("option", { value: c.Id }, c.Nome + ", " + plural(c.Maquinas, "máquina", "máquinas")))); q.value = a.cliente || "0";
-  const [mo, lmo] = campo("Motivo", { maxlength: "300", placeholder: "Fica no registro da ação" }), [co, lco] = campo("Código do seu celular", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", class: "cp codigo" }); lco.hidden = conf;
+  const [mo, lmo] = campo("Motivo", { maxlength: "300", placeholder: "Fica no registro da ação" }), [co, lco] = campo("Código do seu celular", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", class: "cp codigo" });
+  const pede = () => { lco.hidden = conf && !(a.sempre && a.sempre()); }; pede(); if (a.sempre) a.corpo.addEventListener("change", pede);
   const d = janela(a.titulo, el("div", {}, a.itens && el("ul", {}, a.itens.map(i => el("li", {}, i))), a.corpo, !a.maquinas && el("label", {}, "Onde", q), lmo, lco), [{ t: "Cancelar" }, { t: a.botao, c: a.classe || "p", i: ICORDEM[a.tipo], f: async () => {
     const par = a.par(), ms = a.maquinas ? a.maquinas() : [];
     if (mo.value.trim().length < 3) { mo.focus(); throw new Error("Escreva o motivo."); }
@@ -48,26 +49,38 @@ async function telaIps(_, primeira, vale) {
 
 // ---- regras
 const LETRA = { A: ["ok", "Ativado"], O: ["in", "Observar"], D: ["al", "Desligado"] };
-let cliRegra = "";
+let cliRegra = "", filtroRegra = "";
 async function telaRegras(_, primeira, vale) {
   const [r, cs] = await Promise.all([api("regras" + (cliRegra ? "?cliente=" + cliRegra : "")), api("clientes")]); if (!vale()) return;
   caminho(["Regras"]);
   const sabe = r.Maquinas.filter(m => m.Regras);
   const s = el("select", { class: "cp", "aria-label": "Cliente", onchange: () => { cliRegra = s.value; s.blur(); refaz(false); } }, el("option", { value: "" }, "Todos os clientes"), cs.map(c => el("option", { value: c.Id }, c.Nome))); s.value = cliRegra;
-  const linhas = Object.keys(REGRAS).map(Number).map(n => {
-    const c = { A: 0, O: 0, D: 0 }; sabe.forEach(m => { const x = m.Regras[n - 1]; if (c[x] != null) c[x]++; });
-    const t = c.A + c.O + c.D;
-    return { c: [el("span", { class: "mu nw" }, n), el("b", {}, REGRAS[n]), t ? el("div", { class: "nw" }, ["A", "O", "D"].filter(k => c[k]).map(k => [selo(LETRA[k][0], c[k] === t ? LETRA[k][1] : LETRA[k][1] + " em " + num(c[k])), " "])) : el("span", { class: "mu" }, "–"), num(r.Vezes[n] || 0), el("button", { class: "lk", disabled: !t, onclick: () => mudaRegra(n, sabe) }, "Mudar")] };
-  });
-  miolo.replaceChildren(el("div", { class: "filtros" }, s), sabe.length < r.Maquinas.length ? el("div", { class: "faixa" }, sabe.length ? plural(r.Maquinas.length - sabe.length, "máquina ainda não informou", "máquinas ainda não informaram") + " as regras: precisa do Mais Detect 0.28.0." : "As regras aparecem quando as máquinas tiverem o Mais Detect 0.28.0.") : "",
-    painel("Regras de detecção", el("span", { class: "mu" }, "Ativado age, Observar só avisa"), tabela(["Nº", "Regra", "Como está", "Avisos em 7 dias", ""], linhas)));
+  // Máquina com Mais Detect mais novo que o SOC pode ter regras sem nome aqui: aparecem pelo número.
+  const quantas = sabe.reduce((n, m) => Math.max(n, m.Regras.length), Object.keys(REGRAS).length);
+  const cx = el("div"), pinta = () => {
+    const f = filtroRegra.trim().toLowerCase(), linhas = [];
+    for (let n = 1; n <= quantas; n++) {
+      if (f && String(n) !== f && !(nomeRegra(n) + " " + (FAZ[n] || "")).toLowerCase().includes(f)) continue;
+      const c = { A: 0, O: 0, D: 0 }; sabe.forEach(m => { const x = m.Regras[n - 1]; if (c[x] != null) c[x]++; });
+      const t = c.A + c.O + c.D, sem = sabe.length - t;
+      linhas.push({ c: [el("span", { class: "mu nw" }, n), [el("b", {}, nomeRegra(n)), FAZ[n] && el("div", { class: "mu" }, FAZ[n])], [t ? el("div", { class: "nw" }, ["A", "O", "D"].filter(k => c[k]).map(k => [selo(LETRA[k][0], c[k] === t ? LETRA[k][1] : LETRA[k][1] + " em " + num(c[k])), " "])) : el("span", { class: "mu" }, "–"), sem > 0 && el("div", { class: "mu" }, t ? plural(sem, "máquina ainda não tem", "máquinas ainda não têm") : "Precisa atualizar o Mais Detect")], num(r.Vezes[n] || 0), el("button", { class: "lk", disabled: !t, onclick: () => mudaRegra(n, sabe) }, "Mudar")] });
+    }
+    cx.replaceChildren(linhas.length ? tabela(["Nº", "Regra e o que faz", "Como está", "Avisos em 7 dias", ""], linhas) : vazio("Nenhuma regra com esse texto."));
+  };
+  const velho = miolo.querySelector("input.busca"), foco = velho && document.activeElement === velho, pos = velho && velho.selectionStart;
+  if (primeira) filtroRegra = "";
+  pinta();
+  const busca = el("input", { class: "cp g busca", placeholder: "Procurar regra pelo nome ou número", "aria-label": "Procurar regra", oninput: ev => { filtroRegra = ev.target.value; pinta(); } }); busca.value = filtroRegra;
+  miolo.replaceChildren(el("div", { class: "filtros" }, busca, s), sabe.length < r.Maquinas.length ? el("div", { class: "faixa" }, sabe.length ? plural(r.Maquinas.length - sabe.length, "máquina ainda não informou", "máquinas ainda não informaram") + " as regras: precisa do Mais Detect 0.28.0." : "As regras aparecem quando as máquinas tiverem o Mais Detect 0.28.0.") : "",
+    painel("Regras de detecção", el("span", { class: "mu" }, "Ativado age, Observar só avisa"), cx));
+  if (foco) { busca.focus(); busca.setSelectionRange(pos, pos); }
 }
 function mudaRegra(n, ms) {
   const e = el("select", { class: "cp" }, [["Ativado", "Ativado: avisa e age, quando a regra prevê ação"], ["Observar", "Observar: só avisa"], ["Desligado", "Desligado"]].map(x => el("option", { value: x[0] }, x[1])));
   const cx = ms.filter(m => LETRA[m.Regras[n - 1]]).sort((a, b) => a.Cliente.localeCompare(b.Cliente) || a.Nome.localeCompare(b.Nome)).map(m => { const i = el("input", { type: "checkbox", "aria-label": m.Nome, disabled: !m.Pode }); i.checked = m.Pode; return [m, i]; });
   const todas = el("input", { type: "checkbox", "aria-label": "Marcar todas", onchange: () => cx.forEach(x => { if (!x[1].disabled) x[1].checked = todas.checked; }) }); todas.checked = true;
-  pedirVarias({ tipo: "regra", larga: true, titulo: REGRAS[n] + " (regra " + n + ")", corpo: el("div", {}, el("label", {}, "Como deve ficar", e), el("div", { class: "cx rola" }, tabela([todas, "Máquina", "Cliente", "Hoje"], cx.map(([m, i]) => ({ c: [i, el("b", {}, m.Nome), m.Cliente, [selo(...LETRA[m.Regras[n - 1]]), !m.Pode && el("span", { class: "mu" }, " não recebe agora")]] }))))),
-    maquinas: () => { const l = cx.filter(x => x[1].checked).map(x => x[0].Id); if (!l.length) throw new Error("Marque pelo menos uma máquina."); return l; }, par: () => ({ Regra: n, Estagio: e.value }), botao: "Mudar a regra" });
+  pedirVarias({ tipo: "regra", larga: true, titulo: nomeRegra(n) + (REGRAS[n] ? " (regra " + n + ")" : ""), corpo: el("div", {}, el("label", {}, "Como deve ficar", e), el("div", { class: "cx rola" }, tabela([todas, "Máquina", "Cliente", "Hoje"], cx.map(([m, i]) => ({ c: [i, el("b", {}, m.Nome), m.Cliente, [selo(...LETRA[m.Regras[n - 1]]), !m.Pode && el("span", { class: "mu" }, " não recebe agora")]] }))))),
+    maquinas: () => { const l = cx.filter(x => x[1].checked).map(x => x[0].Id); if (!l.length) throw new Error("Marque pelo menos uma máquina."); return l; }, par: () => ({ Regra: n, Estagio: e.value }), sempre: () => e.value === "Desligado", botao: "Mudar a regra" });
 }
 
 // ---- buscar nos logs: a pergunta vai na hora até as máquinas, onde está o registro completo
@@ -132,7 +145,7 @@ function barras(ds) {
 }
 function relatorio(r, de, ate) {
   const dt = s => s.split("-").reverse().join("/"), soma = k => r.Dias.reduce((n, d) => n + d[k], 0), kp = (t, v, s) => el("div", {}, el("span", { class: "mu" }, t), el("strong", {}, num(v)), el("span", { class: "mu" }, s));
-  const enc = r.Incidentes.filter(i => i.Fim), med = enc.length ? enc.reduce((n, i) => n + i.Fim - i.Aberto, 0) / enc.length : 0, nome = e => e.Regra ? REGRAS[e.Regra] || "Regra " + e.Regra : TIPOS[e.Tipo] || e.Tipo;
+  const enc = r.Incidentes.filter(i => i.Fim), med = enc.length ? enc.reduce((n, i) => n + i.Fim - i.Aberto, 0) / enc.length : 0, nome = e => e.Regra ? nomeRegra(e.Regra) : TIPOS[e.Tipo] || e.Tipo;
   return el("div", {}, el("div", { class: "tit" }, el("div", {}, el("h1", {}, r.Cliente), el("div", { class: "mu" }, "Relatório de segurança, de " + dt(de) + " a " + dt(ate) + ". Gerado em " + cheio(r.Feito) + ".")), el("img", { class: "logor", src: "logo.png", alt: "" })),
     painel("Resumo", null, el("div", { class: "k" }, kp("Ataques bloqueados", soma("Bloqueios"), "sozinho, pelo Mais Detect"), kp("Alertas", soma("Alertas") + soma("Criticos"), plural(soma("Criticos"), "crítico", "críticos")), kp("Incidentes", r.Incidentes.length, enc.length ? plural(enc.length, "encerrado", "encerrados") + ", em média em " + levou(med) : "nenhum encerrado"), kp("Ações da equipe", r.Ordens.length, "feitas à distância"))),
     painel("Bloqueios por dia", null, barras(r.Dias)),

@@ -112,7 +112,7 @@ func main() {
 				for rand.Float64() < *evs/(1+*evs) {
 					es = append(es, evento())
 				}
-				c := map[string]any{"Maquina": nome, "Versao": "0.18.0", "EstadoHash": hash, "Acoes": true, "Pulso": map[string]any{"Sentinela": true, "Regras": regrasSim, "Usuarios": i % 7, "Enviado": rand.Int63n(8 << 20), "Cpu": cpu, "Ram": 40 + cpu/2, "Disco": 55.5}, "Eventos": es}
+				c := map[string]any{"Maquina": nome, "Versao": "0.18.0", "EstadoHash": hash, "Acoes": true, "Pulso": map[string]any{"Sentinela": true, "Regras": regrasSim[:[]int{69, 80, len(regrasSim)}[i%3]], "Usuarios": i % 7, "Enviado": rand.Int63n(8 << 20), "Cpu": cpu, "Ram": 40 + cpu/2, "Disco": 55.5}, "Eventos": es}
 				if manda {
 					c["Estado"] = map[string]any{"Agente": "0.28.0", "Atualizacoes": 3, "Pontuacao": 90 - 10*crit - i%20, "Resumo": map[string]int{"Critico": crit, "Alerta": len(ach) - crit}, "Achados": ach, "Portas": []string{"3389 svchost", "445 System", "80 httpd"}, "Administradores": []string{"Administrador", "suporte"},
 						"Sistema": map[string]any{"SO": so, "Dominio": "EXEMPLO", "Fabricante": "Dell", "Modelo": "PowerEdge T330", "MemoriaGB": 16, "UltimoBoot": time.Now().AddDate(0, 0, -12).Format("2006-01-02T15:04:05")}}

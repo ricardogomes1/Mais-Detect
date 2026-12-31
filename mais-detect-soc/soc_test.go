@@ -159,10 +159,10 @@ func TestLimpeza(t *testing.T) {
 		tx.Exec("INSERT INTO eventos(maquina,eid,quando,regra,tipo,grav,acao,msg,origem,usuario) VALUES(1,?,?,0,'t',1,'a',?,'','')", fmt.Sprint(i), q.UnixMilli(), strings.Repeat("x", 100))
 	}
 	tx.Commit()
-	if _, err := s.b.limpar(90, 5120); err != nil || conta(s) != 55000 {
+	if _, err := s.b.limpar(90, 5120, nil); err != nil || conta(s) != 55000 {
 		t.Fatal(err, conta(s))
 	}
-	if _, err := s.b.limpar(90, 5); err != nil || s.b.usadoMB() > 5 || conta(s) == 0 {
+	if _, err := s.b.limpar(90, 5, nil); err != nil || s.b.usadoMB() > 5 || conta(s) == 0 {
 		t.Fatal(err, s.b.usadoMB(), conta(s))
 	}
 	pasta := t.TempDir()
@@ -283,11 +283,15 @@ func TestEntraSozinha(t *testing.T) {
 	if len(s.maqs) != 3 || s.maqs[id].Cliente != alvo || manda(s, "/api/v1/envio", k("a"), `{}`).Code != 401 || manda(s, "/api/v1/envio", k("e"), `{}`).Code != 200 {
 		t.Fatal("religar")
 	}
-	for i := range maxNovasIP + 5 {
+	for i := range novasRedeDia + 5 {
 		pedeEntrada(s, fmt.Sprintf("mdm_%064x", i), fmt.Sprintf("guid-de-enchente-%d", i), "F", "Falso")
 	}
-	if len(s.maqs) != maxNovasIP {
-		t.Fatal("limite por IP:", len(s.maqs))
+	// Passou da cota do dia: espera a equipe, e a máquina já conhecida continua entrando.
+	if len(s.maqs) != novasRedeDia || len(s.pedidos) != 8 {
+		t.Fatal("limite por IP:", len(s.maqs), len(s.pedidos))
+	}
+	if w := pedeEntrada(s, k("f"), "guid-000000000001", "PC-a", ""); !strings.Contains(w.Body.String(), "aceita") || s.maqs[id].Cliente != alvo {
+		t.Fatal(w.Body)
 	}
 }
 
@@ -723,6 +727,10 @@ func TestVarias(t *testing.T) {
 		x.conf.Store(time.Now().UnixMilli())
 	}
 	s.ses.mu.Unlock()
+	// Desligar regra pede o código mesmo com a pessoa já confirmada; as outras mudanças, não.
+	if w := pede("POST", "/api/varias", `{"Tipo":"regra","Par":{"Regra":2,"Estagio":"Desligado"},"Motivo":"teste"}`); w.Code != 403 {
+		t.Fatal("desligou sem código", w.Code, w.Body)
+	}
 	w := pede("POST", "/api/varias", `{"Tipo":"bloquearip","Par":{"Ip":"198.51.100.7","Horas":24},"Motivo":"teste"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Pedidas":2`) || !strings.Contains(w.Body.String(), `"Fora":1`) {
 		t.Fatal(w.Code, w.Body)
@@ -750,5 +758,60 @@ func TestVarias(t *testing.T) {
 	s.b.r.QueryRow("SELECT disco, enviado FROM medidas LIMIT 1").Scan(&d, &e)
 	if d != 30 || e != 5000 {
 		t.Fatal(d, e)
+	}
+}
+
+// Máquinas falsas, criadas de fora, enchem o disco: o histórico dos clientes fica.
+func TestDiscoCheioDeFora(t *testing.T) {
+	s := novoTeste(t)
+	s.cfg.TetoDiscoMB = 100
+	real := ligaMaquina(t, s, "guid-real-aaaaaaaaaaaaaaaa")
+	for l := range 5 {
+		var b strings.Builder
+		for i := range 1000 {
+			fmt.Fprintf(&b, `,{"Id":"%d-%d","Mensagem":"m"}`, l, i)
+		}
+		manda(s, "/api/v1/envio", real, `{"Eventos":[`+b.String()[1:]+`]}`)
+	}
+	grande := strings.Repeat("x", 200<<10)
+	falsa := func(i int) string { return fmt.Sprintf("mdm_%064x", i) }
+	for i := range 30 {
+		pedeEntrada(s, falsa(i), fmt.Sprintf("guid-de-enchente-%d", i), "F", "Falso")
+		manda(s, "/api/v1/envio", falsa(i), `{"EstadoHash":"h","Estado":{"x":"`+grande+`"}}`)
+	}
+	enche := func(maq, n int) {
+		if _, err := s.b.w.Exec("WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM k WHERE i < ?) INSERT INTO eventos(maquina,eid,quando,regra,tipo,grav,acao,msg,origem,usuario) SELECT ?, 'z'||i||random(), ?, 0, 't', 1, 'a', ?, '', '' FROM k", n, maq, time.Now().UnixMilli(), grande[:2000]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enche(3, 50000)
+	if s.b.usadoMB() < 100 {
+		t.Fatal("o teste não encheu:", s.b.usadoMB())
+	}
+	s.cheio.Store(true)
+	if manda(s, "/api/v1/envio", falsa(0), `{}`).Code != 503 || manda(s, "/api/v1/envio", real, `{}`).Code != 200 {
+		t.Fatal("com o disco cheio só a máquina nova espera")
+	}
+	if _, err := s.b.limpar(90, 100, s.estreantes()); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	s.b.r.QueryRow("SELECT count(*) FROM eventos WHERE maquina = 1").Scan(&n)
+	if n != 5000 || s.b.usadoMB() > 95 {
+		t.Fatal("eventos de verdade:", n, "uso:", s.b.usadoMB())
+	}
+	// Estado grande demais não é guardado nem pedido de novo.
+	w := manda(s, "/api/v1/envio", real, `{"EstadoHash":"g","Estado":{"x":"`+grande+grande+`"}}`)
+	if w.Code != 200 || strings.Contains(manda(s, "/api/v1/envio", real, `{"EstadoHash":"g"}`).Body.String(), `"PedirEstado":true`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if redeDe("2001:db8:1:2:3::9") != redeDe("2001:db8:1:2::1") || redeDe("::ffff:10.0.0.1") != "10.0.0.1" {
+		t.Fatal("rede")
+	}
+	// Passados os dias de máquina nova, quem tem mais eventos perde primeiro.
+	enche(2, 60000)
+	s.b.limpar(90, 100, nil)
+	if s.b.r.QueryRow("SELECT count(*) FROM eventos WHERE maquina = 1").Scan(&n); n != 5000 || s.b.usadoMB() > 95 {
+		t.Fatal("divisão:", n, s.b.usadoMB())
 	}
 }

@@ -24,8 +24,9 @@ const (
 	gCritico = 3
 
 	maxCorpo      = 2 << 20
-	maxDia        = 5000  // eventos comuns por máquina por dia
-	maxDiaCritico = 20000 // com os críticos
+	maxEstado     = 256 << 10 // o resumo de uma máquina tem poucos KB
+	maxDia        = 5000      // eventos comuns por máquina por dia
+	maxDiaCritico = 20000     // com os críticos
 	semSinalMin   = 10
 )
 
@@ -61,8 +62,10 @@ type Maquina struct {
 	outroNome              string
 	outroEm                int64
 	criada                 int64
-	Isolada                int64 // até quando fica fora da rede, em ms
-	Acoes                  int   // aceita ordens do SOC?
+	sozinha                string // rede de onde entrou sozinha, sem código nem aceite da equipe
+	codigo                 string // o mesmo que aparece na máquina
+	Isolada                int64  // até quando fica fora da rede, em ms
+	Acoes                  int    // aceita ordens do SOC?
 }
 
 const (
@@ -108,7 +111,9 @@ type SOC struct {
 	fila                chan pedidoGravar
 	inicio              time.Time
 	recebidos, bytesRec atomic.Int64
-	tent                tentativas
+	tent, tentMaq       tentativas // painel e porta das máquinas: encher um não fecha o outro
+	cheio               atomic.Bool
+	avisoCota           string
 	ses                 sessoes
 	senhaSem            chan struct{}
 	acertos             acertos
@@ -145,7 +150,7 @@ func novoSOC(pasta string, cfg Config) (*SOC, error) {
 	}
 	s := &SOC{cfg: cfg, pasta: pasta, b: b, maqs: map[int64]*Maquina{}, chaves: map[string]int64{}, clientes: map[int64]string{}, pedidos: map[string]*pedidoMaq{}, recusados: map[string]int64{},
 		fila: make(chan pedidoGravar, 256), inicio: time.Now(), senhaSem: make(chan struct{}, 1), fim: make(chan struct{})}
-	s.tent.m = map[string]*tentativa{}
+	s.tent.m, s.tentMaq.m = map[string]*tentativa{}, map[string]*tentativa{}
 	s.ses.m = map[string]*sessao{}
 	if err := s.carregar(); err != nil {
 		b.fechar()
@@ -180,7 +185,7 @@ func (s *SOC) carregar() error {
 		s.clientes[id] = n
 	}
 	rs.Close()
-	rs, err = s.b.r.Query("SELECT id, cliente, guid, nome, chave, versao, ultimo, ip, pulso, estado, estadohash, estadoem, criada FROM maquinas")
+	rs, err = s.b.r.Query("SELECT id, cliente, guid, nome, chave, versao, ultimo, ip, pulso, estado, estadohash, estadoem, criada, sozinha, codigo FROM maquinas")
 	if err != nil {
 		return err
 	}
@@ -188,7 +193,7 @@ func (s *SOC) carregar() error {
 	for rs.Next() {
 		m := &Maquina{}
 		var chave, pulso, estado string
-		if err := rs.Scan(&m.ID, &m.Cliente, &m.Guid, &m.Nome, &chave, &m.Versao, &m.Ultimo, &m.Ip, &pulso, &estado, &m.EstadoHash, &m.EstadoEm, &m.criada); err != nil {
+		if err := rs.Scan(&m.ID, &m.Cliente, &m.Guid, &m.Nome, &chave, &m.Versao, &m.Ultimo, &m.Ip, &pulso, &estado, &m.EstadoHash, &m.EstadoEm, &m.criada, &m.sozinha, &m.codigo); err != nil {
 			return err
 		}
 		json.Unmarshal([]byte(pulso), &m.Pulso)
@@ -263,7 +268,7 @@ func (s *SOC) rotasMaquinas() http.Handler {
 // Primeira conversa: troca o código do cliente (vale 7 dias) por uma chave só daquela máquina.
 func (s *SOC) entrarMaquina(w http.ResponseWriter, r *http.Request) {
 	ip := ipDe(r)
-	if s.tent.bloqueado("m|"+ip, 30) {
+	if s.tentMaq.bloqueado("m|"+redeDe(ip), 30) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
@@ -271,7 +276,7 @@ func (s *SOC) entrarMaquina(w http.ResponseWriter, r *http.Request) {
 	err := s.b.r.QueryRow("SELECT cliente FROM entradas WHERE hash = ? AND expira > ?", hashTxt(portador(r)), time.Now().UnixMilli()).Scan(&cliente)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			s.tent.falhou("m|" + ip)
+			s.tentMaq.falhou("m|" + redeDe(ip))
 			erro(w, 401, "Código inválido ou vencido.")
 		} else {
 			erro(w, 503, "Banco ocupado.")
@@ -384,6 +389,11 @@ func (s *SOC) envio(w http.ResponseWriter, r *http.Request) {
 		erro(w, 401, "Máquina removida.")
 		return
 	}
+	if s.cheio.Load() && m.estreante(ms) {
+		s.mu.Unlock()
+		erro(w, 503, "O SOC está sem espaço em disco.")
+		return
+	}
 	voltou := m.SemSinal
 	parada := m.Ultimo
 	m.SemSinal = false
@@ -449,7 +459,10 @@ func (s *SOC) envio(w http.ResponseWriter, r *http.Request) {
 	}
 	pedir := false
 	temEstado := len(p.Estado) > 2 && p.Estado[0] == '{'
-	if temEstado {
+	if len(p.Estado) > maxEstado { // não guarda nem pede de novo: fica o anterior
+		log.Printf("estado grande demais de %s: %d KB", m.Nome, len(p.Estado)>>10)
+		m.EstadoHash, temEstado = corta(p.EstadoHash, 80), false
+	} else if temEstado {
 		ped.estado, ped.hash = string(p.Estado), corta(p.EstadoHash, 80)
 	} else if p.EstadoHash != "" && p.EstadoHash != m.EstadoHash {
 		pedir = true
@@ -661,7 +674,7 @@ func (s *SOC) rotina() {
 	defer s.wg.Done()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	limpa := time.Now().Add(5 * time.Minute)
+	limpa, aperto := time.Now().Add(5*time.Minute), time.Time{}
 	for {
 		select {
 		case <-s.fim:
@@ -673,11 +686,22 @@ func (s *SOC) rotina() {
 		s.verSemSinal()
 		s.rotinaOrdens()
 		s.tent.limpar()
+		s.tentMaq.limpar()
 		s.limparPedidos()
 		s.ses.limpar()
+		cheio := s.b.usadoMB() > float64(s.cfg.TetoDiscoMB)
+		s.cheio.Store(cheio)
+		if cheio && time.Now().After(aperto) {
+			aperto = time.Now().Add(10 * time.Minute)
+			log.Printf("limite de disco atingido: %d MB", s.cfg.TetoDiscoMB)
+			if _, err := s.b.limpar(s.cfg.GuardarDias, s.cfg.TetoDiscoMB, s.estreantes()); err != nil {
+				log.Printf("limpeza: %v", err)
+			}
+			s.cheio.Store(s.b.usadoMB() > float64(s.cfg.TetoDiscoMB))
+		}
 		if time.Now().After(limpa) {
 			limpa = time.Now().Add(time.Hour)
-			if n, err := s.b.limpar(s.cfg.GuardarDias, s.cfg.TetoDiscoMB); err != nil {
+			if n, err := s.b.limpar(s.cfg.GuardarDias, s.cfg.TetoDiscoMB, s.estreantes()); err != nil {
 				log.Printf("limpeza: %v", err)
 			} else if n > 0 {
 				log.Printf("limpeza: %d registros antigos apagados", n)

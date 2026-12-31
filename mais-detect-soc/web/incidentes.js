@@ -2,7 +2,7 @@
 // Incidentes: a fila, o caso e as respostas.
 const GRINC = { 3: ["cr", "Crítico"], 2: ["al", "Alto"], 1: ["in", "Médio"] };
 const seloInc = i => selo(GRINC[i.Grav][0], GRINC[i.Grav][1]);
-const tituloInc = i => i.Tipo === "Sinal" ? "Máquina parou de responder" : i.Tipo === "Ransomware" ? "Tentativa de ransomware" : i.Regra ? REGRAS[i.Regra] || "Regra " + i.Regra : TIPOS[i.Tipo] || i.Tipo;
+const tituloInc = i => i.Tipo === "Sinal" ? "Máquina parou de responder" : i.Tipo === "Ransomware" ? "Tentativa de ransomware" : i.Regra ? nomeRegra(i.Regra) : TIPOS[i.Tipo] || i.Tipo;
 const donoInc = i => i.Dono || el("span", { class: "mu" }, "Sem dono");
 const aberto = i => { const m = Math.max(0, (Date.now() - i.Aberto) / 6e4); return m < 90 ? Math.max(1, Math.round(m)) + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " dias"; };
 function tabIncidentes(l, fechado) {
@@ -25,7 +25,10 @@ function passosDe(i) {
   if (i.Tipo === "Sinal") return [["ligada", "Ver se a máquina está ligada e com internet"], ["avisar", "Avisar o cliente"]];
   const l = [["isolar", "Isolar a máquina"]];
   if (ipFora(i.Origem)) l.push(["bloquear", "Bloquear a origem"]);
-  if (i.Tipo === "Ransomware" || [24, 25, 26].includes(i.Regra)) l.push(["analise", "Fazer uma análise completa"], ["backup", "Conferir os backups"]);
+  const resgate = i.Tipo === "Ransomware" || [24, 25, 26, 73, 77].includes(i.Regra);
+  if (resgate || i.Tipo === "Mineracao" || [27, 70, 71, 72, 78, 79, 80].includes(i.Regra)) l.push(["analise", "Fazer uma análise completa"]);
+  if (resgate) l.push(["backup", "Conferir os backups"]);
+  if ([70, 71, 72, 75, 80].includes(i.Regra)) l.push(["site", "Corrigir a falha do site por onde entraram"]);
   if (i.Usuario) l.push(["senha", "Trocar a senha do usuário"]);
   l.push(["outras", "Conferir as outras máquinas"], ["avisar", "Avisar o cliente"]);
   return l;

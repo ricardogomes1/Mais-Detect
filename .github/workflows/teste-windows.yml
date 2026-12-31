@@ -2,6 +2,7 @@ name: teste-windows
 on:
   push:
     branches: ['claude/teste-windows']
+    paths-ignore: ['mais-detect-soc/**', 'mais-detect-central/**', '.github/testar-soc.ps1', '.github/testar-central.ps1', '.github/workflows/teste-soc.yml']
 permissions:
   contents: write
 jobs:

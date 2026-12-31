@@ -24,7 +24,9 @@ const (
 	maxPedidos   = 1000
 	maxPedidosIP = 200
 	maxMaquinas  = 3000 // a porta fica na internet: isto limita o estrago de quem inventar máquinas
-	maxNovasIP   = 300  // por 10 minutos
+	novasRedeDia = 300  // por dia, do mesmo endereço, entram sozinhas; as outras esperam a equipe aceitar
+	novasDia     = 600  // por dia, de qualquer lugar
+	diasNova     = 7    // por esse tempo a máquina que entrou sozinha é a primeira a perder espaço se o disco encher
 	semCliente   = "Sem cliente"
 )
 
@@ -61,8 +63,9 @@ func (s *SOC) pedirEntrada(w http.ResponseWriter, r *http.Request) {
 		erro(w, 403, "Pedido recusado pela equipe do SOC.")
 		return
 	}
-	if !s.cfg.PedirAceite {
-		s.entrarSozinha(w, p.Guid, p.Maquina, p.Versao, p.Cliente, ip, h, agora)
+	codigo := codigoConferir(s.pin, chave)
+	if !s.cfg.PedirAceite && s.cabeSozinha(p.Guid, ip, agora) {
+		s.entrarSozinha(w, p.Guid, p.Maquina, p.Versao, p.Cliente, ip, h, codigo, agora)
 		return
 	}
 	q := s.pedidos[h]
@@ -81,15 +84,56 @@ func (s *SOC) pedirEntrada(w http.ResponseWriter, r *http.Request) {
 			erro(w, 429, "Pedidos demais esperando.")
 			return
 		}
-		q = &pedidoMaq{Id: h[:16], hash: h, Desde: agora, Codigo: codigoConferir(s.pin, chave)}
+		q = &pedidoMaq{Id: h[:16], hash: h, Desde: agora, Codigo: codigo}
 		s.pedidos[h] = q
 	}
 	q.Guid, q.Nome, q.Versao, q.Sugestao, q.Ip, q.Visto = p.Guid, p.Maquina, p.Versao, p.Cliente, ip, agora
 	responde(w, 200, map[string]any{"Estado": "aguardando"})
 }
 
+func (m *Maquina) estreante(agora int64) bool {
+	return m.sozinha != "" && agora-m.criada < diasNova*86400_000
+}
+
+func (s *SOC) estreantes() []int64 {
+	var l []int64
+	agora := time.Now().UnixMilli()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, m := range s.maqs {
+		if m.estreante(agora) {
+			l = append(l, id)
+		}
+	}
+	return l
+}
+
+// Quem passa da cota do dia não é recusado: fica na lista para a equipe aceitar. Chamar com s.mu travado.
+func (s *SOC) cabeSozinha(guid, ip string, agora int64) bool {
+	rede, daRede, todas := redeDe(ip), 0, 0
+	for _, m := range s.maqs {
+		if m.Guid == guid {
+			return true
+		}
+		if m.sozinha != "" && agora-m.criada < 86400_000 {
+			todas++
+			if m.sozinha == rede {
+				daRede++
+			}
+		}
+	}
+	if len(s.maqs) < maxMaquinas && todas < novasDia && daRede < novasRedeDia {
+		return true
+	}
+	if hoje := time.Now().Format("2006-01-02"); s.avisoCota != hoje {
+		s.avisoCota = hoje
+		s.auditar("SOC", ip, "Máquinas novas demais em um dia: as próximas esperam a equipe aceitar")
+	}
+	return false
+}
+
 // Chamar com s.mu travado.
-func (s *SOC) entrarSozinha(w http.ResponseWriter, guid, nome, versao, sugestao, ip, h string, agora int64) {
+func (s *SOC) entrarSozinha(w http.ResponseWriter, guid, nome, versao, sugestao, ip, h, codigo string, agora int64) {
 	var cliente int64
 	for _, m := range s.maqs {
 		if m.Guid == guid { // já conhecida: continua no cliente em que está, mesmo que a equipe a tenha mudado
@@ -97,13 +141,8 @@ func (s *SOC) entrarSozinha(w http.ResponseWriter, guid, nome, versao, sugestao,
 			break
 		}
 	}
-	novo := ""
+	novo, nova := "", cliente == 0
 	if cliente == 0 {
-		if len(s.maqs) >= maxMaquinas || s.tent.bloqueado("n|"+ip, maxNovasIP) {
-			erro(w, 429, "Máquinas novas demais.")
-			return
-		}
-		s.tent.falhou("n|" + ip)
 		sugestao = strings.Join(strings.Fields(sugestao), " ")
 		if sugestao == "" {
 			sugestao = semCliente
@@ -131,8 +170,26 @@ func (s *SOC) entrarSozinha(w http.ResponseWriter, guid, nome, versao, sugestao,
 		erro(w, 503, "Não consegui gravar.")
 		return
 	}
+	rede := ""
+	if nova {
+		rede = redeDe(ip)
+	}
+	s.marcarEntrada(h, rede, codigo)
 	s.auditar("SOC", ip, corta("Entrou sozinha: "+nome+", no cliente "+s.clientes[cliente]+novo, 300))
 	responde(w, 200, map[string]any{"Estado": "aceita", "Cliente": s.clientes[cliente]})
+}
+
+// Guarda como a máquina entrou. Chamar com s.mu travado, depois de registrarMaquina.
+func (s *SOC) marcarEntrada(h, rede, codigo string) {
+	if m := s.maqs[s.chaves[h]]; m != nil {
+		if rede != "" {
+			m.sozinha = rede
+		}
+		m.codigo = codigo
+		if _, err := s.b.w.Exec("UPDATE maquinas SET sozinha = ?, codigo = ? WHERE id = ?", m.sozinha, codigo, m.ID); err != nil {
+			log.Printf("entrada de máquina: %v", err)
+		}
+	}
 }
 
 // Leva a máquina para outro cliente, com o histórico dela.
@@ -253,6 +310,7 @@ func (s *SOC) apiAceitar(w http.ResponseWriter, r *http.Request, u *sessao) {
 				falhou = true
 				continue
 			}
+			s.marcarEntrada(k, "", q.Codigo)
 			delete(s.pedidos, k)
 			nomes = append(nomes, q.Nome)
 		}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,19 @@ import (
 const voltasSenha = 600_000
 
 // ---- limite de tentativas, por endereço e por usuário
+
+// No IPv6 uma só pessoa tem milhões de endereços: conta a rede inteira dela.
+func redeDe(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap().WithZone(""); a.Is4() {
+		return a.String()
+	}
+	p, _ := a.Prefix(64)
+	return p.String()
+}
 
 type tentativa struct {
 	n   int
@@ -405,20 +419,20 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := ipDe(r)
-	if s.tent.bloqueado("e|"+ip, 10) {
+	if s.tent.bloqueado("e|"+redeDe(ip), 10) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
 	v, err := s.lerConvite(p.Convite)
 	if err != nil {
-		s.tent.falhou("e|" + ip)
+		s.tent.falhou("e|" + redeDe(ip))
 		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
 		return
 	}
 	if v.refaz != refazCelular && !senhaBoa(w, p.Senha) {
 		return
 	}
-	if !s.tent.tenta("e|"+ip, 10) {
+	if !s.tent.tenta("e|"+redeDe(ip), 10) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
@@ -452,7 +466,7 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 404, "Este convite já foi usado.")
 		return
 	}
-	s.tent.acertou("e|" + ip)
+	s.tent.acertou("e|" + redeDe(ip))
 	s.ses.derrubar(v.id)
 	s.auditar(v.nome, ip, []string{"Criou a senha e ligou o celular", "Criou uma senha nova", "Ligou um celular novo"}[v.refaz])
 	var l []string
@@ -474,7 +488,7 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := ipDe(r)
 	p.Usuario = strings.TrimSpace(p.Usuario)
-	ki, ku := "e|"+ip, "u|"+strings.ToLower(corta(p.Usuario, 60))
+	ki, ku := "e|"+redeDe(ip), "u|"+strings.ToLower(corta(p.Usuario, 60))
 	if !s.tent.tenta(ki, 10) || !s.tent.tenta(ku, 30) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
