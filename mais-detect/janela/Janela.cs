@@ -541,7 +541,7 @@ public partial class Painel : Window {
     // ------------------------------------------------ Senha para abrir
     // A chave da sessao fica so na memoria desta janela: fechou, pede a senha de novo.
     static string sessao = "";
-    Border trava; PasswordBox travaSenha; TextBlock travaTexto, travaErro; Button travaOk, travaLigar; bool fechada; UIElement[] atrasDaTrava;
+    Border trava; PasswordBox travaSenha; StackPanel travaCampo; CheckBox travaVer; TextBlock travaTexto, travaErro; Button travaOk, travaLigar; bool fechada; UIElement[] atrasDaTrava;
     UIElement MontarTrava(ImageSource logo) {
         var lg = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Center }; if (logo != null) lg.Background = new ImageBrush(logo);
         var t = Ui.T("Mais Detect", 20, "tx", true); t.HorizontalAlignment = HorizontalAlignment.Center;
@@ -552,33 +552,43 @@ public partial class Painel : Window {
         travaOk = Ui.Btn("Entrar", Entrar, true); travaOk.HorizontalAlignment = HorizontalAlignment.Stretch; travaOk.Height = 36;
         travaLigar = Ui.Btn("Religar agora", Religar); travaLigar.HorizontalAlignment = HorizontalAlignment.Stretch; travaLigar.Height = 36; travaLigar.Margin = new Thickness(0, 8, 0, 0); travaLigar.Visibility = Visibility.Collapsed;
         Closed += delegate { fechada = true; };
-        travaSenha.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { e.Handled = true; Entrar(); } };
-        trava = new Border { Child = new Border { Width = 340, Background = Tema.P("card"), CornerRadius = new CornerRadius(20), Padding = new Thickness(30, 28, 30, 24), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Pilha(lg, t, travaTexto, travaSenha, travaErro, travaOk, travaLigar) } };
+        travaCampo = SenhaVisivel.Campo(travaSenha, out travaVer);
+        travaCampo.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { e.Handled = true; Entrar(); } };
+        trava = new Border { Child = new Border { Width = 340, Background = Tema.P("card"), CornerRadius = new CornerRadius(20), Padding = new Thickness(30, 28, 30, 24), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Pilha(lg, t, travaTexto, travaCampo, travaErro, travaOk, travaLigar) } };
         return trava;
     }
     bool temImplanta;
     bool Trancada { get { return trava.Visibility == Visibility.Visible; } }
     void Trancar(bool sim) {
         trava.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; foreach (var x in atrasDaTrava) x.Visibility = sim ? Visibility.Hidden : Visibility.Visible;
-        if (sim) { sessao = ""; travaSenha.Clear(); travaSenha.Focus(); }
+        if (sim) { sessao = ""; travaVer.IsChecked = false; travaSenha.Clear(); travaSenha.Focus(); }
     }
     // O campo so aparece quando o Mais Detect responde que pede senha: ha maquinas em que essa opcao esta desligada
     void PedirSenha(bool sim) {
-        if (sim == (travaSenha.Visibility == Visibility.Visible)) return; travaSenha.Visibility = travaOk.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; if (sim) { travaTexto.Text = "Digite a senha para abrir."; travaSenha.Focus(); } else travaTexto.Text = "Conectando...";
+        if (sim == (travaCampo.Visibility == Visibility.Visible)) return; travaCampo.Visibility = travaOk.Visibility = sim ? Visibility.Visible : Visibility.Collapsed; if (sim) { travaTexto.Text = "Digite a senha para abrir."; travaSenha.Focus(); } else travaTexto.Text = "Conectando...";
     }
     async void Entrar() {
         string s = travaSenha.Password; if (s == "" || !travaOk.IsEnabled) return;
-        travaOk.IsEnabled = travaSenha.IsEnabled = false; travaErro.Foreground = Tema.P("mut"); travaErro.Text = "Conferindo..."; J r = null; var t0 = DateTime.Now; bool avisou = false;
+        travaOk.IsEnabled = travaCampo.IsEnabled = false; travaErro.Foreground = Tema.P("mut"); travaErro.Text = "Conferindo..."; J r = null; var t0 = DateTime.Now; bool avisou = false;
         // Motor encerrado ou travado: o vigia religa. A janela espera com a senha digitada e entra sozinha.
         while (r == null && (DateTime.Now - t0).TotalMinutes < 6 && !fechada) {
             try { r = await Task.Run(() => J.Ler(Http("api/entrar", "{}", s, 30000))); }
-            catch (Exception e) { if (!avisou) { avisou = true; Log("Entrar: " + e.Message); } }
-            if (r == null) { travaErro.Text = "O Mais Detect parou e está sendo religado. Não precisa digitar de novo: ele abre sozinho assim que voltar."; travaLigar.Visibility = Visibility.Visible; await Task.Delay(3000); }
+            catch (PainelEstranho e) { r = new J(new Obj().P("Ok", false).P("Rede", true).P("Mensagem", "A senha não foi enviada: " + e.Message)); }
+            catch (Exception e) {
+                if (!avisou) { avisou = true; Log("Entrar: " + e.Message); } var we = e as WebException;
+                travaErro.Text = we != null && we.Status == WebExceptionStatus.Timeout ? "A máquina está lenta e o Mais Detect ainda não respondeu. A senha não foi recusada: a tela continua tentando." : "O Mais Detect parou e está sendo religado. A senha não foi recusada e não precisa digitar de novo: ele abre sozinho assim que voltar.";
+            }
+            if (r == null) { travaLigar.Visibility = Visibility.Visible; await Task.Delay(3000); continue; }
+            // Cinco erradas seguidas: espera e tenta sozinho com a senha que ja foi digitada
+            int esp; if (!r["Ok"].B && int.TryParse(r["Espera"].S, out esp) && esp > 0) {
+                for (int n = Math.Min(esp, 90); n > 0 && !fechada; n--) { travaErro.Text = r["Mensagem"].S + " Tento de novo sozinho em " + n + " s."; await Task.Delay(1000); }
+                travaErro.Text = "Conferindo..."; r = null;
+            }
         }
         if (fechada) return;
-        travaOk.IsEnabled = travaSenha.IsEnabled = true; travaErro.Foreground = Tema.P("critico"); if (r != null) travaLigar.Visibility = Visibility.Collapsed;
-        travaErro.Text = r == null ? "O Mais Detect não voltou. Reinicie o Windows ou rode o Instalar-MaisDetect de novo." : r["Mensagem"].S;
-        if (r != null && r["Ok"].B) { Trancar(false); Status(); } else { travaSenha.Clear(); travaSenha.Focus(); }
+        travaOk.IsEnabled = travaCampo.IsEnabled = true; travaErro.Foreground = Tema.P("critico"); if (r != null) travaLigar.Visibility = Visibility.Collapsed;
+        travaErro.Text = r == null ? "O Mais Detect não respondeu, então a senha não foi conferida. Reinicie o Windows ou rode o Instalar-MaisDetect de novo." : r["Mensagem"].Ou("O Mais Detect não conseguiu conferir a senha. Tente de novo.");
+        if (r != null && r["Ok"].B) { Trancar(false); Status(); } else if (r == null || r["Rede"].B) travaSenha.Focus(); else { travaSenha.SelectAll(); travaSenha.Focus(); }
     }
 
     // Religa o motor na hora, com a permissao de administrador do Windows. Nao pede a senha: so liga a protecao, nunca desliga.
@@ -594,7 +604,43 @@ public partial class Painel : Window {
     // ------------------------------------------------ Conversa com o Mais Detect
     // Vai direto em 127.0.0.1: assim funciona mesmo com DNS ou arquivo hosts estragado. Se nao conectar, tenta pelo nome.
     volatile bool peloNome;
+    // Tudo que leva senha ou muda alguma coisa so vai depois que o painel prova ter a chave que so administrador le.
+    // Com o Mais Detect parado, outro programa pode escutar na porta e mostrar um pedido de senha igual.
+    public static string ChaveProva = "";
+    void ConferirPainel() {
+        if (string.IsNullOrEmpty(ChaveProva)) return;
+        if (Provou()) return;
+        // Reinstalar troca a chave com a janela aberta: le de novo a pasta instalada, onde so administrador grava
+        RelerChave(); if (string.IsNullOrEmpty(ChaveProva) || Provou()) return;
+        Log("O programa que responde na porta do painel nao provou ser o Mais Detect.");
+        throw new PainelEstranho("o programa que responde nesta porta não provou ser o Mais Detect. Feche esta janela e abra de novo. Se continuar, avise a equipe de segurança.");
+    }
+    void RelerChave() {
+        try {
+            string arq = System.IO.Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MaisDetect\\painel.json");
+            if (!File.Exists(arq)) { ChaveProva = ""; return; }
+            var c = J.Ler(File.ReadAllText(arq)); if (c["Porta"].S == new Uri(url).Port.ToString(CultureInfo.InvariantCulture)) ChaveProva = c["Chave"].S;
+        } catch (Exception e) { Log("Chave do painel: " + e.Message); }
+    }
+    bool Provou() {
+        var b = new byte[32]; using (var g = new System.Security.Cryptography.RNGCryptoServiceProvider()) g.GetBytes(b);
+        string n = BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+        string ass = J.Ler(HttpDireto("api/prova?n=" + n, null, null, 30000))["Prova"].S;
+        return ProvaCerta(ChaveProva, n, ass);
+    }
+    public static bool ProvaCerta(string chave, string n, string ass) {
+        try {
+            using (var r = new System.Security.Cryptography.RSACryptoServiceProvider()) {
+                r.PersistKeyInCsp = false; r.FromXmlString(chave);
+                return r.VerifyData(Encoding.ASCII.GetBytes("MaisDetect-painel|" + n), "SHA256", Convert.FromBase64String(ass));
+            }
+        } catch (Exception) { return false; }
+    }
     string Http(string rota, string corpo, string senha, int espera) {
+        if (corpo != null || senha != null) ConferirPainel();
+        return HttpDireto(rota, corpo, senha, espera);
+    }
+    string HttpDireto(string rota, string corpo, string senha, int espera) {
         bool nome = peloNome;
         try { return Pedido(rota, corpo, senha, espera, nome); }
         catch (WebException e) {
@@ -631,11 +677,15 @@ public partial class Painel : Window {
     }
     async void Status() {
         if (ocupadoStatus) return; ocupadoStatus = true; ultStatus = DateTime.Now;
+        string antes = sessao;
         try {
-            st = await Get("api/status", 30000); falhas = 0;
+            var stN = await Get("api/status", st == null ? 10000 : 30000); falhas = 0;
+            // Pergunta feita antes de a senha ser aceita: a resposta "trancado" ja nao vale e jogaria a pessoa de volta ao pedido de senha
+            if (stN["Trancado"].B && sessao != antes) { ocupadoStatus = false; ultStatus = DateTime.MinValue; return; }
+            st = stN;
             if (st["Trancado"].B) {
                 if (versaoIni == "") versaoIni = versaoAgora;
-                if (!Trancada) Trancar(true); PedirSenha(true);
+                bool caiu = !Trancada && antes != ""; if (!Trancada) Trancar(true); PedirSenha(true); if (caiu) { travaErro.Foreground = Tema.P("mut"); travaErro.Text = "O Mais Detect reiniciou ou a tela ficou muito tempo parada. Digite a senha de novo."; }
                 offline = false; if (travaOk.IsEnabled) { travaTexto.Text = "Digite a senha para abrir."; travaLigar.Visibility = Visibility.Collapsed; travaLigar.IsEnabled = true; } ocupadoStatus = false; ultStatus = DateTime.Now; return;
             }
             if (Trancada) Trancar(false);
@@ -771,6 +821,27 @@ public partial class Painel : Window {
 }
 
 // ---------------------------------------------------------------- Janelinhas de confirmacao e de senha
+// O painel nao provou ter a chave: nao e senha errada nem falta de resposta
+public class PainelEstranho : Exception { public PainelEstranho(string m) : base(m) { } }
+// Campo de senha com "Mostrar a senha" e aviso de Caps Lock e Num Lock: tecla trocada parece senha errada
+public static class SenhaVisivel {
+    public static StackPanel Campo(PasswordBox p, out CheckBox ver) {
+        var t = new TextBox { Padding = p.Padding, Margin = p.Margin, FontSize = p.FontSize, Background = p.Background, Foreground = p.Foreground, CaretBrush = p.CaretBrush, BorderBrush = p.BorderBrush, Visibility = Visibility.Collapsed };
+        System.Windows.Automation.AutomationProperties.SetName(t, "Senha visível");
+        var c = new CheckBox { Content = "Mostrar a senha", Foreground = Tema.P("tx"), Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        var a = Ui.T("", 12, "mut"); a.Visibility = Visibility.Collapsed; a.Margin = new Thickness(0, 6, 0, 0);
+        c.Checked += delegate { t.Text = p.Password; p.Visibility = Visibility.Collapsed; t.Visibility = Visibility.Visible; t.Focus(); t.CaretIndex = t.Text.Length; };
+        c.Unchecked += delegate { t.Visibility = Visibility.Collapsed; t.Text = ""; p.Visibility = Visibility.Visible; p.Focus(); };
+        t.TextChanged += delegate { if (c.IsChecked == true && p.Password != t.Text) p.Password = t.Text; };
+        p.PasswordChanged += delegate { if (c.IsChecked == true && t.Text != p.Password) t.Text = p.Password; };
+        var s = new StackPanel(); s.Children.Add(p); s.Children.Add(t); s.Children.Add(c); s.Children.Add(a);
+        KeyEventHandler olhar = delegate {
+            string m = (Keyboard.IsKeyToggled(Key.CapsLock) ? "Caps Lock está ligado. " : "") + (Keyboard.IsKeyToggled(Key.NumLock) ? "" : "Num Lock está desligado: o teclado numérico não escreve números.");
+            a.Text = m.Trim(); a.Visibility = m == "" ? Visibility.Collapsed : Visibility.Visible;
+        };
+        s.PreviewKeyDown += olhar; s.PreviewKeyUp += olhar; ver = c; return s;
+    }
+}
 public class Dialogo : Window {
     readonly Button ok; bool sim;
     Dialogo(Window dono, string tit, UIElement corpo, string txtOk, string txtNao) {
@@ -795,7 +866,8 @@ public class Dialogo : Window {
     public static string Senha(Window dono, string texto) {
         var s = new PasswordBox { Padding = new Thickness(7), Margin = new Thickness(0, 10, 0, 2), Background = Tema.P("card"), Foreground = Tema.P("tx"), CaretBrush = Tema.P("tx"), BorderBrush = Tema.P("mut") };
         System.Windows.Automation.AutomationProperties.SetName(s, "Senha de desinstalação");
-        var d = new Dialogo(dono, "Senha necessária", Ui.Pilha(Ui.T(texto, 13), s), "Confirmar", "Cancelar"); d.Width = 400; d.ok.IsEnabled = false; s.PasswordChanged += delegate { d.ok.IsEnabled = s.Password.Length > 0; };
+        CheckBox ver; var campo = SenhaVisivel.Campo(s, out ver);
+        var d = new Dialogo(dono, "Senha necessária", Ui.Pilha(Ui.T(texto, 13), campo), "Confirmar", "Cancelar"); d.Width = 400; d.ok.IsEnabled = false; s.PasswordChanged += delegate { d.ok.IsEnabled = s.Password.Length > 0; };
         d.Loaded += delegate { s.Focus(); }; d.ShowDialog(); return d.sim ? s.Password : "";
     }
 }

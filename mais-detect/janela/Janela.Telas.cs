@@ -258,7 +258,7 @@ public partial class Painel {
         Func<J, UIElement> kv = o => Ui.Kv(o.Pares.SelectMany(p => { string n; return new object[] { NomeInv.TryGetValue(p.Key, out n) ? n : p.Key, Regex.IsMatch(p.Value.S ?? "", @"^\d{4}-\d\d-\d\dT") ? Ui.Data(p.Value) : p.Value.Ou("-") }; }).ToArray());
         Add(Ui.Aviso(saMsg)); if (st != null) {
             // Enquanto o pedido não termina, a chave fica onde a pessoa deixou: a tela se redesenha sozinha a cada verificação
-            var ch = Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", saQuer != null ? "Aplicando..." : "Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.", saQuer ?? !st["SenhaAbrir"].Falso, SenhaAbrir); ch.IsEnabled = saQuer == null;
+            var ch = Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", saQuer != null ? "Aplicando..." : "Ligar ou desligar pede a senha. Desligada, a tela abre direto, mas toda mudança pede a senha.", saQuer ?? !st["SenhaAbrir"].Falso, SenhaAbrir); ch.IsEnabled = saQuer == null;
             Add(Ui.Box(Ui.T("Senha para abrir", 15, "tx", true), ch));
             PainelSoc(st["Soc"]);
         }

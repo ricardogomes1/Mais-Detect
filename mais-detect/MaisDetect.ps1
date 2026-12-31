@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.29.0'
+$VersaoAgente = '0.35.5'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -96,11 +96,8 @@ function Get-JanelaPainel {
 function Get-ArgumentosJanela([string]$Arquivo, [string]$Endereco) {
     return "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Arquivo`" -Url `"$Endereco`""
 }
-# Programa que dá nome à janela no Gerenciador de Tarefas; sem ele (ou se o antivírus barrar), o powershell.exe
+# A janela abre sempre pelo Windows PowerShell: o programa com nome próprio foi barrado num servidor (DNSAPI.dll, 0xc0000022).
 function Get-ProgramaJanela([string]$Janela) {
-    $inst = Join-Path $env:ProgramFiles 'MaisDetect'
-    $exe = Join-Path $inst 'programa\MaisDetect-Janela.exe'
-    if ($Janela -eq (Join-Path $inst 'MaisDetect.Janela.ps1') -and [IO.File]::Exists($exe) -and -not [IO.File]::Exists((Join-Path $env:ProgramData 'MaisDetect\guarda\sem-programa.txt'))) { return $exe }
     return (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
 }
 $FiltroMd = "Name='powershell.exe' OR Name='MaisDetect.exe' OR Name='MaisDetect-Janela.exe'"
@@ -298,7 +295,12 @@ if (-not (Test-Path $DirDados)) { New-Item -ItemType Directory -Path $DirDados -
 if (-not $Analise) {
     # Só Administradores e SYSTEM gravam: o que está aqui é carregado com privilégio total.
     # Componente deixado por usuário comum (antes desta trava) é descartado e feito de novo.
-    try { & icacls.exe $DirDados /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' 2>&1 | Out-Null } catch {}
+    # Troca a lista inteira: a leitura de Usuários que versões antigas davam precisa sair.
+    try {
+        $ds = New-Object Security.AccessControl.DirectorySecurity
+        $ds.SetSecurityDescriptorSddlForm('D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)', [Security.AccessControl.AccessControlSections]::Access)
+        (New-Object IO.DirectoryInfo($DirDados)).SetAccessControl($ds)
+    } catch { try { & icacls.exe $DirDados /inheritance:r /remove:g '*S-1-5-32-545' /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' 2>&1 | Out-Null } catch {} }
     foreach ($sub in 'nativo', 'modulo', 'reserva', 'guarda') {
         $ps = Join-Path $DirDados $sub
         if (-not (Test-Path -LiteralPath $ps)) { continue }
@@ -359,25 +361,37 @@ $Url = "http://localhost:$($cfg.Porta)/"
 $SenhaDesinstalarSalt = 'EXyur+RUMrOrxPnsasbXtA=='
 $SenhaDesinstalarHash = 'ZOkwH/ljig1klkxD9okfZVnPKDbBh9ZWOnyXKAKDNUE='
 function Test-SenhaDesinstalar([string]$Senha) {
-    if (-not $Senha) { return $false }
-    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $Senha, ([Convert]::FromBase64String($SenhaDesinstalarSalt)), 200000
-    $calc = $kdf.GetBytes(32)
-    $kdf.Dispose()
-    $esperado = [Convert]::FromBase64String($SenhaDesinstalarHash)
-    $dif = 0
-    for ($i = 0; $i -lt $esperado.Length; $i++) { $dif = $dif -bor ($calc[$i] -bxor $esperado[$i]) }
-    return ($dif -eq 0)
+    # Senha colada costuma trazer espaço, fim de linha ou um caractere invisível (Ctrl+V no console grava o próprio código da tecla)
+    $tentar = @($Senha); $limpa = ($Senha -replace '[\p{C}]', '').Trim(); if ($limpa.Length -ne $Senha.Length) { $tentar += $limpa }
+    foreach ($s in $tentar) {
+        if (-not $s) { continue }
+        $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $s, ([Convert]::FromBase64String($SenhaDesinstalarSalt)), 200000
+        $calc = $kdf.GetBytes(32)
+        $kdf.Dispose()
+        $esperado = [Convert]::FromBase64String($SenhaDesinstalarHash)
+        $dif = 0
+        for ($i = 0; $i -lt $esperado.Length; $i++) { $dif = $dif -bor ($calc[$i] -bxor $esperado[$i]) }
+        if ($dif -eq 0) { return $true }
+    }
+    return $false
 }
-# Pergunta no console, até 3 vezes
+# Pergunta no console, até 5 vezes. Depois de um erro, dá para ver o que está sendo digitado.
 function Confirm-SenhaDesinstalar {
     if ($SenhaPronta) { return (Test-SenhaDesinstalar (New-Object System.Net.NetworkCredential('', $SenhaPronta)).Password) }
-    for ($t = 1; $t -le 3; $t++) {
+    $ver = $false
+    for ($t = 1; $t -le 5; $t++) {
         $seg = $null
-        try { $seg = Read-Host 'Senha para desinstalar' -AsSecureString -ErrorAction Stop } catch { return $false }
-        if (-not $seg) { return $false }
-        $txt = (New-Object System.Net.NetworkCredential('', $seg)).Password
+        try {
+            if ($t -gt 1 -and -not $ver) { $ver = ((Read-Host 'Mostrar a senha enquanto digita? [s/N]' -ErrorAction Stop).Trim() -in 's', 'sim') }
+            if ($ver) { $txt = [string](Read-Host 'Senha para desinstalar (visível)' -ErrorAction Stop) }
+            else {
+                $seg = Read-Host 'Senha para desinstalar' -AsSecureString -ErrorAction Stop
+                if (-not $seg) { return $false }
+                $txt = (New-Object System.Net.NetworkCredential('', $seg)).Password
+            }
+        } catch { return $false }
         if (Test-SenhaDesinstalar $txt) { return $true }
-        Write-Host 'Senha incorreta.' -ForegroundColor Red
+        Write-Host "Senha incorreta (tentativa $t de 5). Confira Caps Lock e Num Lock. Para colar, use o botão direito do mouse." -ForegroundColor Red
         Start-Sleep -Seconds 2
     }
     return $false
@@ -572,24 +586,9 @@ if ($Instalar) {
             if ($LASTEXITCODE -ne 0) { Write-Host "Aviso: a janela não ficou pronta agora e será montada ao abrir. $($saida -join ' ')" -ForegroundColor Yellow }
         } catch { Write-Host "Aviso: a janela própria pode não abrir (o painel no navegador continua valendo): $($_.Exception.Message)" -ForegroundColor Yellow }
     }
-    # Programas que dão nome aos processos no Gerenciador de Tarefas. Opcionais: sem eles, vale o powershell.exe.
-    $progOrig = Join-Path $Pasta 'programa'
-    if ((Test-Path -LiteralPath $progOrig) -and ($Pasta -ne $destDir)) {
-        $progDest = Join-Path $destDir 'programa'
-        if (-not (Test-Path -LiteralPath $progDest)) { New-Item -ItemType Directory -Path $progDest -Force | Out-Null }
-        foreach ($v in @(Get-ChildItem -Path $progDest -Filter '*.velho' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $v.FullName -Force -ErrorAction SilentlyContinue }
-        foreach ($f in @(Get-ChildItem -Path $progOrig -Filter '*.exe' -ErrorAction SilentlyContinue)) {
-            $dst = Join-Path $progDest $f.Name
-            try {
-                if ([IO.File]::Exists($dst)) {
-                    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($dst)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))) { continue }
-                    # Em uso (a janela pode estar aberta): o Windows deixa trocar o nome, não apagar
-                    [IO.File]::Move($dst, "$dst.$([Guid]::NewGuid().ToString('N')).velho")
-                }
-                Copy-Item -LiteralPath $f.FullName -Destination $dst -Force -ErrorAction Stop
-                Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue
-            } catch { Write-Host "Aviso: $($f.Name) não foi copiado: $($_.Exception.Message)" -ForegroundColor Yellow }
-        }
+    # Os programas com nome próprio saíram: onde o Windows ou o antivírus os barra, nada abre. Tudo roda pelo powershell.exe.
+    foreach ($f in @(Get-ChildItem -Path (Join-Path $destDir 'programa') -Filter 'MaisDetect*' -ErrorAction SilentlyContinue)) {
+        try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch { try { [IO.File]::Move($f.FullName, "$($f.FullName).$([Guid]::NewGuid().ToString('N')).velho") } catch { } }
     }
     $protOrig = Find-ProtectDir
     $protDest = Join-Path $destDir 'protect'
@@ -622,8 +621,7 @@ if ($Instalar) {
         if (Test-Path -LiteralPath $psdInst) {
             Import-Module $psdInst -Force -ErrorAction Stop
             $temReserva = $true
-            if (Test-MDProgram -Novo) { Write-Host 'No Gerenciador de Tarefas, os processos aparecem com o nome Mais Detect.' }
-            else { Write-Host 'Esta máquina não deixou rodar os programas com o nome Mais Detect (pode ser o antivírus). Ele roda pelo Windows PowerShell, com a mesma proteção.' -ForegroundColor Yellow }
+            [void](Test-MDProgram -Novo)   # sem os programas, deixa marcado: tudo pelo powershell.exe
             Stop-MDTask $NomeTarefa
             $registro = Register-MDTask -Nome $NomeTarefa -Argumentos $argsTarefa -AoLigar -Minutos 5 -Descricao 'Monitor de vulnerabilidades Mais Detect'
             Start-MDTask $NomeTarefa
@@ -1628,7 +1626,8 @@ function Invoke-Verificacao {
         Add-Finding 'Contas' 'Membros do grupo Administradores' $st "$($admins.Count): $($admins -join ', ')" $recAdm
         if ($EhAdmin) {
             $tmp = Join-Path $env:TEMP "maisdetect_sec_$PID.inf"
-            & secedit /export /cfg $tmp /areas SECURITYPOLICY /quiet | Out-Null
+            $sec = Start-Process -FilePath "$env:SystemRoot\System32\secedit.exe" -ArgumentList "/export /cfg `"$tmp`" /areas SECURITYPOLICY /quiet" -WindowStyle Hidden -PassThru
+            if (-not $sec.WaitForExit(60000)) { try { $sec.Kill() } catch { }; throw 'o Windows não respondeu em 1 minuto ao ler a política de senhas' }
             if (Test-Path $tmp) {
                 $pol = @{}
                 Get-Content $tmp | ForEach-Object { if ($_ -match '^\s*(\w+)\s*=\s*(.+?)\s*$') { $pol[$Matches[1]] = $Matches[2] } }
@@ -2742,7 +2741,7 @@ function render(){
  }else{
   const NM={Maquina:'Máquina',Dominio:'Domínio',ParteDeDominio:'Faz parte de domínio',SO:'Windows',Versao:'Versão',UltimoBoot:'Ligada desde',MemoriaGB:'Memória (GB)',Antivirus:'Antivírus',TempoReal:'Tempo real',ProtecaoAdulteracao:'Proteção contra adulteração',IdadeAssinaturas:'Idade das assinaturas (dias)',UltimaVarreduraDias:'Última varredura (dias)'},vl=v=>Array.isArray(v)?v.join(', '):v===true?'Sim':v===false?'Não':v==null||v===''?'-':/^\d{4}-\d\d-\d\dT/.test(v)?fmt(v):v;
   const kv=o=>`<div class="kv">${Object.entries(o||{}).map(([k,v])=>`<div>${NM[k]||esc(k)}</div><div>${esc(vl(v))}</div>`).join('')}</div>`;
-  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${(saQuer!==null?saQuer:!(st&&st.SenhaAbrir===false))?'checked':''} ${saQuer!==null?'disabled':''}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.</p></div>${htmlSoc()}`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
+  C.innerHTML=(MODO_ANALISE?'':`${saMsg}<div class="box"><h3>Senha para abrir</h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="saLig" ${(saQuer!==null?saQuer:!(st&&st.SenhaAbrir===false))?'checked':''} ${saQuer!==null?'disabled':''}> <span>Pedir a senha para abrir o Mais Detect nesta máquina</span></label><p class="det">Ligar ou desligar pede a senha. Desligada, a tela abre direto, mas toda mudança pede a senha.</p></div>${htmlSoc()}`)+`<div class="box"><h3>Sistema</h3>${kv(S)}</div><div class="box"><h3>Defender</h3>${kv(I.Defender)}</div>`+
    `<div class="box"><h3>Firewall</h3>${tabela(['Perfil','Ativo','Entrada padrão'],arr(I.Firewall).map(f=>`<tr><td>${esc(f.Perfil)}</td><td>${f.Ativo?'Sim':'Não'}</td><td>${esc(f.EntradaPadrao)}</td></tr>`))}</div>`+
    `<div class="box"><h3>Administradores</h3>${esc(arr(I.Administradores).join(', '))}</div>`+
    `<div class="box"><h3>Contas locais</h3>${htmlContas(arr(I.Contas))}</div>`;
@@ -2991,7 +2990,7 @@ function viewLogs(C){
  if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
 }
 const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
-function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:69},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:80},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
 async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
 const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
 async function logsCsv(){
@@ -3122,7 +3121,7 @@ function viewCorr(C){
 }
 async function aplicarCorr(lista){
  corrAplicando=true;render();
- let r;try{r=await (await fetch('/api/corrigir',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Reforcos:lista})})).json()}catch(e){r={Resultados:[{Ok:false,Reforco:'',Mensagem:e.message}]}}
+ const r=await postJson('/api/corrigir',{Reforcos:lista});if(!r.Resultados)r.Resultados=[{Ok:false,Reforco:'Aviso',Mensagem:r.Mensagem||'Sem resposta.'}];
  const res=arr(r.Resultados),ok=res.filter(x=>x.Ok),fal=res.filter(x=>!x.Ok);
  corrMsg=(ok.length?`<div class="aviso ok"><b>${ok.length} correção(ões) aplicada(s)</b><span class="det">Uma nova verificação foi iniciada para atualizar os achados.</span></div>`:'')+
   (fal.length?`<div class="aviso er"><b>${fal.length} correção(ões) falharam</b><span class="det">${fal.map(x=>esc(x.Reforco+': '+x.Mensagem)).join('<br>')}</span></div>`:'');
@@ -3191,7 +3190,7 @@ function viewPortas(C,R){
 }
 async function fecharPortas(lista){
  portFechando=true;render();
- let r;try{r=await (await fetch('/api/fecharportas',{method:'POST',headers:{'X-MaisDetect':'1','Content-Type':'application/json'},body:JSON.stringify({Portas:lista})})).json()}catch(e){r={Resultados:[{Ok:false,Porta:'',Mensagem:e.message}]}}
+ const r=await postJson('/api/fecharportas',{Portas:lista});if(!r.Resultados)r.Resultados=[{Ok:false,Porta:'Aviso',Mensagem:r.Mensagem||'Sem resposta.'}];
  const res=arr(r.Resultados),ok=res.filter(x=>x.Ok),fal=res.filter(x=>!x.Ok);
  portMsg=(ok.length?`<div class="aviso ok"><b>${ok.length} porta(s) fechada(s) no firewall</b><span class="det">${ok.map(x=>esc(x.Porta+': '+x.Mensagem)).join('; ')}. Para reabrir, use "Desfazer" na linha da porta.</span></div>`:'')+
   (fal.length?`<div class="aviso er"><b>${fal.length} porta(s) não foram fechadas</b><span class="det">${fal.map(x=>esc(x.Porta+': '+x.Mensagem)).join('<br>')}</span></div>`:'');
@@ -3383,11 +3382,16 @@ async function postJson(url,corpo){
   if(!senha)return{Ok:false,Mensagem:'Cancelado: a senha não foi informada. Nada foi alterado.'};
  }
 }
+// Mostrar o que foi digitado: é o jeito mais rápido de ver tecla trocada, Caps Lock ou Num Lock desligado
+function verSenha(i){const l=document.createElement('label');l.style.cssText='display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px';l.innerHTML='<input type="checkbox" style="width:auto;margin:0"> Mostrar a senha';
+ const c=l.querySelector('input');c.onchange=()=>{i.type=c.checked?'text':'password';i.focus()};i.after(l);
+ const a=document.createElement('p');a.style.cssText='margin:6px 0 0;font-size:12px';l.after(a);
+ const v=e=>{if(!e.getModifierState)return;a.textContent=(e.getModifierState('CapsLock')?'Caps Lock está ligado. ':'')+(e.code&&e.code.startsWith('Numpad')&&!e.getModifierState('NumLock')?'Num Lock está desligado: o teclado numérico não escreve números.':'')};i.addEventListener('keydown',v);i.addEventListener('keyup',v)}
 // Janela de senha das ações que desligam a proteção. Devolve '' se a pessoa cancelar.
 function pedirSenha(txt){return new Promise(ok=>{
  const d=document.createElement('div');d.id='mdSenha';d.style.cssText='position:fixed;inset:0;background:rgba(8,14,32,.6);display:flex;align-items:center;justify-content:center;z-index:9999';
  d.innerHTML=`<form style="background:var(--card);color:var(--tx);border-radius:14px;padding:22px 24px;width:min(360px,90vw);box-shadow:0 18px 50px rgba(0,0,0,.35)"><b>Senha necessária</b><p style="margin:8px 0 12px">${esc(txt)}</p><input type="password" autocomplete="off" aria-label="Senha de desinstalação" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit"><div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end"><button type="button">Cancelar</button><button type="submit" class="pri">Confirmar</button></div></form>`;
- const f=d.querySelector('form'),i=d.querySelector('input'),fim=v=>{d.remove();ok(v)};
+ const f=d.querySelector('form'),i=d.querySelector('input'),fim=v=>{d.remove();ok(v)};verSenha(i);
  f.onsubmit=e=>{e.preventDefault();if(i.value)fim(i.value)};d.querySelector('button[type=button]').onclick=()=>fim('');
  d.onkeydown=e=>{if(e.key==='Escape')fim('')};
  document.body.appendChild(d);i.focus();
@@ -3397,7 +3401,7 @@ async function instalarProt(){
  let r=await postJson('/api/protecao/instalar',{ClientName:f.ClientName,ClientId:f.ClientId,Allowlist:f.Allowlist.split(/\s+/).filter(Boolean),IntervaloMinutos:+f.Intervalo,SemListas:f.Listas===false,SemRansomware:f.Ransom===false,SemMineracao:f.Miner===false});
  let sem=0;
  while(r.Ok&&r.Andamento){await new Promise(f=>setTimeout(f,2000));
-  try{const x=await (await fetch('/api/protecao/instalacao',{cache:'no-store'})).json();sem=0;r=x.Andamento?{Ok:true,Andamento:true}:x}catch(e){sem++;r=sem<20?{Ok:true,Andamento:true}:{Ok:false,Mensagem:'O Mais Detect parou de responder durante a instalação. Veja o arquivo auto.log em C:\\ProgramData\\MaisDetect.'}}}
+  try{const x=await (await fetch('/api/protecao/instalacao',{cache:'no-store'})).json();sem=0;const b=document.getElementById('prConf');if(b&&x.Andamento&&x.Mensagem)b.textContent='Instalando. '+x.Mensagem;r=x.Andamento?{Ok:true,Andamento:true}:x}catch(e){sem++;r=sem<20?{Ok:true,Andamento:true}:{Ok:false,Mensagem:'O Mais Detect parou de responder durante a instalação. Veja o arquivo auto.log em C:\\ProgramData\\MaisDetect.'}}}
  protMsg=r.Ok?'<div class="aviso ok"><b>Proteção instalada</b><span class="det">Ela já está rodando em segundo plano.'+(r.Mensagem&&r.Mensagem.startsWith('Ficou')?'<br>'+esc(r.Mensagem):'')+'</span></div>':`<div class="aviso er"><b>Não foi possível instalar</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  protOcupado=false;protConfirmar='';if(r.Ok){protEditar=false;protForm=null}prot=null;carregarProt();render();
 }
@@ -4011,15 +4015,16 @@ function trancar(){
  const v=document.getElementById('mdSenha');if(v)v.remove();
  const d=document.createElement('div');d.id='mdTrava';d.className='app trava';
  d.innerHTML=`<form class="mod-c"><img src="${document.querySelector('.marca img').src}" alt=""><b>Mais Detect</b><p class="sub">Digite a senha para abrir.</p><input type="password" autocomplete="current-password" aria-label="Senha"><p role="alert"></p><button class="pri" type="submit">Entrar</button></form>`;
- const f=d.querySelector('form'),i=d.querySelector('input'),m=d.querySelector('[role=alert]'),b=d.querySelector('button');
+ const f=d.querySelector('form'),i=d.querySelector('input'),m=d.querySelector('[role=alert]'),b=d.querySelector('button');verSenha(i);
  f.onsubmit=async e=>{e.preventDefault();if(!i.value)return;b.disabled=true;m.textContent='';let r;
   for(let t0=Date.now();!r;){
    try{const c=new AbortController(),lim=setTimeout(()=>c.abort(),30000);r=await (await fetchMd('/api/entrar',{method:'POST',signal:c.signal,headers:{'X-MaisDetect':'1','X-MaisDetect-Senha':encodeURIComponent(i.value)}})).json();clearTimeout(lim)}
-   catch(x){if(Date.now()-t0>360000)r={Mensagem:'O Mais Detect não voltou. Reinicie o Windows ou rode o Instalar-MaisDetect de novo.'};
-    else{m.textContent='O Mais Detect parou e está sendo religado. Não precisa digitar de novo: ele abre sozinho assim que voltar.';await new Promise(k=>setTimeout(k,3000))}}
+   catch(x){if(Date.now()-t0>360000)r={Rede:1,Mensagem:'O Mais Detect não respondeu, então a senha não foi conferida. Reinicie o Windows ou rode o Instalar-MaisDetect de novo.'};
+    else{m.textContent=x&&x.name==='AbortError'?'A máquina está lenta e o Mais Detect ainda não respondeu. A senha não foi recusada: a tela continua tentando.':'O Mais Detect parou e está sendo religado. A senha não foi recusada e não precisa digitar de novo: ele abre sozinho assim que voltar.';await new Promise(k=>setTimeout(k,3000))}}
+   if(r&&r.Espera>0){for(let n=Math.min(+r.Espera,90);n>0;n--){m.textContent=r.Mensagem+' Tento de novo sozinho em '+n+' s.';await new Promise(k=>setTimeout(k,1000))}m.textContent='Conferindo...';r=null}
   }
   if(r.Ok){location.reload();return}
-  b.disabled=false;m.textContent=r.Mensagem||'Senha incorreta.';i.value='';i.focus()};
+  b.disabled=false;m.textContent=r.Mensagem||'O Mais Detect não conseguiu conferir a senha. Tente de novo.';if(!r.Rede)i.select();i.focus()};
  document.body.appendChild(d);i.focus();
 }
 async function carregar(){
@@ -4081,21 +4086,33 @@ $NavegadorAntigoHtml = @'
 
 $script:FalhasSenha = 0
 $script:SenhaBloqueadaAte = [datetime]::MinValue
+$script:UltimaFalhaSenha = [datetime]::MinValue
 # O painel abre sem senha, então qualquer programa desta máquina consegue chamá-lo. O que desliga ou enfraquece a
 # proteção pede a senha de desinstalação (vem no cabeçalho). "SENHA:" no começo da mensagem faz a página perguntar.
 function Assert-SenhaPainel($req) {
-    if ((Get-Date) -lt $script:SenhaBloqueadaAte) { throw 'Muitas senhas erradas. Aguarde 1 minuto e tente de novo.' }
+    $falta = [Math]::Ceiling(($script:SenhaBloqueadaAte - (Get-Date)).TotalSeconds)
+    if ($falta -gt 0) { throw "Foram 5 senhas erradas seguidas. Tente de novo em $falta segundos: até lá nem a senha certa entra." }
     $s = "$($req.Headers['X-MaisDetect-Senha'])"
     if (-not $s) { throw 'SENHA:Digite a senha de desinstalação para continuar.' }
     if (Test-SenhaDesinstalar ([Uri]::UnescapeDataString($s))) { $script:FalhasSenha = 0; return }
+    # Erro antigo não soma com o de agora
+    if (((Get-Date) - $script:UltimaFalhaSenha).TotalMinutes -gt 10) { $script:FalhasSenha = 0 }
+    $script:UltimaFalhaSenha = Get-Date
     $script:FalhasSenha++
     if ($script:FalhasSenha -ge 5) {
         $script:FalhasSenha = 0
         $script:SenhaBloqueadaAte = (Get-Date).AddMinutes(1)
         Add-EventoExterno 'Alerta' 'Senha errada no painel' 'Cinco senhas de desinstalação erradas seguidas.'
-        throw 'Muitas senhas erradas. Aguarde 1 minuto e tente de novo.'
+        throw 'Foram 5 senhas erradas seguidas. Tente de novo em 60 segundos: até lá nem a senha certa entra.'
     }
-    throw 'SENHA:Senha incorreta. Tente de novo.'
+    throw "SENHA:Senha incorreta (tentativa $($script:FalhasSenha) de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."
+}
+
+# Com a senha para abrir desligada, todo pedido que muda algo pede a senha. Ficam livres só os que não mudam a proteção
+# (verificar, procurar, testar) e a instalação, que já pede a senha quando a proteção existe. Rota nova nasce pedindo.
+function Test-RotaPedeSenha([string]$metodo, [string]$rota, [bool]$semSenha) {
+    if (-not $semSenha -or $metodo -ne 'POST') { return $false }
+    $rota -notin '/api/verificar', '/api/protecao/descobrir', '/api/protecao/listas', '/api/protecao/instalar', '/api/protecao/testeminerador', '/api/regras/testar', '/api/rede/iniciar', '/api/rede/parar'
 }
 
 # ---------------------------------------------------------------- Servidor do painel
@@ -4763,7 +4780,6 @@ function Invoke-InstalarProtecaoPainel($req) {
     try {
         if (-not $ProtectOk) { throw $ProtectErro }
         if (-not (Get-Command Install-MDProtection -ErrorAction SilentlyContinue)) { throw 'O módulo Protect desta pasta ainda não tem a instalação pelo painel (Install-MDProtection).' }
-        if (Test-Instalando) { throw 'O Mais Detect já está instalando a proteção. Aguarde um minuto e atualize a página.' }
         $corpo = Read-Corpo $req
         $id = "$($corpo.ClientId)".Trim()
         if ($id -notmatch '^[A-Za-z0-9_.-]{1,40}$') { throw 'Identificador do cliente inválido: use só letras sem acento, números, ponto, hífen ou sublinhado (até 40).' }
@@ -4789,7 +4805,11 @@ function Invoke-InstalarProtecaoPainel($req) {
         if ($corpo.SemMineracao -eq $true -and $cmdInst.Parameters.ContainsKey('SemMineracao')) { $params['SemMineracao'] = $true; $extras += 'sem vigia de mineração' }
         $txtExtras = ''
         if ($extras.Count -gt 0) { $txtExtras = ' (' + ($extras -join ', ') + ')' }
-        Start-InstalacaoProtecao $params 'painel' 'Proteção instalada' "Proteção automática instalada para '$nome' ($id), a cada $intervalo min$txtExtras. Rede liberada: $($redes -join ', ')."
+        $texto = "Proteção automática instalada para '$nome' ($id), a cada $intervalo min$txtExtras. Rede liberada: $($redes -join ', ')."
+        Test-InstalacaoConcluida
+        # Ao abrir depois de atualizar, ele já está instalando sozinho: o pedido entra na fila e roda em seguida, sem erro.
+        if (Test-Instalando) { $script:InstalacaoFila = @{ Params = $params; Titulo = 'Proteção instalada'; Texto = $texto } }
+        else { Start-InstalacaoProtecao $params 'painel' 'Proteção instalada' $texto }
         $o.Add('Ok', $true); $o.Add('Andamento', $true); $o.Add('Mensagem', 'Instalando...')
     } catch {
         $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)")
@@ -5160,18 +5180,43 @@ $script:ProtAutoUltimo = ''
 
 # A instalação da proteção pode levar minutos (compila o monitor, espera o Agendador): roda à parte, senão o painel fica sem responder.
 $script:Instalacao = $null
+$script:InstalacaoFila = $null
+$script:InstalacaoFalhas = 0
+$script:InstalacaoLimiteMin = 6   # sem mudar de etapa por esse tempo = presa
+function Get-EtapaInstalacao {
+    # A etapa em que a instalação está (o módulo grava) e desde quando.
+    $i = $script:Instalacao
+    $r = @{ Nome = 'preparando'; Desde = $i.Inicio }
+    try {
+        $f = New-Object IO.FileInfo (Join-Path $DirDados 'instalacao-etapa.txt')
+        if ($f.Exists -and $f.LastWriteTime -ge $i.Inicio) { $r.Nome = ([IO.File]::ReadAllText($f.FullName)).Trim(); $r.Desde = $f.LastWriteTime }
+    } catch { }
+    return $r
+}
 function Start-InstalacaoProtecao([hashtable]$Params, [string]$Modo, [string]$Titulo, [string]$Texto) {
+    try { [IO.File]::Delete((Join-Path $DirDados 'instalacao-etapa.txt')) } catch { }
     $ps = [powershell]::Create()
     [void]$ps.AddScript('param($m, $p) $ErrorActionPreference = "Stop"; Import-Module $m -Force; $r = @(Install-MDProtection @p)[-1]; if ($r -and $r.AvisosInstalacao) { $r.AvisosInstalacao }')
     [void]$ps.AddArgument((Join-Path $ProtectDir 'MaisDetect.Protect.psd1')).AddArgument($Params)
-    $script:Instalacao = @{ PS = $ps; Handle = $ps.BeginInvoke(); Modo = $Modo; Titulo = $Titulo; Texto = $Texto; Andamento = $true; Ok = $false; Mensagem = 'Instalando...' }
+    $script:Instalacao = @{ PS = $ps; Handle = $ps.BeginInvoke(); Modo = $Modo; Titulo = $Titulo; Texto = $Texto; Andamento = $true; Ok = $false; Mensagem = 'Instalando...'; Inicio = (Get-Date) }
 }
 function Test-Instalando { return ($script:Instalacao -and $script:Instalacao.Andamento) }
 function Test-InstalacaoConcluida {
     if (-not (Test-Instalando)) { return }
     $i = $script:Instalacao
-    if (-not $i.Handle.IsCompleted) { return }
     $hora = Get-Date -Format 'dd/MM HH:mm'
+    if (-not $i.Handle.IsCompleted) {
+        $et = Get-EtapaInstalacao
+        if (((Get-Date) - $et.Desde).TotalMinutes -lt $script:InstalacaoLimiteMin) { return }
+        # Presa: solta, para a vigia da proteção voltar a trabalhar, e tenta de novo.
+        try { [void]$i.PS.BeginStop($null, $null) } catch { }
+        $i.Mensagem = "A instalação parou de responder na etapa '$($et.Nome)' por mais de $($script:InstalacaoLimiteMin) minutos (Mais Detect $VersaoAgente). O Mais Detect vai tentar de novo sozinho."
+        $script:ProtAutoUltimo = "${hora}: $($i.Mensagem)"
+        Add-EventoExterno 'Erro' 'Instalação da proteção presa' $i.Mensagem
+        $i.Andamento = $false
+        Complete-Instalacao $false
+        return
+    }
     try {
         $avisos = @($i.PS.EndInvoke($i.Handle) | Where-Object { $_ } | ForEach-Object { "$_" })
         $i.Ok = $true
@@ -5188,12 +5233,26 @@ function Test-InstalacaoConcluida {
     }
     $i.PS.Dispose()
     $i.Andamento = $false
+    Complete-Instalacao $i.Ok
+}
+function Complete-Instalacao([bool]$Ok) {
+    # Falhou: tenta de novo em 1 minuto (até 3 vezes; depois, a cada 30 minutos). Pedido feito na tela durante a instalação: roda agora.
+    if ($Ok) { $script:InstalacaoFalhas = 0 }
+    else {
+        $script:InstalacaoFalhas++
+        if ($script:InstalacaoFalhas -le 3) { $script:GarantiaJa = (Get-Date).AddMinutes(1) }
+    }
+    $f = $script:InstalacaoFila
+    $script:InstalacaoFila = $null
+    if ($f) { Start-InstalacaoProtecao $f.Params 'painel' $f.Titulo $f.Texto }
 }
 function Get-InstalacaoJson {
     Test-InstalacaoConcluida
     $i = $script:Instalacao
     if (-not $i) { return '{"Andamento":false,"Ok":false,"Mensagem":"Nenhuma instalação em andamento."}' }
-    $o = @{ Andamento = $i.Andamento; Ok = $i.Ok; Mensagem = $i.Mensagem }
+    $msg = $i.Mensagem
+    if ($i.Andamento) { $msg = "Etapa: $((Get-EtapaInstalacao).Nome)" }
+    $o = @{ Andamento = $i.Andamento; Ok = $i.Ok; Mensagem = $msg }
     return (ConvertTo-Json -Compress -InputObject $o)
 }
 # Botão "Descobrir IPs": quem conversa com esta máquina, para marcar na rede liberada
@@ -5436,7 +5495,7 @@ $Recepcao = {
         Set-Item -Path function:Test-SenhaDesinstalar -Value ([scriptblock]::Create($d.TestSenha))
         # Ligar ou desligar a senha para abrir: a configuração é a mesma do laço principal, não uma cópia
         $cfg = $d.Cfg; $ArqConfig = $d.ArqConfig
-        $script:FalhasSenha = 0; $script:SenhaBloqueadaAte = [datetime]::MinValue; $script:SemRegistro = @()
+        $script:FalhasSenha = 0; $script:SenhaBloqueadaAte = [datetime]::MinValue; $script:UltimaFalhaSenha = [datetime]::MinValue; $script:SemRegistro = @()
         foreach ($n in @($d.Funcoes.Keys)) { Set-Item -Path "function:$n" -Value ([scriptblock]::Create($d.Funcoes[$n])) }
     }
     # Trabalho que demora roda à parte e responde sozinho, sem passar pela fila do laço principal nem segurar as outras telas.
@@ -5483,7 +5542,8 @@ $Recepcao = {
         } catch { $o['Erro'] = 'não consegui ler a situação do envio' }
         return $o
     }
-    $trava = @{ Falhas = 0; Ate = [datetime]::MinValue }
+    $rsaProva = $null
+    $trava = @{ Falhas = 0; Ate = [datetime]::MinValue; Ultima = [datetime]::MinValue }
     function Test-Sessao($req) {
         $ch = "$($req.Headers['X-MaisDetect-Sessao'])"
         if (-not $ch) { $ck = $req.Cookies['mdsessao']; if ($ck) { $ch = "$($ck.Value)" } }
@@ -5500,11 +5560,17 @@ $Recepcao = {
         $req = $ctx.Request
         if ($req.HttpMethod -ne 'POST' -or -not $req.Headers['X-MaisDetect']) { Enviar $ctx 403 'text/plain' 'Proibido'; return }
         $agora = Get-Date
-        if ($agora -lt $trava.Ate) { Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Muitas senhas erradas. Aguarde 1 minuto e tente de novo."}'; return }
+        # "Espera" faz a tela aguardar e tentar de novo sozinha, com a senha que já foi digitada
+        $falta = [Math]::Ceiling(($trava.Ate - $agora).TotalSeconds)
+        if ($falta -gt 0) { Enviar $ctx 200 'application/json; charset=utf-8' ('{"Ok":false,"Espera":' + $falta + ',"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}'); return }
+        if (-not "$($req.Headers['X-MaisDetect-Senha'])") { Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"A senha não chegou ao Mais Detect. Digite de novo."}'; return }
         if (-not (Test-SenhaDesinstalar ([Uri]::UnescapeDataString("$($req.Headers['X-MaisDetect-Senha'])")))) {
+            if (($agora - $trava.Ultima).TotalMinutes -gt 10) { $trava.Falhas = 0 }
+            $trava.Ultima = $agora
             $trava.Falhas++
+            $qual = $trava.Falhas
             if ($trava.Falhas -ge 5) { $trava.Falhas = 0; $trava.Ate = $agora.AddMinutes(1); $sync.SenhasErradas = [int]$sync.SenhasErradas + 1 }
-            Enviar $ctx 200 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Senha incorreta. Tente de novo."}'
+            Enviar $ctx 200 'application/json; charset=utf-8' ('{"Ok":false,"Mensagem":"Senha incorreta (tentativa ' + $qual + ' de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}')
             return
         }
         $trava.Falhas = 0
@@ -5532,6 +5598,18 @@ $Recepcao = {
                 $laco = 0
                 if ($sync.Pulso) { $laco = [int]((Get-Date) - $sync.Pulso).TotalSeconds }
                 Enviar $ctx 200 'application/json; charset=utf-8' ('{"Laco":' + $laco + '}')
+                continue
+            }
+            if ($rota -eq '/api/prova') {
+                $n = "$($req.QueryString['n'])"; $ass = ''
+                if ($d.Prova -and $n -match '^[0-9a-f]{64}$') {
+                    if (-not $rsaProva) {
+                        $csp = New-Object Security.Cryptography.CspParameters 24; $csp.Flags = [Security.Cryptography.CspProviderFlags]::UseMachineKeyStore; $csp.KeyContainerName = 'MaisDetect-' + [guid]::NewGuid().ToString('N')
+                        $rsaProva = New-Object Security.Cryptography.RSACryptoServiceProvider(2048, $csp); $rsaProva.PersistKeyInCsp = $false; $rsaProva.FromXmlString($d.Prova)
+                    }
+                    $ass = [Convert]::ToBase64String($rsaProva.SignData([Text.Encoding]::ASCII.GetBytes("MaisDetect-painel|$n"), 'SHA256'))
+                }
+                Enviar $ctx 200 'application/json; charset=utf-8' ('{"Prova":"' + $ass + '"}')
                 continue
             }
             if ($d.Trancar -and -not $sync.SemSenha -and $rota -ne '/') {
@@ -5674,12 +5752,48 @@ $BuscaIps = {
         $h.Close()
     } catch { try { $ctx.Response.Abort() } catch {} }
 }
+# O painel prova à janela que é o Mais Detect de verdade: com ele parado, outro programa poderia escutar na porta e pedir a senha.
+# A chave particular só administrador lê; a pública e a porta ficam na pasta instalada, que só administrador grava.
+function Get-ChaveProva {
+    $pasta = Join-Path $env:ProgramFiles 'MaisDetect'
+    if ($Analise -or -not [IO.File]::Exists((Join-Path $pasta 'MaisDetect.ps1'))) { return '' }
+    $pub = Join-Path $pasta 'painel.json'
+    try {
+        $dir = Join-Path $pasta 'chave'; $arq = Join-Path $dir 'painel.xml'
+        if (-not [IO.File]::Exists($arq)) {
+            [void][IO.Directory]::CreateDirectory($dir)
+            & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "icacls devolveu $LASTEXITCODE" }
+            $csp = New-Object Security.Cryptography.CspParameters 24; $csp.Flags = [Security.Cryptography.CspProviderFlags]::UseMachineKeyStore; $csp.KeyContainerName = 'MaisDetect-' + [guid]::NewGuid().ToString('N')
+            $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider(2048, $csp); $rsa.PersistKeyInCsp = $false
+            [IO.File]::WriteAllText($arq, $rsa.ToXmlString($true)); $rsa.Clear()
+        }
+        $xml = [IO.File]::ReadAllText($arq)
+        $x = [xml]$xml
+        $publica = "<RSAKeyValue><Modulus>$($x.RSAKeyValue.Modulus)</Modulus><Exponent>$($x.RSAKeyValue.Exponent)</Exponent></RSAKeyValue>"
+        # Confere aqui o par de chaves: prova que não funciona trancaria a janela para todo mundo.
+        $csp = New-Object Security.Cryptography.CspParameters 24; $csp.Flags = [Security.Cryptography.CspProviderFlags]::UseMachineKeyStore; $csp.KeyContainerName = 'MaisDetect-' + [guid]::NewGuid().ToString('N')
+        $r1 = New-Object Security.Cryptography.RSACryptoServiceProvider(2048, $csp); $r1.PersistKeyInCsp = $false; $r1.FromXmlString($xml)
+        $b = [Text.Encoding]::ASCII.GetBytes('teste'); $as = $r1.SignData($b, 'SHA256'); $r1.FromXmlString($publica)
+        $certa = $r1.VerifyData($b, 'SHA256', $as); $r1.Clear()
+        if (-not $certa) { throw 'o par de chaves não confere' }
+        [IO.File]::WriteAllText($pub, (ConvertTo-Json -Compress -InputObject @{ Porta = [int]$cfg.Porta; Chave = $publica }))
+        return $xml
+    } catch {
+        # Sem a prova a janela funciona como antes: melhor do que ninguém conseguir abrir.
+        try { [IO.File]::Delete($pub) } catch { }
+        try { Add-Content -LiteralPath (Join-Path $DirDados 'maisdetect.log') -Encoding UTF8 -Value ('[{0}] [Aviso] Prova do painel: {1}' -f (Get-Date -Format 'dd/MM HH:mm:ss'), $_.Exception.Message) } catch { }
+        return ''
+    }
+}
+$script:ChaveProva = $null
 function Start-Recepcao {
+    if ($null -eq $script:ChaveProva) { $script:ChaveProva = Get-ChaveProva }
     if (-not $sync.Sessoes) { $sync.Sessoes = [hashtable]::Synchronized(@{}) }
     $sync.SemSenha = ($cfg.SenhaAbrir -eq $false)   # só o não escrito desliga: valor estranho no arquivo mantém a senha
     $funcoes = @{}
     foreach ($n in 'Invoke-SenhaAbrirPainel', 'Assert-SenhaPainel', 'Read-Corpo', 'Add-EventoExterno') { $funcoes[$n] = (Get-Item -LiteralPath "function:$n").ScriptBlock.ToString() }
-    $dados = @{ Cfg = $cfg; ArqConfig = $ArqConfig; Funcoes = $funcoes; Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
+    $dados = @{ Prova = $script:ChaveProva; Cfg = $cfg; ArqConfig = $ArqConfig; Funcoes = $funcoes; Versao = $VersaoAgente; Porta = $cfg.Porta; Html = $PainelHtml; HtmlAntigo = $NavegadorAntigoHtml
         Trancar = (-not $Analise); Salt = $SenhaDesinstalarSalt; Hash = $SenhaDesinstalarHash; TestSenha = ${function:Test-SenhaDesinstalar}.ToString()
         ProtectOk = [bool]$ProtectOk; Protect = (Join-Path $ProtectDir 'MaisDetect.Protect.psd1'); BuscaIps = $BuscaIps.ToString(); LigaSoc = $LigaSoc.ToString(); DirDados = $DirDados; Log = (Join-Path $DirDados 'maisdetect.log') }
     $ps = [powershell]::Create()
@@ -6093,6 +6207,8 @@ if ($ProtectOk -and -not $Analise) {
     try { $a = Get-ArqSoc 'analise.json'; if ([IO.File]::Exists($a)) { $script:SocTarefa = [IO.File]::ReadAllText($a) | ConvertFrom-Json } } catch { }
 }
 
+# O Agendador abre o painel com prioridade baixa: com um minerador ocupando a CPU, ele nunca responderia.
+if ($Servico) { try { (Get-Process -Id $PID).PriorityClass = 'AboveNormal' } catch { $sync.Log.Enqueue("[Aviso] Prioridade: $($_.Exception.Message)") } }
 $script:AtalhoRefeito = $false
 $recepcoes = @((Start-Recepcao), (Start-Recepcao))
 $proxGarantia = (Get-Date).AddSeconds(5)
@@ -6130,7 +6246,8 @@ try {
                 try { Step-Analise } catch { $sync.Log.Enqueue("[Erro] Análise: $($_.Exception.Message)"); $script:AnaliseFase = 'fim' }
                 if ($script:AnaliseSair) { break }
             }
-            if (-not $Analise -and (Get-Date) -ge $proxGarantia) {
+            if (-not $Analise -and ((Get-Date) -ge $proxGarantia -or ($script:GarantiaJa -and (Get-Date) -ge $script:GarantiaJa))) {
+                $script:GarantiaJa = $null
                 $proxGarantia = (Get-Date).AddMinutes(30)
                 Enter-Tarefa 'conferência da proteção'
                 try { Invoke-GarantirProtecao } catch {}
@@ -6180,6 +6297,13 @@ try {
             if ($Analise -and $req.HttpMethod -eq 'POST' -and $req.Url.AbsolutePath -notin @('/api/verificar', '/api/rede/iniciar', '/api/rede/parar')) {
                 Send-Resposta $ctx 403 'application/json; charset=utf-8' '{"Ok":false,"Mensagem":"Cliente de análise: nada é alterado nesta máquina."}'
                 continue
+            }
+            # Sem senha para abrir, qualquer programa desta máquina alcança o painel: toda mudança pede a senha. Os pedidos do SOC
+            # chegam por arquivo (Step-PedidoSoc), não por aqui.
+            if (-not $Analise -and $req.Headers['X-MaisDetect'] -and (Test-RotaPedeSenha $req.HttpMethod $req.Url.AbsolutePath ([bool]$sync.SemSenha))) {
+                $semOk = ''
+                try { Assert-SenhaPainel $req } catch { $semOk = "$($_.Exception.Message)" }
+                if ($semOk) { Send-Resposta $ctx 200 'application/json; charset=utf-8' (ConvertTo-Json -Compress -InputObject @{ Ok = $false; Mensagem = $semOk }); continue }
             }
             switch ($req.Url.AbsolutePath) {
                 '/api/correcoes' {

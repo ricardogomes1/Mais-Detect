@@ -1,10 +1,38 @@
-# Mais Detect v0.29.0: monitor contínuo
+# Mais Detect v0.35.5: pedido de senha mais claro
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.29.0: **11 regras novas (59 a 69) para o ambiente com Winthor, Oracle, servidor de Terminal, compartilhamentos, impressoras e coletores.** Só a 60 (ataque ao Oracle) e a 66 (programa rodando de pendrive ou da pasta temporária) vêm em Ativado; as outras vêm em Observar. Na tela Regras há um campo novo para a pasta e o horário de atualização do Winthor.
+Na 0.35.5: todo pedido de senha ganhou "Mostrar a senha" e aviso de Caps Lock e Num Lock; a senha colada com espaço ou caractere invisível é aceita; a tela separa senha errada de falta de resposta; depois de 5 erros seguidos ela conta os segundos e, na tela de abrir, tenta de novo sozinha. Corrigido: com a máquina lenta, a janela podia voltar ao pedido de senha logo depois de a senha certa ser aceita. Os dois desinstaladores aceitam 5 tentativas e, depois de um erro, podem mostrar o que é digitado.
+
+Na 0.35.4: com a "Senha para abrir" desligada, toda mudança feita pela tela pede a senha: fechar portas, aplicar correções, bloquear IP, usar a Limpeza, mudar alertas, regras e o resto. Antes, uma parte delas não pedia. Olhar, verificar, procurar IPs, analisar a rede e testar continuam livres. As ações pedidas pelo SOC não passam pela tela e seguem como eram.
+
+Na 0.35.3: ao atualizar por cima, a pasta de dados perde de fato o acesso de contas comuns deixado por versões antigas, e a instalação avisa se sobrar algum.
+
+Na 0.35.2: o próprio Mais Detect ficou mais difícil de enganar. Ele só se reconhece pela pasta instalada, não mexe em pasta temporária trocada por atalho, e na pasta do site só aceita assinatura válida e liberação pelo caminho inteiro. A pasta de dados passou a ser só de administradores, script inchado e web shell grande são lidos, e o bloqueio de endereços do invasor poupa SOC, Central, DNS e o que um programa assinado está usando, com prazo de 30 dias. A janela confere se o painel é o Mais Detect de verdade antes de enviar a senha.
+
+Na 0.35.1: serviço, tarefa e gatilho que ligavam a ameaça (regras 72, 78 e 79) ficam desligados em vez de excluídos, e o Desfazer devolve como estavam; os de programa assinado só são citados no aviso. A instalação com muitos IPs bloqueados mostra o andamento e não é mais dada como presa, e duas instalações não rodam ao mesmo tempo.
+
+Novo na 0.35.0: **ameaça que volta** (regra 78: reconhece o arquivo retirado mesmo com outro nome na mesma pasta, retira de novo com cópia, pausa o programa que o recria e tira a tarefa, o serviço ou a chave que o traz; confere outra vez depois de reiniciar), **rastro da infecção** (regra 79: procura o que foi criado até 10 minutos antes ou depois; vai para a quarentena só o que tem outra prova, o resto é citado para conferir) e **famílias conhecidas no servidor web** (regra 80: arquivos novos dos sites e das pastas temporárias do IIS passam pelas assinaturas YARA da Limpeza). A regra 75 confere a assinatura de todos os módulos do IIS e avisa módulo novo. Tudo que essas regras tiram tem Desfazer.
+
+Na 0.34.2: salvar a proteção logo depois de atualizar não dá mais erro (o pedido entra na fila), a tela mostra a etapa da instalação, e instalação presa é solta e refeita sozinha. A proteção antiga só para quando a nova está pronta. O painel roda com prioridade acima do normal, para responder mesmo com a CPU ocupada, o Mais Detect nunca pausa a si mesmo, e a infecção do site é retirada antes de instalar.
+
+Na 0.34.1: sem conseguir guardar cópia (disco cheio), a quarentena da regra 72 e do web shell não tira o arquivo, só fecha o programa e avisa; pasta lotada de propósito não esconde mais a infecção.
+
+Novo na 0.34.0: **entrada anônima, sem senha** (regra 76: bloqueia o IP de fora e volta o Windows ao padrão seguro, com Desfazer) e **preparação de ransomware** (regra 77: banco, backup e antivírus parados em sequência, permissão total no disco, backups apagados em massa). A exclusão definitiva vale só na pasta temporária do pool do site; nos outros lugares o arquivo vai para a quarentena, com cópia.
+
+Na 0.33.0: **programas não rodam mais nas pastas temporárias do IIS** (regra 74; desligar a regra devolve a permissão). A regra 75 aponta a porta de entrada: pasta de upload que executa código, pool com conta do sistema, chave fixa no web.config, módulo estranho e tentativas por ViewState. A exclusão definitiva passou a olhar outros esconderijos, e o web shell disfarçado é avisado.
+
+Na 0.32.0: **web shell certeiro (arquivo pequeno que só executa o que recebe) vai para a quarentena**, os endereços que o invasor usa têm a saída bloqueada no firewall, e o aviso mostra as chamadas ao site logo antes do primeiro arquivo.
+
+Na 0.31.0: **a infecção confirmada nas pastas temporárias do servidor web é apagada de vez, sem cópia** (regra 72: processos, scripts, programas e o que os religa). A regra 73 pausa o LockBit quando ele é aberto. Arquivo de site continua só com aviso. Os processos voltaram a aparecer como Windows PowerShell no Gerenciador de Tarefas: o programa com nome próprio foi barrado num servidor e nada abria.
+
+Na 0.30.0: **invasão pelo IIS.** Feito depois de um caso real em que o invasor rodou um minerador a partir da pasta temporária do DefaultAppPool. A regra 70 pausa programa sem assinatura e script soltos por servidor web numa pasta temporária. A regra 71 lê os arquivos dos sites do IIS e avisa quando acha web shell (nunca apaga arquivo do site). O vigia de mineração agora remove (com cópia em quarentena) programa sem assinatura deixado pelo servidor do site que esteja usando CPU, mesmo sem reconhecer o minerador. As duas regras vêm em Ativado. Se um sistema seu fizer isso de propósito, coloque a 70 em Observar na tela Regras ou libere pela tela Recomendações.
+
+Na 0.29.1: **a regra 65 (impressão usada para invadir) não avisa mais quando uma impressora ou driver é instalado.** Ela agora só olha o serviço de impressão abrindo programa e vem em Ativado.
+
+Na 0.29.0: **11 regras novas (59 a 69) para o ambiente com Winthor, Oracle, servidor de Terminal, compartilhamentos, impressoras e coletores.** Só a 60 (ataque ao Oracle) e a 66 (programa rodando de pendrive ou da pasta temporária) vêm em Ativado; as outras vêm em Observar. Na tela Regras há um campo novo para a pasta e o horário de atualização do Winthor.
 
 Na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema. Também corrigido: **a aba Limpeza não rodava desde a 0.25.2** ("A análise parou antes do fim"); a análise e a limpeza voltaram a funcionar.
 
@@ -225,7 +253,7 @@ Sem a Central, essas três regras mostram o motivo na própria tela e não fazem
 
 - **63, muitos arquivos de uma vez:** 100 apagados ou movidos, ou 60 abertos pela mesma pessoa, em 2 minutos. Olha duas vezes por segundo quem está com arquivo aberto, sem ligar auditoria; por isso arquivo muito pequeno, aberto e fechado entre duas olhadas, pode escapar. A parte de arquivos apagados precisa da proteção contra ransomware ligada. O que se repete no mesmo horário em 2 dias deixa de avisar.
 - **64, compartilhamento novo ou aberto para Todos:** os que já existiam não avisam; os que já aceitavam gravação de qualquer pessoa ficam listados uma vez nos Logs.
-- **65, impressão usada para invadir:** driver novo, ou o serviço de impressão abrindo o prompt.
+- **65, impressão usada para invadir:** o serviço de impressão abrindo o prompt, ou um programa de pasta temporária ou estranha. Vem em Ativado e só avisa. Instalar impressora ou driver não gera aviso.
 
 **Usuários, coletores e rede (66 a 69):**
 
