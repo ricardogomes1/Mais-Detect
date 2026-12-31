@@ -4513,7 +4513,7 @@ namespace MaisDetect
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetSessionEnum(string s, string c, string u, int nivel, out IntPtr buf, int max, out int lidos, out int total, ref IntPtr volta);
         [DllImport("netapi32.dll")] static extern int NetApiBufferFree(IntPtr b);
 
-        public class Uso { public Dictionary<string, long> Arq = new Dictionary<string, long>(); public long Avisado; }
+        public class Uso { public Dictionary<string, long> Arq = new Dictionary<string, long>(); public Queue<long> Novos = new Queue<long>(); public long Avisado; }
         class Pasta { public string Nome, Raiz; public Queue<KeyValuePair<long, string>> Fora = new Queue<KeyValuePair<long, string>>(); public long Avisado; }
 
         public ConcurrentQueue<string[]> Achados = new ConcurrentQueue<string[]>();
@@ -4555,7 +4555,7 @@ namespace MaisDetect
                 {
                     System.Diagnostics.Stopwatch t = System.Diagnostics.Stopwatch.StartNew();
                     Ler();
-                    if (DateTime.Now.Ticks < Interlocked.Read(ref urgente)) espera = 40;
+                    if (DateTime.Now.Ticks < Interlocked.Read(ref urgente)) espera = 15;
                     // Servidor com muitos arquivos abertos: gasta no máximo uns 5% de um núcleo.
                     espera = Math.Min(10000, Math.Max(espera, (int)t.ElapsedMilliseconds * 20));
                 }
@@ -4609,6 +4609,14 @@ namespace MaisDetect
                 }
                 Uso u;
                 if (!usos.TryGetValue(usuario, out u)) { if (usos.Count > 5000) usos.Clear(); u = new Uso(); usos[usuario] = u; }
+                long antes;
+                if (!u.Arq.TryGetValue(c, out antes) || agora - antes > 2 * TimeSpan.TicksPerMinute)
+                {
+                    // Três arquivos novos em 3 segundos: olha mais vezes, para não perder uma cópia rápida.
+                    u.Novos.Enqueue(agora);
+                    while (u.Novos.Count > 3) u.Novos.Dequeue();
+                    if (u.Novos.Count == 3 && agora - u.Novos.Peek() < 3 * TimeSpan.TicksPerSecond) Interlocked.Exchange(ref urgente, DateTime.Now.Ticks + 10 * TimeSpan.TicksPerSecond);
+                }
                 u.Arq[c] = agora;
                 if (u.Arq.Count < LimiteLer) return;
                 long corte = agora - 2 * TimeSpan.TicksPerMinute;
@@ -4647,6 +4655,9 @@ namespace MaisDetect
                     if (b > 0 && dirs.Add(x.Value.Substring(0, b))) Votar(pasta, x.Value.Substring(0, b), x.Key, 120);
                 }
                 Dictionary<string, int> v = votos.Count > 0 ? votos : pasta;
+                // Exclusão rápida não chega a ser vista: vale quem usou esse compartilhamento no último minuto, sem certeza.
+                if (v.Count == 0) foreach (KeyValuePair<string, KeyValuePair<string, long>> x in recentes)
+                    if (agora - x.Value.Value < TimeSpan.TicksPerMinute && (x.Key + "\\").StartsWith(p.Raiz, StringComparison.Ordinal)) { int n; v.TryGetValue(x.Value.Key, out n); v[x.Value.Key] = n + 1; }
                 List<string> l = new List<string>(v.Keys);
                 l.Sort(delegate(string a, string b) { return v[b] - v[a]; });
                 if (l.Count > 5) l.RemoveRange(5, l.Count - 5);
@@ -13191,7 +13202,7 @@ function Send-MDWinthorChange {
     $novos = @($nomes | Where-Object { $Pendente[$_].Novo }).Count
     $txt = "programa trocado na pasta do Winthor: $($nomes[0])"
     if ($nomes.Count -eq 1 -and $novos -eq 1) { $txt = "programa novo na pasta do Winthor: $($nomes[0])" }
-    elseif ($nomes.Count -gt 1) { $txt = "$($nomes.Count) programas trocados ou novos na pasta do Winthor"; if ($novos -gt 0) { $txt += " ($novos novos)" } }
+    elseif ($nomes.Count -gt 1) { $txt = "$($nomes.Count) programas trocados ou novos na pasta do Winthor"; if ($novos -eq 1) { $txt += ' (1 novo)' } elseif ($novos -gt 1) { $txt += " ($novos novos)" } }
     $det = ''
     if ($nomes.Count -gt 1) { $det = 'Entre eles: ' + (@($nomes | Select-Object -First 5 | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') + '. ' }
     if ($sem.Count -gt 0) { $det += "Sem assinatura digital: $(@($sem | Select-Object -First 5) -join ', '). " }
@@ -13564,9 +13575,11 @@ function Invoke-MDShareFinding {
         $o = Get-MDShareClient $u
     } else {
         $txt = "$n arquivos foram apagados ou movidos da pasta compartilhada $pasta em 2 minutos"; $item = "apagou~$pasta"
-        $det = 'Ninguém da rede estava com esses arquivos abertos: pode ter sido um programa desta própria máquina.'
+        $det = 'Não vi ninguém da rede nessa pasta na hora: pode ter sido um programa desta própria máquina.'
         $q = @($u.Split(';') | Where-Object { $_ })
-        if ($q.Count -eq 1) { $det = "Quem estava mexendo neles pela rede: $($q[0])."; $o = Get-MDShareClient $q[0] }
+        $certo = $Achado.Length -gt 5 -and $Achado[5] -eq '1'
+        if ($q.Count -gt 0 -and -not $certo) { $det = "Quem estava usando essa pasta pela rede na hora, sem certeza de que foi: $($q -join ', ')."; $u = '' }
+        elseif ($q.Count -eq 1) { $det = "Quem estava mexendo neles pela rede: $($q[0])."; $o = Get-MDShareClient $q[0] }
         elseif ($q.Count -gt 1) { $det = "Quem estava mexendo ali pela rede: $($q -join ', ')."; $u = '' }
     }
     $h = Test-MDHourHabit -Nome 'arquivos-massa' -Item $item
