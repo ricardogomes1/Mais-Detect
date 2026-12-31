@@ -1145,10 +1145,10 @@ Describe 'Listas prontas e reputação' {
 Describe 'Regras: estágios' {
     BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $env:MAISDETECT_HOME | Out-Null }
 
-    It 'tem 58 regras numeradas em ordem e só as combinadas com o Ricardo vêm em Observar' {
+    It 'tem 69 regras numeradas em ordem e só as combinadas com o Ricardo vêm em Observar' {
         $r = @(Get-MDRule)
-        ($r.Id -join ',') | Should -Be ((1..58) -join ',')
-        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49,52,53,54,56,57,58'
+        ($r.Id -join ',') | Should -Be ((1..69) -join ',')
+        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49,52,53,54,56,57,58,59,61,62,63,64,65,67,68,69'
         @($r | Where-Object Estagio -eq 'Desligado').Count | Should -Be 0
     }
     It 'política antiga, sem Regras, usa o padrão' {
@@ -2231,5 +2231,204 @@ Describe 'Ordens do SOC' {
             (Split-MDCommand 'C:\Arq uivos\a\un.exe /S /D=1') -join '|' | Should -Be 'C:\Arq uivos\a\un.exe|/S /D=1'
             (Split-MDCommand 'rundll32 abc')[0] | Should -Be ''
         }
+    }
+}
+
+Describe 'Winthor, Oracle, compartilhamentos e rede (59 a 69)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $env:MAISDETECT_HOME | Out-Null
+        InModuleScope MaisDetect.Protect {
+            $script:MDContasServico = @{}; $script:MDContasServicoEm = Get-Date; $script:MDEssCache = @(); $script:MDEssEm = Get-Date
+            Mock Find-MDLogonOrigin { '' }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'ABC' } }; Mock Block-MDInternalMachine { 'Bloqueou' }; Mock Get-MDHitTarget { '' }
+            function script:Vistos($regra) { return , @((Get-MDRegistro).Itens | Where-Object Regra -eq $regra) }
+            function script:Avisos59($regra) { return , @((Get-MDRegistro).Itens | Where-Object { $_.Regra -eq $regra -and $_.Acao -ne 'Só registrou' }) }
+            function script:Idade($nome, $dias, $itens = @()) { $b = @{ "#inicio|$((Get-Date).AddDays(-$dias).ToString('yyyy-MM-dd'))" = $true }; foreach ($i in $itens) { $b[$i] = $true }; Save-MDBase $nome $b }
+            function script:Proc($cam, $pai = '', $linha = '', $usu = 'EMP\joao') { [pscustomobject]@{ PaiPid = 0; LogonId = '0x1'; UsuarioAlvo = ''; Pid = 500; Nome = $cam.Split('\')[-1]; Caminho = $cam; Linha = $linha; Usuario = $usu; Pai = $pai } }
+            $script:est = New-MDRuleState; $script:est.Locais = @('10.0.0.1'); $script:pol = Get-MDDefaultPolicy
+        }
+    }
+    AfterAll { InModuleScope MaisDetect.Protect { $script:MDContasServico = $null; $script:MDEssCache = $null; Remove-Item function:Vistos, function:Avisos59, function:Idade, function:Proc -ErrorAction SilentlyContinue }; Remove-Item env:MAISDETECT_HOME -ErrorAction SilentlyContinue }
+
+    It 'catálogo: 69 regras, só a 60 e a 66 ativadas entre as novas' {
+        InModuleScope MaisDetect.Protect { $r = @(Get-MDRule -SemContagem); $r.Count | Should -Be 69; (@($r | Where-Object { $_.Id -ge 59 -and $_.Estagio -eq 'Ativado' } | ForEach-Object Id) -join ',') | Should -Be '60,66'; @($r | Where-Object { $_.Id -ge 59 -and $_.Estagio -notin 'Ativado', 'Observar' }).Count | Should -Be 0 }
+    }
+    It 'política gravada antes ganha o grupo do Winthor' {
+        InModuleScope MaisDetect.Protect { $p = Get-MDDefaultPolicy; $p.ClientId = 'x'; $p.Regras.PSObject.Properties.Remove('Winthor'); $a = Join-Path $TestDrive 'velha.json'; $p | ConvertTo-Json -Depth 8 | Set-Content $a; (Import-MDPolicy -Path $a).Regras.Winthor.De | Should -Be -1 }
+    }
+    It 'senha do Oracle some do comando: <L>' -ForEach @(@{ L = 'exp system/Segredo1@WINT full=y' }, @{ L = 'expdp userid=PCS/Segredo1@WINT' }, @{ L = 'sqlplus sys/"Segredo1"@WINT as sysdba' }, @{ L = 'sqlplus.exe "pcs/Segredo1"' }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ L = $L } { $r = Hide-MDSecret $L; $r | Should -Not -Match 'Segredo1'; $r | Should -Match '\*\*\*' }
+    }
+    It 'horário de atualização <De> a <Ate>, às <H>: <R>' -ForEach @(@{ De = 20; Ate = 23; H = 21; R = $true }, @{ De = 20; Ate = 23; H = 23; R = $false }, @{ De = 22; Ate = 2; H = 1; R = $true }, @{ De = 22; Ate = 2; H = 12; R = $false }, @{ De = -1; Ate = -1; H = 1; R = $false }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ De = $De; Ate = $Ate; H = $H; R = $R } { Test-MDUpdateWindow $De $Ate (Get-Date).Date.AddHours($H) | Should -Be $R }
+    }
+    It 'regra 59: primeira lista cala, troca avisa, cópia grande vira um aviso só, lista vazia não conta' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDFileSignature { 'Invalida' }; Mock Find-MDWinthorFolder { @('D:\Winthor') }
+            $script:est.Winthor = @{ Tarefa = $null; Raizes = 'D:\Winthor'; Pendente = @{}; Desde = $null; Base = $null; BaseDe = '' }
+            function L($x) { Step-MDWinthorList -Lista ([string[]]$x) -Policy $script:pol -Estado $script:est }
+            $um = @('D:\Winthor\PCSIS132.EXE|10|1', 'D:\Winthor\a.dll|5|1'); L $um; (Avisos59 59).Count | Should -Be 0; (Vistos 59).Count | Should -Be 1
+            $script:est.Winthor.Base = $null; L $um; (Vistos 59).Count | Should -Be 1   # relê do disco
+            L @(); L $um; (Vistos 59).Count | Should -Be 1
+            L @('D:\Winthor\PCSIS132.EXE|11|2', 'D:\Winthor\a.dll|5|1'); $v = Avisos59 59; $v.Count | Should -Be 1; $v[0].Mensagem | Should -Match 'PCSIS132.*Sem assinatura'; $v[0].Acao | Should -Be 'Só observou'
+            $n = @($um) + @(1..10 | ForEach-Object { "D:\Winthor\n$_.exe|1|1" }); L $n; (Avisos59 59).Count | Should -Be 1; L $n; $v = Avisos59 59; $v.Count | Should -Be 2; $v[0].Mensagem | Should -Match '11 programas.*10 novos'
+            $script:pol.Regras.Winthor = [pscustomobject]@{ Pastas = @(); De = 0; Ate = 24 }; L $um; $n = @($um[0], 'D:\Winthor\a.dll|6|9'); L $n; (Avisos59 59).Count | Should -Be 2; (Vistos 59)[0].Acao | Should -Be 'Só registrou'
+        }
+    }
+    It 'configuração do Winthor: recusa pasta e hora inválidas, grava o resto' {
+        InModuleScope MaisDetect.Protect {
+            { Set-MDWinthorConfig -Pastas '\\srv\winthor' } | Should -Throw '*Pasta inválida*'; { Set-MDWinthorConfig -Pastas 'C:\Windows' } | Should -Throw '*grande demais*'; { Set-MDWinthorConfig -De 20 } | Should -Throw '*duas horas*'; { Set-MDWinthorConfig -De 99 -Ate 3 } | Should -Throw '*Horário*'
+            Mock Install-MDPolicy { Copy-Item -LiteralPath $Path -Destination (Get-MDPolicyPath) -Force }
+            $p = Get-MDDefaultPolicy; $p.ClientId = 'x'; $p | ConvertTo-Json -Depth 8 | Set-Content (Get-MDPolicyPath)
+            Set-MDWinthorConfig -De 22 -Ate 2; $c = Get-MDWinthorConfig; $c.De | Should -Be 22; $c.Ate | Should -Be 2; @($c.Pastas).Count | Should -Be 0
+        }
+    }
+    It 'listener: lê conexão, máquina, programa e código' {
+        InModuleScope MaisDetect.Protect {
+            $t = "31-DEC-2026 10:00:01 * (CONNECT_DATA=(SERVICE_NAME=WINT)(CID=(PROGRAM=C:\Winthor\PCSIS132.EXE)(HOST=EST01)(USER=maria))) * (ADDRESS=(PROTOCOL=tcp)(HOST=10.0.0.9)(PORT=50111)) * establish * WINT * 0`r`n" +
+                "31-DEC-2026 10:00:02 * service_update * wint * 0`r`n2026-12-31T10:00:03.1-03:00 * (CONNECT_DATA=(CID=(PROGRAM=exp.exe)(HOST=X)(USER=ze))(SERVER=DEDICATED)(SID=W)) * (ADDRESS=(PROTOCOL=tcp)(HOST=10.0.0.10)(PORT=1)) * establish * W * 12505`r`n"
+            $l = @(ConvertFrom-MDListenerText $t); $l.Count | Should -Be 2; $l[0].Programa | Should -Be 'PCSIS132.EXE'; $l[0].Ip | Should -Be '10.0.0.9'; $l[0].Usuario | Should -Be 'maria'; $l[1].Codigo | Should -Be 12505
+        }
+    }
+    It 'arquivo lido aos poucos: só linhas inteiras, e recomeça se encolher' {
+        InModuleScope MaisDetect.Protect {
+            $a = Join-Path $TestDrive 'l.log'; $p = @{}; [IO.File]::WriteAllText($a, "um`ndo"); Read-MDFileTail $a $p | Should -Be "um`n"; [IO.File]::AppendAllText($a, "is`n"); Read-MDFileTail $a $p | Should -Be "dois`n"; Read-MDFileTail $a $p | Should -Be ''
+            [IO.File]::WriteAllText($a, "x`n"); Read-MDFileTail $a $p | Should -Be "x`n"
+        }
+    }
+    It 'regra 60, conexões: <Nome>' -ForEach @(
+        @{ Nome = 'desconhecida com um programa estranho bloqueia'; N = 120; Ip = '10.0.0.50'; Prog = 'python.exe'; Us = 1; Bloq = 1; Av = 0 }
+        @{ Nome = 'servidor de Terminal novo com o Winthor só avisa'; N = 300; Ip = '10.0.0.50'; Prog = 'PCSIS132.EXE'; Us = 20; Bloq = 0; Av = 1 }
+        @{ Nome = 'conhecida com 600 não faz nada'; N = 600; Ip = '10.0.0.9'; Prog = 'python.exe'; Us = 1; Bloq = 0; Av = 0 }
+        @{ Nome = 'conhecida com volume absurdo só avisa'; N = 1500; Ip = '10.0.0.9'; Prog = 'python.exe'; Us = 1; Bloq = 0; Av = 1 }
+        @{ Nome = 'estação nova com pouco uso não faz nada'; N = 20; Ip = '10.0.0.50'; Prog = 'python.exe'; Us = 1; Bloq = 0; Av = 0 }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ N = $N; Ip = $Ip; Prog = $Prog; Us = $Us; Bloq = $Bloq; Av = $Av } {
+            Idade 'oracle-maquinas' 10 @('10.0.0.9|2000-01-01')
+            $c = @(1..$N | ForEach-Object { [pscustomobject]@{ Ip = $Ip; Programa = $Prog; Usuario = "u$($_ % $Us)"; Maquina = 'M'; Codigo = 0 } })
+            [void](Invoke-MDListenerLine -Conexoes $c -Policy $script:pol -Estado $script:est); [void](Invoke-MDListenerLine -Conexoes $c[0..2] -Policy $script:pol -Estado $script:est)
+            Should -Invoke Block-MDInternalMachine -Times $Bloq -Exactly; (Avisos59 60).Count | Should -Be $Av
+        }
+    }
+    It 'regra 60: enquanto aprende, nada é bloqueado; histórico vira conhecida' {
+        InModuleScope MaisDetect.Protect {
+            $c = @(1..200 | ForEach-Object { [pscustomobject]@{ Ip = '10.0.0.50'; Programa = 'python'; Usuario = 'u'; Maquina = 'M'; Codigo = 0 } })
+            [void](Invoke-MDListenerLine -Conexoes $c -Policy $script:pol -Estado $script:est -Historico); (Read-MDBase 'oracle-maquinas').ContainsKey('10.0.0.50|2000-01-01') | Should -BeTrue
+            [void](Invoke-MDListenerLine -Conexoes $c -Policy $script:pol -Estado $script:est); Should -Invoke Block-MDInternalMachine -Times 0 -Exactly
+        }
+    }
+    It 'regra 60, evento 34 no formato <F>: 10 senhas erradas de máquina nova bloqueiam, conhecida avisa' -ForEach @(
+        @{ F = 'novo'; T = "LENGTH: '200' ACTION :[7] 'CONNECT' DATABASE USER:[3] 'PCS' PRIVILEGE :[4] 'NONE' CLIENT USER:[2] 'ze' CLIENT TERMINAL:[3] 'PC9' STATUS:[4] '1017' COMMENT`$TEXT: Authenticated by: DATABASE; Client address: (ADDRESS=(PROTOCOL=tcp)(HOST=@IP)(PORT=5000))" }
+        @{ F = 'antigo'; T = 'SESSIONID:[4] "1234" USERID:[3] "PCS" USERHOST:[7] "EMP\PC9" ACTION:[3] "100" RETURNCODE:[4] "1017" COMMENT$TEXT:[90] "Authenticated by: DATABASE; Client address: (ADDRESS=(PROTOCOL=tcp)(HOST=@IP)(PORT=5000))"' }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ T = $T } {
+            Idade 'oracle-maquinas' 10 @('10.0.0.9|2000-01-01')
+            foreach ($ip in '10.0.0.50', '10.0.0.9') {
+                $x = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System/><EventData><Data>$([Security.SecurityElement]::Escape($T.Replace('@IP', $ip)))</Data></EventData></Event>"
+                $e = ConvertFrom-MDOracleEvent $x; $e.Codigo | Should -Be 1017; $e.Conta | Should -Be 'PCS'; $e.Ip | Should -Be $ip; $e.Maquina | Should -Be 'PC9'
+                1..9 | ForEach-Object { Invoke-MDOracleEvent -XmlTexto $x -Policy $script:pol -Estado $script:est | Should -Be '' }; [void](Invoke-MDOracleEvent -XmlTexto $x -Policy $script:pol -Estado $script:est)
+            }
+            Should -Invoke Block-MDInternalMachine -Times 1 -Exactly -ParameterFilter { $Ip -eq '10.0.0.50' }; Should -Invoke Block-MDInternalMachine -Times 1 -Exactly; (Avisos59 60).Count | Should -Be 1
+        }
+    }
+    It 'regra 60: SYS de máquina nova avisa uma vez e não bloqueia; local e sem privilégio não' {
+        InModuleScope MaisDetect.Protect {
+            Idade 'oracle-adm' 10
+            function E($conta, $priv, $ip) { Invoke-MDOracleEvent -XmlTexto "<Event><EventData><Data>ACTION :[7] 'CONNECT' DATABASE USER:[$($conta.Length)] '$conta' PRIVILEGE :[6] '$priv' STATUS:[1] '0' Client address: (ADDRESS=(PROTOCOL=tcp)(HOST=$ip)(PORT=1))</Data></EventData></Event>" -Policy $script:pol -Estado $script:est }
+            E 'SYS' 'SYSDBA' '10.0.0.70' | Should -Be 'Avisou'; E 'SYS' 'SYSDBA' '10.0.0.70' | Should -Be ''; E 'SYS' 'SYSDBA' '10.0.0.1' | Should -Be ''; E 'PCS' 'NONE' '10.0.0.71' | Should -Be ''; Should -Invoke Block-MDInternalMachine -Times 0 -Exactly
+        }
+    }
+    It 'regra 60 nas máquinas Windows: SYS pela linha de comando e muitas conexões de um programa' {
+        InModuleScope MaisDetect.Protect {
+            Idade 'oracle-adm' 10; Idade 'oracle-programas' 10
+            $p = Proc 'C:\ora\bin\sqlplus.exe' 'C:\Windows\System32\cmd.exe' 'sqlplus system/Abc123@WINT'; Invoke-MDProcessRule -Processo $p -Policy $script:pol -Estado $script:est | Should -Be 'Avisou'; Invoke-MDProcessRule -Processo $p -Policy $script:pol -Estado $script:est | Should -Be ''
+            (Avisos59 60)[0].Mensagem | Should -Not -Match 'Abc123'
+            Invoke-MDProcessRule -Processo (Proc 'C:\ora\bin\sqlplus.exe' '' 'sqlplus pcs/x@WINT' 'EMP\ana') -Policy $script:pol -Estado $script:est | Should -Be ''
+            Invoke-MDNetworkFinding -Achado @('oracle', '9', 'C:\x\tenta.exe', '10.0.0.5', '60') -Policy $script:pol -Estado $script:est | Should -Be 'Avisou'
+            Invoke-MDNetworkFinding -Achado @('oracle', '9', 'P:\Winthor\PCSIS132.exe', '10.0.0.5', '60') -Policy $script:pol -Estado $script:est | Should -Be ''
+        }
+    }
+    It 'regra 61: aprende o horário do backup' {
+        InModuleScope MaisDetect.Protect {
+            Idade 'copia-banco' 10; $d = (Get-Date).Date.AddHours(2)
+            Test-MDHourHabit 'copia-banco' 'exp~bkp' $d.AddDays(-2) | Should -Be 'fora'; Test-MDHourHabit 'copia-banco' 'exp~bkp' $d.AddDays(-1).AddHours(1) | Should -Be 'fora'; Test-MDHourHabit 'copia-banco' 'exp~bkp' $d | Should -Be 'normal'
+            Test-MDHourHabit 'copia-banco' 'exp~bkp' $d.AddHours(12) | Should -Be 'fora'; Test-MDHourHabit 'copia-banco' 'exp~outro' $d | Should -Be 'fora'
+            $p = Proc 'C:\ora\bin\exp.exe' '' 'exp pcs/Abc123@WINT full=y'; Invoke-MDProcessRule -Processo $p -Policy $script:pol -Estado $script:est | Should -Be 'Só observou'; (Avisos59 61)[0].Mensagem | Should -Not -Match 'Abc123'
+            Invoke-MDProcessRule -Processo (Proc 'C:\ora\bin\exp.exe' '' 'exp help=y') -Policy $script:pol -Estado $script:est | Should -Be ''
+        }
+    }
+    It 'regras 62 e 65, processo filho: <Pai> abre <F>: regra <R>' -ForEach @(
+        @{ Pai = 'oracle.exe'; F = 'cmd.exe'; L = 'cmd /c whoami'; R = 62; G = 'Critico' }, @{ Pai = 'extjob.exe'; F = 'cmd.exe'; L = 'cmd /c D:\rotina\bkp.bat'; R = 62; G = 'Alerta' }
+        @{ Pai = 'spoolsv.exe'; F = 'powershell.exe'; L = 'powershell'; R = 65; G = 'Critico' }, @{ Pai = 'spoolsv.exe'; F = 'splwow64.exe'; L = ''; R = 0; G = '' }, @{ Pai = 'spoolsv.exe'; F = 'rundll32.exe'; L = 'rundll32 x.dll'; R = 0; G = '' }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ Pai = $Pai; F = $F; L = $L; R = $R; G = $G } {
+            $f = Invoke-MDProcessRule -Processo (Proc "C:\Windows\System32\$F" "C:\x\$Pai" $L) -Policy $script:pol -Estado $script:est
+            if ($R -eq 0) { $f | Should -Be '' } else { $f | Should -Be 'Só observou'; (Avisos59 $R)[0].Gravidade | Should -Be $G }; Should -Invoke Suspend-MDProcess -Times 0 -Exactly
+        }
+    }
+    It 'regra 64: base calada, novo e aberto avisam, impressora e fechar não' {
+        InModuleScope MaisDetect.Protect {
+            function S($n, $a) { [pscustomobject]@{ Nome = $n; Caminho = "D:\$n"; Tipo = 0; Aberto = $a } }; function M($l) { Invoke-MDShareMinute -Policy $script:pol -Estado $script:est -Lista $l; (Avisos59 64).Count }
+            M @((S 'A' $true), (S 'B' $false)) | Should -Be 0; (Vistos 64).Count | Should -Be 1; M @((S 'A' $true), (S 'B' $false), (S 'print$' $false)) | Should -Be 0
+            $script:est.ShareCmd = @{ Quando = (Get-Date); Usuario = 'EMP\ze'; Linha = 'net share C=D:\C' }
+            M @((S 'A' $false), (S 'B' $false), (S 'C' $false)) | Should -Be 1; (Avisos59 64)[0].Usuario | Should -Be 'EMP\ze'; M @((S 'A' $false), (S 'B' $true), (S 'C' $false)) | Should -Be 2; (Avisos59 64)[0].Mensagem | Should -Match 'passou a aceitar'
+        }
+    }
+    It 'regra 64: permissão <Sddl>: <R>' -ForEach @(@{ Sddl = 'D:(A;;FA;;;WD)'; R = $true }, @{ Sddl = 'D:(A;;0x1200a9;;;WD)'; R = $false }, @{ Sddl = 'D:(A;;FA;;;BA)(A;;0x1301bf;;;AU)'; R = $false }, @{ Sddl = 'D:(A;;0x1301bf;;;WD)'; R = $true }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ Sddl = $Sddl; R = $R } { if ($IsLinux) { Set-ItResult -Skipped -Because 'só no Windows'; return }; $s = New-Object Security.AccessControl.RawSecurityDescriptor($Sddl); $b = New-Object byte[] $s.BinaryLength; $s.GetBinaryForm($b, 0); Test-MDShareOpen $b | Should -Be $R }
+    }
+    It 'regra 65: driver novo avisa uma vez; da Microsoft só registra' {
+        InModuleScope MaisDetect.Protect {
+            function D($n, $f) { [pscustomobject]@{ Nome = $n; Fabricante = $f; Arquivo = '' } }; function M($l) { Invoke-MDPrinterMinute -Policy $script:pol -Estado $script:est -Lista $l; (Avisos59 65).Count }
+            M @((D 'HP' 'HP')) | Should -Be 0; M @((D 'HP' 'HP'), (D 'Zebra' 'Zebra')) | Should -Be 1; M @((D 'HP' 'HP'), (D 'Zebra' 'Zebra')) | Should -Be 1; M @((D 'HP' 'HP'), (D 'Easy' 'Microsoft')) | Should -Be 1; (Vistos 65).Count | Should -Be 2
+        }
+    }
+    It 'regra 63: <Tipo> avisa, e o que se repete no horário para' -ForEach @(@{ Tipo = 'leu'; A = @('leu', 'ana', '60', 'Dados', 'D:\Dados\a.xls') }, @{ Tipo = 'apagou'; A = @('apagou', 'ana', '100', 'Dados', 'D:\Dados\a.xls', '1') }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ A = $A } {
+            Mock Get-MDShareClient { @{ Ip = '10.0.0.8'; Texto = '' } }; Idade 'arquivos-massa' 10
+            Invoke-MDShareFinding -Achado $A -Policy $script:pol -Estado $script:est | Should -Be 'Só observou'; $v = (Avisos59 63)[0]; $v.Origem | Should -Be '10.0.0.8'; $v.Usuario | Should -Be 'ana'
+            $h = (Get-Date).Hour; $it = "leu~ana~dados"; if ($A[0] -eq 'apagou') { $it = 'apagou~dados' }; Idade 'arquivos-massa' 10 @("$it|$((Get-Date).AddDays(-1).ToString('yyyy-MM-dd'))|$h", "$it|$((Get-Date).AddDays(-2).ToString('yyyy-MM-dd'))|$h"); $script:est.Avisos.Clear()
+            Invoke-MDShareFinding -Achado $A -Policy $script:pol -Estado $script:est | Should -Be ''
+        }
+    }
+    It 'regra 66: <Nome>' -ForEach @(
+        @{ Nome = 'clicado no zip, sem assinatura: pausa'; C = 'C:\Users\ze\AppData\Local\Temp\2\Rar$EX1\boleto.exe'; P = 'C:\Program Files\WinRAR\WinRAR.exe'; A = 'Invalida'; R = 'Pausou o programa' }
+        @{ Nome = 'do computador de quem acessa: pausa'; C = '\\tsclient\C\x\y.exe'; P = 'C:\Windows\explorer.exe'; A = 'Invalida'; R = 'Pausou o programa' }
+        @{ Nome = 'assinado: só registra'; C = 'C:\Users\ze\AppData\Local\Temp\a.exe'; P = 'C:\Windows\explorer.exe'; A = 'Valida'; R = 'reg' }
+        @{ Nome = 'aberto por outro programa: só avisa'; C = 'C:\Users\ze\AppData\Local\Temp\a.exe'; P = 'D:\Sistema\app.exe'; A = 'Invalida'; R = 'Avisou' }
+        @{ Nome = 'instalador: só registra'; C = 'C:\Users\ze\AppData\Local\Temp\is-AB12.tmp\setup.tmp'; P = 'C:\Users\ze\Downloads\setup.exe'; A = 'Invalida'; R = 'reg' }
+        @{ Nome = 'rotina do Winthor: só avisa'; C = 'C:\Users\ze\AppData\Local\Temp\winthor\atualiza.exe'; P = 'C:\Windows\explorer.exe'; A = 'Invalida'; R = 'Avisou' }
+        @{ Nome = 'assinatura não conferida: só avisa'; C = 'C:\Users\ze\AppData\Local\Temp\a.exe'; P = 'C:\Windows\explorer.exe'; A = 'Duvidosa'; R = 'Avisou' }
+        @{ Nome = 'Downloads fica de fora'; C = 'C:\Users\ze\Downloads\a.exe'; P = 'C:\Windows\explorer.exe'; A = 'Invalida'; R = '' }
+        @{ Nome = 'programa instalado fica de fora'; C = 'C:\Program Files\X\a.exe'; P = 'C:\Windows\explorer.exe'; A = 'Invalida'; R = '' }
+    ) {
+        InModuleScope MaisDetect.Protect -Parameters @{ C = $C; P = $P; A = $A; R = $R } {
+            $script:ass = $A; Mock Get-MDQuickSignature { $script:ass }; $q = Proc $C $P $C
+            $f = Invoke-MDProcessRule -Processo $q -Policy $script:pol -Estado $script:est; if ($R -eq 'reg') { (Vistos 66)[0].Acao | Should -Be 'Só registrou' } else { $f | Should -Be $R }
+            Should -Invoke Suspend-MDProcess -Times ([int]($R -eq 'Pausou o programa')) -Exactly
+        }
+    }
+    It 'regra 67: aprende 14 dias; depois avisa máquina nova uma vez' {
+        InModuleScope MaisDetect.Protect {
+            function L($ip, $nome, $mac, $u = 'ana') { Invoke-MDEnvironmentLogon -Logon @($ip, $u, '3', '', 'EMP', $nome, '', '') -Policy $script:pol -Estado $script:est -Mac $mac }
+            L '10.0.0.20' 'PC20' 'AABBCC000020' | Should -Be ''; $script:est.Maquinas.Mudou | Should -BeTrue
+            Idade 'maquinas' 20 @('mac:AABBCC000020', 'nome:pc30'); $script:est.Maquinas = $null
+            L '10.0.0.99' '' 'AABBCC000020' | Should -Be ''; L '10.0.0.31' 'PC30' 'AABBCC000099' | Should -Be ''; L '10.0.0.32' '' 'AABBCC000099' | Should -Be ''
+            L '10.0.0.40' 'NOTE' 'AABBCC000040' | Should -Be 'Só observou'; L '10.0.0.40' 'NOTE' 'AABBCC000040' | Should -Be ''; (Avisos59 67)[0].Mensagem | Should -Match '10.0.0.40 \(NOTE\).*AA-BB-CC-00-00-40'
+            L '10.7.0.5' '' '' | Should -Be 'Só observou'; L '10.7.0.6' '' '' | Should -Be ''; L '10.0.0.41' '' '' 'PC30$' | Should -Be ''; L '10.0.0.1' 'X' 'AABBCC000041' | Should -Be ''; L '203.0.113.5' 'Y' '' | Should -Be ''
+        }
+    }
+    It 'regra 68: <U> pelo tipo <T>: <R>' -ForEach @(@{ U = 'coletor01'; T = '10'; R = 'Só observou' }, @{ U = 'svcbkp'; T = '10'; R = 'Só observou' }, @{ U = 'coletor01'; T = '3'; R = '' }, @{ U = 'ana'; T = '10'; R = '' }) {
+        InModuleScope MaisDetect.Protect -Parameters @{ U = $U; T = $T; R = $R } { $script:MDContasServico = @{ svcbkp = $true }; Idade 'rdp-servico' 20; $l = @('10.0.0.20', $U, $T, '', 'EMP', '', '1', ''); Invoke-MDLogonRule -Logon $l -Policy $script:pol -Estado $script:est | Should -Be $R; Invoke-MDLogonRule -Logon $l -Policy $script:pol -Estado $script:est | Should -Be '' }
+    }
+    It 'regra 69: NTLMv1 avisa uma vez por máquina, anônimo não; SMBv1 pela sessão' {
+        InModuleScope MaisDetect.Protect {
+            function L($ip, $u) { Invoke-MDEnvironmentLogon -Logon @($ip, $u, '3', '', 'EMP', 'COL1', '1', '1') -Policy $script:pol -Estado $script:est -Mac '' }
+            L '10.0.0.20' 'ANONYMOUS LOGON' | Should -Be ''; L '10.0.0.20' 'ana' | Should -Be 'Só observou'; L '10.0.0.20' 'ze' | Should -Be ''
+            Mock Get-MDSmb1Enabled { $true }; Mock Get-CimInstance { [pscustomobject]@{ Dialect = '1.5'; ClientComputerName = '10.0.0.30'; ClientUserName = 'EMP\col' }; [pscustomobject]@{ Dialect = '3.1.1'; ClientComputerName = '10.0.0.31'; ClientUserName = 'x' } }
+            Invoke-MDSmb1Check -Policy $script:pol -Estado $script:est; (Avisos59 69).Count | Should -Be 2; (Avisos59 69)[0].Mensagem | Should -Match '10.0.0.30.*SMBv1'
+        }
+    }
+    It 'conferência do minuto e notas não dão erro sem Oracle nem Winthor' {
+        InModuleScope MaisDetect.Protect { Mock Write-MDLog {}; Invoke-MDEnvironmentMinute -Policy $script:pol -Estado $script:est; Should -Invoke Write-MDLog -Times 0 -Exactly; $n = Get-MDEnvironmentNote $script:pol; $n[59] | Should -Match 'Não achei'; $n[62] | Should -Match 'não está nesta'; $n[67] | Should -Match '14 dias' }
     }
 }

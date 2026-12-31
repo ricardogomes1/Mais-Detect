@@ -10,27 +10,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [acoes]
+        caso: [ambiente]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: mais-detect-soc/go.mod
-          cache-dependency-path: mais-detect-soc/go.sum
-      - name: Montar o SOC
-        shell: bash
-        run: |
-          mkdir soc && cp mais-detect-soc/pacote/* soc/ && cd mais-detect-soc
-          CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o ../soc/MaisDetectSOC.exe .
-          CGO_ENABLED=0 go build -o ../soc/simula.exe ./simula
-          go test -short .
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
         timeout-minutes: 40
-        run: .\.github\testar-soc.ps1 -Caso ${{ matrix.caso }}
+        run: .\.github\testar-ambiente.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash

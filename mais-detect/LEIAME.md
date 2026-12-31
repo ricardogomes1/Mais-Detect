@@ -1,10 +1,12 @@
-# Mais Detect v0.28.0: monitor contínuo
+# Mais Detect v0.29.0: monitor contínuo
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Novo na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema. Também corrigido: **a aba Limpeza não rodava desde a 0.25.2** ("A análise parou antes do fim"); a análise e a limpeza voltaram a funcionar.
+Novo na 0.29.0: **11 regras novas (59 a 69) para o ambiente com Winthor, Oracle, servidor de Terminal, compartilhamentos, impressoras e coletores.** Só a 60 (ataque ao Oracle) e a 66 (programa rodando de pendrive ou da pasta temporária) vêm em Ativado; as outras vêm em Observar. Na tela Regras há um campo novo para a pasta e o horário de atualização do Winthor.
+
+Na 0.28.0: **ações pedidas pelo SOC.** A equipe pode, pelo Mais Detect SOC 0.2.0, isolar a máquina da rede, encerrar programa, excluir aplicativo, derrubar sessão, analisar, limpar, bloquear IP, desativar conta, mudar regra e reiniciar. Vem ligado nas máquinas que já falam com o SOC; para recusar, desmarque "Aceitar ações pedidas pelo SOC" na aba Sistema. Também corrigido: **a aba Limpeza não rodava desde a 0.25.2** ("A análise parou antes do fim"); a análise e a limpeza voltaram a funcionar.
 
 Na 0.27.1: **ligar ao SOC pela aba Sistema.** Basta digitar o endereço do servidor do SOC. A máquina entra sozinha, no cliente com o nome dado na instalação.
 
@@ -211,6 +213,26 @@ Sem a Central, essas três regras mostram o motivo na própria tela e não fazem
 
 - **57, programa novo falando com a internet:** começa 14 dias depois de instalar a 0.26.0, para conhecer primeiro quem já usa. Programa assinado em Arquivos de Programas ou no Windows só vai para os Logs; sem assinatura ou em pasta de usuário, avisa. Versão nova de programa conhecido e assinado não conta.
 - **58, chamadas em intervalos regulares:** 12 ou mais conexões para o mesmo endereço, em 1 hora ou mais, com intervalo de 10 segundos a 30 minutos quase igual. Monitoramento e sincronização também fazem isso, por isso começa em Observar. Conexão que dura menos de um quarto de segundo pode não ser vista, e programa que mantém uma conexão só, aberta o tempo todo, não aparece aqui.
+
+**Winthor e Oracle (59 a 62):**
+
+- **59, programa do Winthor trocado ou novo:** o Mais Detect procura sozinho a pasta do Winthor nos discos e compartilhamentos do servidor e confere a cada 5 minutos o tamanho e a data dos programas dela. Informe o horário de atualização na tela Regras: dentro dele, a troca só vai para os Logs. Vale na máquina que guarda a pasta, não nas estações.
+- **60, ataque ao Oracle:** em Oracle no Windows, lê o log de conexões do listener e o evento 34. Bloqueia só a máquina que nunca tinha usado o banco e que errou a senha 10 vezes em 10 minutos, ou que abriu 100 conexões em 5 minutos com um programa que não é do sistema. Máquina que já usava o banco nunca é bloqueada: só avisa. Nos 3 primeiros dias, nada é bloqueado. As senhas erradas de usuários comuns só aparecem se a auditoria do Oracle estiver gravando no Windows (`AUDIT_TRAIL=OS` e auditoria de logon); as entradas do SYS aparecem com `AUDIT_SYS_OPERATIONS=TRUE`. **Oracle em Linux:** a regra vê só o que sai das máquinas Windows (o SYS pela linha de comando e um programa abrindo muitas conexões).
+- **61, cópia do banco fora do costume:** exp, expdp e arquivo .dmp aberto pela rede. Aprende o horário do backup em 2 dias.
+- **62, Oracle abrindo o prompt:** só no servidor Oracle em Windows.
+
+**Compartilhamentos e impressoras (63 a 65):**
+
+- **63, muitos arquivos de uma vez:** 100 apagados ou movidos, ou 60 abertos pela mesma pessoa, em 2 minutos. Olha duas vezes por segundo quem está com arquivo aberto, sem ligar auditoria; por isso arquivo muito pequeno, aberto e fechado entre duas olhadas, pode escapar. A parte de arquivos apagados precisa da proteção contra ransomware ligada. O que se repete no mesmo horário em 2 dias deixa de avisar.
+- **64, compartilhamento novo ou aberto para Todos:** os que já existiam não avisam; os que já aceitavam gravação de qualquer pessoa ficam listados uma vez nos Logs.
+- **65, impressão usada para invadir:** driver novo, ou o serviço de impressão abrindo o prompt.
+
+**Usuários, coletores e rede (66 a 69):**
+
+- **66, programa de pendrive ou da pasta temporária:** pausa (com Desfazer) só o programa sem assinatura digital aberto de pendrive, do disco do computador de quem acessa pela Área de Trabalho Remota, ou clicado direto num navegador, e-mail ou arquivo compactado. Programa assinado e instalador só vão para os Logs; o que for do Winthor só avisa. A pasta Downloads não entra. HD externo que o Windows trata como disco fixo não conta como pendrive.
+- **67, máquina nova na rede:** 14 dias aprendendo; reconhece pela placa de rede, pelo nome ou, de outra rede, pela faixa de IP.
+- **68, conta de serviço ou de coletor na Área de Trabalho Remota:** 14 dias aprendendo; depois, um aviso por conta e rede nova.
+- **69, NTLMv1 ou SMBv1 em uso:** diz qual equipamento é, uma vez por semana.
 
 ## Recomendações
 

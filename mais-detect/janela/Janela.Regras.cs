@@ -54,7 +54,7 @@ public partial class Painel {
     }
 
     // ------------------------------------------------ Regras
-    J reg, regTeste; DateTime regT; string regF = "*", regEss; Msg regMsg; bool regOcup;
+    J reg, regTeste; DateTime regT; string regF = "*", regEss, regWp, regWd, regWa; Msg regMsg; bool regOcup;
     static readonly string[][] Estagios = { new[] { "Ativado", "ok" }, new[] { "Observar", "alerta" }, new[] { "Desligado", "critico" } };
     async void CarregarReg() { if (!ocupado.Add("reg")) return; try { reg = await Get("api/regras"); } catch (Exception e) { reg = SemResposta(e); } regT = DateTime.Now; ocupado.Remove("reg"); if (aba == "regras" || aba == "logs") RenderAuto(); }
     UIElement FazAgora(J r) {
@@ -97,15 +97,24 @@ public partial class Painel {
         Add(Ui.Box(Ui.Det("Nunca são bloqueadas sozinhas: se uma delas se comportar mal, você recebe um alerta crítico e decide na tela Logs. Achadas nesta rede: " + (auto.Count == 0 ? "nenhuma" : string.Join(", ", auto)) + "."),
             Rotulo("Outras, um IP por linha", Campo("rgEss", regEss ?? string.Join("\r\n", es.Where(x => x["Manual"].B).Select(x => x["Ip"].S)), v => regEss = v, 300, true, true)),
             Ui.Linha(Ui.Btn("Salvar máquinas essenciais", delegate { SalvarReg(new Obj().P("Essenciais", Regex.Split(((TextBox)campos["rgEss"]).Text, @"[\s,;]+").Where(x => x != "").ToArray()), "Máquinas essenciais salvas"); }, false, !regOcup))));
+        var wt = reg["Winthor"]; var ach = wt["Achadas"].L.Select(x => x.S).ToList(); Func<string, string> hora = c => wt[c].B && wt[c].I >= 0 ? wt[c].S : "";
+        Add(Ui.H3("Winthor (regra 59)"));
+        Add(Ui.Box(Ui.Det("A regra 59 avisa quando um programa da pasta do Winthor é trocado ou aparece um novo. Achadas nesta máquina: " + (ach.Count == 0 ? "nenhuma" : string.Join(", ", ach)) + ". Dentro do horário de atualização, a troca só fica registrada nos Logs. Mudar aqui pede a senha."),
+            Rotulo("Pastas, uma por linha (vazio: usa as achadas)", Campo("rgWp", regWp ?? string.Join("\r\n", wt["Pastas"].L.Select(x => x.S)), v => regWp = v, 300, true, true)),
+            Ui.Linha(Ui.T("Atualização das"), Campo("rgWd", regWd ?? hora("De"), v => regWd = v, 56), Ui.T("às"), Campo("rgWa", regWa ?? hora("Ate"), v => regWa = v, 56), Ui.T("horas"), Ui.Btn("Salvar", SalvarWt, false, !regOcup))));
         bool and = Testando; var it = regTeste == null ? new List<J>() : regTeste["Itens"].L;
         Add(Ui.H3("Teste inofensivo"));
         Add(Ui.Box(Ui.Det("Confere se o monitor enxerga os ataques nesta máquina: roda comandos que não fazem nada e simula um ataque de senha com endereço de exemplo. Ninguém é bloqueado. Leva até 90 segundos."), Ui.Linha(Ui.Btn(and ? "Testando..." : "Testar as regras", TestarReg, true, !and))));
         if (regTeste != null && regTeste["Mensagem"].B) Add(Ui.Aviso("er", "O teste não rodou", regTeste["Mensagem"].S));
         if (it.Count > 0) Add(Ui.Tabela("Regra|Resultado|Tempo|Detalhe", "2*|a|a|3*", it.Select(i => { string v = i["Resultado"].S; return new object[] { i["Rotulo"].S, v == "Pego" ? Ui.Selo("Pego", "ok") : v == "Falhou" ? Ui.Selo("Não pegou", "critico") : v == "Barrado" ? Ui.Selo("Outro programa agiu", "alerta") : Ui.Selo("Aguardando", "info"), Ui.Curto(v != "" && i["Segundos"].B ? i["Segundos"].S + " s" : "-"), Ui.Det(i["Detalhe"].S) }; }).ToList()));
     }
+    static int HoraWt(string t) { int n; t = (t ?? "").Trim(); return t == "" ? -1 : int.TryParse(t, out n) && n >= 0 ? n : 99; }
+    void SalvarWt() {
+        SalvarReg(new Obj().P("Winthor", new Obj().P("Pastas", Regex.Split(((TextBox)campos["rgWp"]).Text, @"\r?\n").Select(x => x.Trim()).Where(x => x != "").ToArray()).P("De", HoraWt(((TextBox)campos["rgWd"]).Text)).P("Ate", HoraWt(((TextBox)campos["rgWa"]).Text))), "Pasta e horário do Winthor salvos");
+    }
     bool Testando { get { return regTeste != null && regTeste["Andamento"].B; } }
     async void SalvarReg(Obj corpo, string tit) {
-        if (regOcup) return; regOcup = true; Render(); var r = await Post("api/regras", corpo); regOcup = false; if (r["Ok"].B && corpo.ContainsKey("Essenciais")) regEss = null;
+        if (regOcup) return; regOcup = true; Render(); var r = await Post("api/regras", corpo); regOcup = false; if (r["Ok"].B && corpo.ContainsKey("Essenciais")) regEss = null; if (r["Ok"].B && corpo.ContainsKey("Winthor")) regWp = regWd = regWa = null;
         regMsg = new Msg(r["Ok"].B ? "ok" : "er", r["Ok"].B ? tit : "Não foi alterado", r["Mensagem"].S); Render(); CarregarReg();
     }
     async void TestarReg() {
@@ -152,7 +161,7 @@ public partial class Painel {
     }
     void TelaLogs() {
         Add(Ui.Sub("Tudo o que o Mais Detect viu e fez nesta máquina, do mais novo para o mais antigo. Guarda 90 dias."));
-        var nr = new List<string> { "Todas" }; var regs = reg != null && reg["Disponivel"].B ? reg["Regras"].L : null; for (int i = 1; i <= (regs == null ? 58 : regs.Count); i++) nr.Add(regs == null ? "Regra " + i : regs[i - 1]["Id"].S + ". " + regs[i - 1]["Titulo"].S);
+        var nr = new List<string> { "Todas" }; var regs = reg != null && reg["Disponivel"].B ? reg["Regras"].L : null; for (int i = 1; i <= (regs == null ? 69 : regs.Count); i++) nr.Add(regs == null ? "Regra " + i : regs[i - 1]["Id"].S + ". " + regs[i - 1]["Titulo"].S);
         var f = Ui.Linha(Rotulo("Período", Lista("lgPer", LgPer, lgPer, i => { lgPer = i; FiltrarLg(true); })),
             lgPer == 4 ? Rotulo("De (dia/mês/ano)", Campo("lgDe", lgDe, v => { lgDe = v; FiltrarLg(false); }, 110)) : null, lgPer == 4 ? Rotulo("Até", Campo("lgAte", lgAte, v => { lgAte = v; FiltrarLg(false); }, 110)) : null,
             Rotulo("Tipo", Lista("lgTipo", LgTipos.Select(t => t == "" ? "Todos" : NomeTipoLg(t)).ToArray(), lgTipo, i => { lgTipo = i; FiltrarLg(false); })), Rotulo("Gravidade", Lista("lgGrav", LgGravs.Select(g => g == "" ? "Todas" : Ui.NomeSt[g]).ToArray(), lgGrav, i => { lgGrav = i; FiltrarLg(false); })),

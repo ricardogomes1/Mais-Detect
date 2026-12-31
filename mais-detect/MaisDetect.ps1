@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.28.0'
+$VersaoAgente = '0.29.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2800,7 +2800,7 @@ function htmlIgnorados(l){
 async function voltarIgnorado(id){const r=await postJson('/api/ignorar/voltar',{Id:id});ignMsg=`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Mensagem)}</b></div>`;recarregarJa()}
 
 // ---------- Regras
-let reg=null,regF='*',regMsg='',regOcup=false,regTeste=null,regEss=null,regLendo=false;
+let reg=null,regF='*',regMsg='',regOcup=false,regTeste=null,regEss=null,regWt=null,regLendo=false;
 const EST=[['Ativado','A'],['Observar','O'],['Desligado','D']];
 async function carregarRegras(){
  if(regLendo)return;regLendo=true;
@@ -2810,7 +2810,7 @@ async function carregarRegras(){
 const acaoRegra=r=>r.Estagio==='Desligado'?'<span class="obs-d">Não faz nada</span>':r.Estagio==='Observar'?(/^Avisa$/.test(r.Acao)?'<span class="obs-o">Só avisa</span>':`<span class="obs-o">Só avisa</span><small>se ativada: ${esc(r.Acao.charAt(0).toLowerCase()+r.Acao.slice(1))}</small>`):esc(r.Acao);
 function viewRegras(C){
  if(!reg){C.innerHTML='<div class="vazio">Lendo as regras...</div>';carregarRegras();return}
- if(document.activeElement&&document.activeElement.id==='rgEss')return;
+ if(document.activeElement&&['rgEss','rgWp','rgWd','rgWa'].includes(document.activeElement.id))return;
  if(!reg.Disponivel){C.innerHTML=`<div class="aviso er"><b>Regras indisponíveis</b><span class="det">${esc(reg.Motivo||'Módulo Protect não encontrado.')}</span></div>`;return}
  const l=arr(reg.Regras),q=e=>l.filter(r=>r.Estagio===e).length;
  let h=`<div class="box exp-r"><span><i style="background:var(--ok)"></i><b>Ativado:</b> detecta, avisa e bloqueia onde a regra prevê bloqueio.</span><span><i style="background:var(--alerta)"></i><b>Observar:</b> detecta e avisa, mas nunca bloqueia.</span><span><i style="background:var(--critico)"></i><b>Desligado:</b> não faz nada.</span></div>`+regMsg;
@@ -2823,6 +2823,8 @@ function viewRegras(C){
  h+=`<p class="det">Diminuir uma regra (de Ativado para Observar ou Desligado) pede a senha de desinstalação. A mudança vale só nesta máquina, em até 30 segundos, e fica nos Logs.${fora.length?` <button id="rgPad" class="lnk">Voltar ${fora.length===1?'1 regra':fora.length+' regras'} ao padrão</button>`:''}</p>`;
  const es=arr(reg.Essenciais),man=es.filter(x=>x.Manual).map(x=>x.Ip);
  h+=`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Máquinas essenciais</h3><p class="det">Nunca são bloqueadas sozinhas: se uma delas se comportar mal, você recebe um alerta crítico e decide na tela Logs. Achadas nesta rede: ${esc(es.filter(x=>!x.Manual).map(x=>x.Ip+' ('+x.Motivo+')').join(', ')||'nenhuma')}.</p><label>Outras, um IP por linha<br><textarea id="rgEss" rows="3">${esc(regEss===null?man.join('\n'):regEss)}</textarea></label><div style="margin-top:8px"><button id="rgEssOk" ${regOcup?'disabled':''}>Salvar máquinas essenciais</button></div></div>`;
+ const W=reg.Winthor||{},wp=arr(W.Pastas),wv=regWt||{P:wp.join('\n'),D:W.De>=0?W.De:'',A:W.Ate>=0?W.Ate:''};
+ h+=`<div class="box"><h3 style="margin-top:0">Winthor (regra 59)</h3><p class="det">A regra 59 avisa quando um programa da pasta do Winthor é trocado ou aparece um novo. Achadas nesta máquina: ${esc(arr(W.Achadas).join(', ')||'nenhuma')}. Dentro do horário de atualização, a troca só fica registrada nos Logs. Mudar aqui pede a senha.</p><label>Pastas, uma por linha (vazio: usa as achadas)<br><textarea id="rgWp" rows="2">${esc(wv.P)}</textarea></label><div class="bts" style="margin-top:8px;align-items:center"><label>Atualização das <input type="text" id="rgWd" size="3" maxlength="2" inputmode="numeric" value="${esc(wv.D)}"> às <input type="text" id="rgWa" size="3" maxlength="2" inputmode="numeric" value="${esc(wv.A)}"> horas</label><button id="rgWok" ${regOcup?'disabled':''}>Salvar</button></div></div>`;
  const t=regTeste,and=t&&t.Andamento;
  h+=`<div class="box"><h3 style="margin-top:0">Teste inofensivo</h3><p class="det">Confere se o monitor enxerga os ataques nesta máquina: roda comandos que não fazem nada e simula um ataque de senha com endereço de exemplo. Ninguém é bloqueado. Leva até 90 segundos.</p><button class="pri" id="rgTeste" ${and?'disabled':''}>${and?'Testando...':'Testar as regras'}</button>`;
  if(t){
@@ -2838,6 +2840,8 @@ function viewRegras(C){
  if(g('rgPad'))g('rgPad').onclick=()=>{const e={};fora.forEach(r=>e[r.Id]=r.Padrao);salvarRegras({Estagios:e},'Regras no padrão')};
  g('rgEss').oninput=()=>{regEss=g('rgEss').value};
  g('rgEssOk').onclick=()=>salvarRegras({Essenciais:g('rgEss').value.split(/[\s,;]+/).filter(Boolean)},'Máquinas essenciais salvas');
+ const wl=()=>{regWt={P:g('rgWp').value,D:g('rgWd').value,A:g('rgWa').value}};['rgWp','rgWd','rgWa'].forEach(i=>g(i).oninput=wl);
+ g('rgWok').onclick=()=>{const n=v=>v.trim()===''?-1:/^\d+$/.test(v.trim())?+v:99;salvarRegras({Winthor:{Pastas:g('rgWp').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),De:n(g('rgWd').value),Ate:n(g('rgWa').value)}},'Pasta e horário do Winthor salvos')};
  g('rgTeste').onclick=testarRegras;
 }
 // ---------- Recomendações
@@ -2935,7 +2939,7 @@ function viewImp(C){
 }
 async function salvarRegras(corpo,tit){
  regOcup=true;render();const r=await postJson('/api/regras',corpo);regOcup=false;
- if(r.Ok&&corpo.Essenciais)regEss=null;
+ if(r.Ok&&corpo.Essenciais)regEss=null;if(r.Ok&&corpo.Winthor)regWt=null;
  regMsg=`<div class="aviso ${r.Ok?'ok':'er'}"><b>${esc(r.Ok?tit:'Não foi alterado')}</b><span class="det">${esc(r.Mensagem)}</span></div>`;
  await carregarRegras();
 }
@@ -2987,7 +2991,7 @@ function viewLogs(C){
  if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
 }
 const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
-function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:58},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:69},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
 async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
 const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
 async function logsCsv(){
@@ -4349,6 +4353,7 @@ function Get-RegrasJson($Pre) {
     $o.Add('Motivo', "$($Pre.Erro)")
     $o.Add('Regras', @($Pre.Regras | Where-Object { $_ }))
     $o.Add('Essenciais', @($Pre.Essenciais | Where-Object { $_ }))
+    $o.Add('Winthor', $Pre.Winthor)
     $o.Add('Instalada', [bool]$Pre.Instalada)
     return (ConvertTo-Json -Compress -Depth 5 -InputObject $o)
 }
@@ -4388,12 +4393,17 @@ function Invoke-SalvarRegrasPainel($req) {
         if ($corpo.Estagios) { foreach ($p in $corpo.Estagios.PSObject.Properties) { $est[[int]$p.Name] = "$($p.Value)" } }
         $params = @{ Estagios = $est }
         if ($corpo.PSObject.Properties['Essenciais'] -and $null -ne $corpo.Essenciais) { $params['Essenciais'] = [string[]]@(@($corpo.Essenciais) | Where-Object { $_ }) }
-        if (Test-MDRuleLowering @params) { Assert-SenhaPainel $req }
+        $wt = $null
+        if ($corpo.PSObject.Properties['Winthor'] -and $null -ne $corpo.Winthor) { $wt = $corpo.Winthor }
+        # Horário maior ou pasta trocada também diminuem a vigia: pede a senha.
+        if ($wt -or (Test-MDRuleLowering @params)) { Assert-SenhaPainel $req }
+        if ($wt) { Set-MDWinthorConfig -Pastas ([string[]]@(@($wt.Pastas) | Where-Object { $_ })) -De ([int]$wt.De) -Ate ([int]$wt.Ate) -Usuario 'Pelo painel' -ErrorAction Stop }
         $m = @(Set-MDRule @params -Confirm:$false -ErrorAction Stop | Where-Object { $_ })
         Update-RegrasMotor
         $partes = @()
         foreach ($x in $m) { $partes += "regra $($x.Id): $($x.Antes) para $($x.Depois)" }
         if ($params.ContainsKey('Essenciais')) { $partes += 'máquinas essenciais' }
+        if ($wt) { $partes += 'pasta e horário do Winthor' }
         if ($partes.Count -gt 0) { Add-EventoExterno 'Info' 'Regras alteradas' ('Alterado pelo painel: ' + ($partes -join '; ') + '.') }
         $o.Add('Ok', $true); $o.Add('Mensagem', 'Salvo. Vale em até 30 segundos.')
     } catch { $o.Add('Ok', $false); $o.Add('Mensagem', "$($_.Exception.Message)") }
@@ -5697,7 +5707,7 @@ $CodigoConsulta = @{
     'consulta da proteção' = 'try { $r.Status = Get-MDProtectionStatus -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }; if (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue) { try { $r.Redes = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }; if ($p.Assinaturas -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) { try { $r.Assinaturas = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {} }'
     'consulta das correções' = 'try { $r.Reforcos = @(Get-MDHardeningStatus); $r.Acoes = @(Get-MDAction -Status Ativa) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'procura de IPs' = 'try { $r.R = Get-MDConnectedIp -Dias 7 -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }'
-    'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Winthor = Get-MDWinthorConfig; $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta das recomendações' = 'try { if ($p.Procurar) { [void](Update-MDRecommendation) }; $r.Aprendizado = Get-MDLearningStatus; $r.Itens = @(Get-MDRecommendation) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta dos logs' = 'try { $x = Get-MDRegistro @p; $r.Json = ConvertTo-Json -Compress -Depth 4 -InputObject $x } catch { $r.Erro = "$($_.Exception.Message)" }'
     'atualização das listas' = 'try { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null } catch { $r.Erro = "$($_.Exception.Message)" }'

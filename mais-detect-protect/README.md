@@ -19,7 +19,11 @@ Reforços disponíveis: `FirewallLigado`, `AuditoriaFalhaLogon`, `SMBv1Desligado
 
 ## Regras (v0.13)
 
-`Get-MDRule` lista as 58 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
+`Get-MDRule` lista as 69 regras e o estágio de cada uma. `Set-MDRule` muda o estágio (Ativado, Observar, Desligado) e as máquinas essenciais. `Get-MDRegistro` lê a tela Logs. Explicação completa no LEIAME do Mais Detect, em "Regras".
+
+## Novidades da v0.19
+
+- Regras 59 a 69: Winthor e Oracle, compartilhamentos e impressoras, usuários, coletores e rede. `Get-MDWinthorConfig` e `Set-MDWinthorConfig` mostram e mudam a pasta e o horário de atualização usados pela regra 59.
 
 ## Novidades da v0.16
 
