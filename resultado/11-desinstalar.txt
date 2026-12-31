@@ -1,0 +1,10 @@
+terminou: True
+sobras do SOC na maquina: 
+codigo 0
+Mais Detect SOC removido. Os dados continuam em C:\ProgramData\MaisDetectSOC
+Para apagar também os dados recebidos, apague a pasta acima.
+sem servico
+certificado no Windows: 0
+programa: False dados: True atalho: False
+
+(33 s)

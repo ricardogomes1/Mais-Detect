@@ -1,0 +1,62 @@
+codigo 0
+Instalando, leva alguns segundos...
+Mais Detect SOC 0.4.0 instalado e ligado.
+
+Abra este endereço neste servidor para criar a sua senha (vale 48 horas, uma vez só):
+  https://localhost:9444/#convite=(oculto)
+
+Depois de entrar, informe em Sistema o IP ou o nome deste servidor. É ele que você digita no Mais Detect das máquinas.
+Para máquinas de fora da rede, libere a porta 9443 (TCP) no roteador ou no firewall da nuvem, apontando para este servidor.
+A porta 9444, do painel, NÃO deve ser aberta para a internet.
+Running Auto conta NT SERVICE\MaisDetectSOC pid 4668 prioridade BelowNormal mem 14 MB pico 14 MB cpu 0.16 s
+Mais Detect SOC - maquinas | porta 9443 | de Any
+Mais Detect SOC - painel | porta 9444 | de LocalSubnet
+certificado no Windows: 1
+C:\ProgramData\MaisDetectSOC NT SERVICE\MaisDetectSOC:(OI)(CI)(M)
+                             BUILTIN\Administrators:(OI)(CI)(F)
+                             NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\MaisDetectSOC\certificado.pem NT SERVICE\MaisDetectSOC:(I)(M)
+                                             BUILTIN\Administrators:(I)(F)
+                                             NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\chave.pem NT SERVICE\MaisDetectSOC:(I)(M)
+                                       BUILTIN\Administrators:(I)(F)
+                                       NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\config.json NT SERVICE\MaisDetectSOC:(I)(M)
+                                         BUILTIN\Administrators:(I)(F)
+                                         NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\soc.db NT SERVICE\MaisDetectSOC:(I)(M)
+                                    BUILTIN\Administrators:(I)(F)
+                                    NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\soc.db-shm NT SERVICE\MaisDetectSOC:(I)(M)
+                                        BUILTIN\Administrators:(I)(F)
+                                        NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\soc.db-wal NT SERVICE\MaisDetectSOC:(I)(M)
+                                        BUILTIN\Administrators:(I)(F)
+                                        NT AUTHORITY\SYSTEM:(I)(F)
+
+C:\ProgramData\MaisDetectSOC\soc.log NT SERVICE\MaisDetectSOC:(I)(M)
+                                     BUILTIN\Administrators:(I)(F)
+                                     NT AUTHORITY\SYSTEM:(I)(F)
+
+Successfully processed 7 files; Failed processing 0 files
+
+Name            Length
+----            ------
+certificado.pem   1184
+chave.pem         1675
+config.json        207
+soc.db            4096
+soc.db-shm       32768
+soc.db-wal      259592
+soc.log             96
+
+
+
+(34 s)

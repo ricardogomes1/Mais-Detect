@@ -1,0 +1,2 @@
+2026/12/31 18:07:32 Mais Detect SOC 0.4.0 ligado: máquinas na porta 9443, painel na porta 9444
+2026/12/31 18:10:36 Mais Detect SOC desligado

@@ -1,0 +1,37 @@
+atalho: True
+abre: C:\Program Files\MaisDetectSOC\MaisDetectSOC.exe recuperar
+cmd: True
+nome que nao existe: Erro: não existe o usuário naoexiste. Os usuários são: maria, ricardo
+terminou: True
+RECUPERAR O ACESSO AO MAIS DETECT SOC
+
+Quem perdeu a senha ou o celular?
+  1. maria (administrador, entrou em 31/12/2026 18:10)
+  2. ricardo (administrador, entrou em 31/12/2026 18:07)
+  3. Criar um administrador novo
+
+Digite o número e aperte Enter: 
+O que ricardo perdeu?
+  1. A senha e o celular
+  2. Só o celular
+  3. Só a senha
+Digite o número e aperte Enter: 
+Abrindo o navegador. Se não abrir, copie este endereço e abra neste servidor (vale 48 horas, uma vez só):
+  https://localhost:9444/#convite=(oculto)
+
+Aperte Enter para fechar.
+Running Auto conta NT SERVICE\MaisDetectSOC pid 4668 prioridade BelowNormal mem 18 MB pico 19 MB cpu 0.77 s
+senha antiga: {"Erro":"Usuário, senha ou código incorreto. Cada código do celular vale uma vez só. Este servidor marca 18:10:04 de 31/12, fuso +00:00."}
+
+usuario ricardo
+reservas: 10
+link de novo: {"Erro":"Este convite não vale mais. Peça outro ao administrador."}
+
+entrar com reserva: ENTROU
+maquinas: 0
+convite pelo painel: https://10.1.0.125:9444 True
+mesma reserva de novo: {"Erro":"Usuário, senha ou código incorreto. Cada código do celular vale uma vez só. Este servidor marca 18:10:05 de 31/12, fuso +00:00."}
+
+navegador: msedge
+
+(1 s)
