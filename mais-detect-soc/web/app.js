@@ -90,36 +90,6 @@ const campo = (rot, a) => { const i = el("input", { class: "cp", ...a }); return
 
 // ---- entrar
 const marca = () => el("div", { class: "marca" }, el("img", { src: "logo.png", alt: "" }), el("span", {}, "Mais Detect", el("small", {}, "SOC")));
-function telaEntrar() {
-  clearInterval(relogio); vez++;
-  const [u, lu] = campo("Usuário", { autocomplete: "username", autofocus: true });
-  const [s, ls] = campo("Senha", { type: "password", autocomplete: "current-password" });
-  const [c, lc] = campo("Código do celular", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7" });
-  const er = el("div", { class: "er", role: "alert" }), b = el("button", { class: "bt p" }, "Entrar");
-  app.replaceChildren(el("div", { class: "porta" }, el("form", { onsubmit: async ev => {
-    ev.preventDefault(); b.disabled = true; er.textContent = "";
-    try { eu = await api("entrar", "POST", { Usuario: u.value.trim(), Senha: s.value, Codigo: c.value }); rota(); }
-    catch (e) { er.textContent = e.message; c.value = ""; b.disabled = false; }
-  } }, marca(), lu, ls, lc, er, b)));
-}
-async function telaConvite(cod) {
-  let v;
-  try { v = await api("convite/ver", "POST", { Convite: cod }); }
-  catch (e) { app.replaceChildren(el("div", { class: "porta" }, el("form", {}, marca(), el("p", {}, e.message), el("a", { class: "bt", href: "#geral" }, "Ir para a entrada")))); return; }
-  const [s, ls] = campo("Crie uma senha (12 caracteres ou mais)", { type: "password", autocomplete: "new-password" });
-  const [s2, ls2] = campo("Repita a senha", { type: "password", autocomplete: "new-password" });
-  const [c, lc] = campo("Código que apareceu no celular", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7" });
-  const er = el("div", { class: "er", role: "alert" }), b = el("button", { class: "bt p" }, "Criar acesso e entrar");
-  app.replaceChildren(el("div", { class: "porta" }, el("form", { onsubmit: async ev => {
-    ev.preventDefault(); er.textContent = "";
-    if (s.value !== s2.value) { er.textContent = "As senhas estão diferentes."; return; }
-    b.disabled = true;
-    try { eu = await api("convite/usar", "POST", { Convite: cod, Senha: s.value, Codigo: c.value }); history.replaceState(null, "", "#geral"); rota(); }
-    catch (e) { er.textContent = e.message; c.value = ""; b.disabled = false; }
-  } }, marca(), el("p", {}, "Olá, ", el("b", {}, v.Usuario), ". Leia o código com um aplicativo autenticador, como o Google ou o Microsoft Authenticator."),
-    v.Qr && el("img", { class: "qr", src: v.Qr, alt: "Código para o aplicativo autenticador" }), el("p", { class: "mu" }, "No aplicativo, use a entrada " + v.Conta + "."), el("p", { class: "mu" }, "Sem câmera? Digite esta chave no aplicativo:"), el("div", { class: "cod" }, v.Segredo), ls, ls2, lc, er, b)));
-}
-
 // ---- casca
 const MENU = [["Monitoramento"], ["geral", "achados", "Visão geral"], ["incidentes", "aviso", "Incidentes"], ["eventos", "eventos", "Eventos ao vivo"], ["Ambiente"], ["clientes", "gente", "Clientes"], ["maquinas", "pc", "Máquinas"], ["ips", "bloqueio", "IPs bloqueados"], ["Operação"], ["acoes", "correcoes", "Ações remotas"], ["regras", "regras", "Regras"], ["logs", "logs", "Buscar nos logs"], ["relatorios", "softwares", "Relatórios"], ["equipe", "chave", "Equipe e acesso", 1], ["sistema", "sistema", "Sistema", 1]];
 let folha, miolo, trilha, vivo, sino;
@@ -130,14 +100,14 @@ function casca() {
   folha = el("main", { class: "folha" }, el("div", { class: "topo" }, trilha, el("span", { class: "fim" }, vivo, sino, tema)), miolo);
   app.replaceChildren(el("div", { class: "casca" }, el("aside", { class: "lado" }, marca(),
     el("nav", { class: "navs" }, MENU.filter(m => eu.Admin || !(m.length === 2 || m[3])).map(m => m.length < 3 ? el("div", { class: "grupo" }, m[0]) : el("a", { class: "nav", href: "#" + m[0], "data-r": m[0] }, ic(m[1]), m[2], el("u", { hidden: true })))),
-    el("div", { class: "eu" }, ic("gente"), el("span", {}, el("b", {}, eu.Nome), el("small", {}, eu.Admin ? "Administrador" : "Analista")),
+    el("div", { class: "eu" }, ic("gente"), el("a", { href: "#acesso", title: "Meu acesso: senha, celular e códigos de reserva" }, el("b", {}, eu.Nome), el("small", {}, "Meu acesso")),
       el("button", { title: "Sair", "aria-label": "Sair", onclick: async () => { try { await api("sair", "POST", {}); } catch { } eu = null; telaEntrar(); } }, ic("sair", 18)))), folha));
 }
 function caminho(...p) { trilha.replaceChildren(...p.flatMap((x, i) => [i ? " › " : "", i === p.length - 1 ? el("b", {}, x[0]) : el("a", { href: x[1] }, x[0])])); }
 function aoVivo(v, t) { vivo.replaceChildren(el("i", { class: "pt" + (v < t ? " off" : "") }), "Ao vivo, " + num(v) + " de " + plural(t, "máquina", "máquinas")); }
 function aplicaTema() { document.documentElement.dataset.tema = localStorage.getItem("tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "escuro" : "claro"); }
 
-const TELAS = { geral: [telaGeral, 10], eventos: [telaEventos, 10], clientes: [telaClientes, 30], cliente: [telaMaquinas, 20], maquinas: [telaMaquinas, 20], maquina: [telaMaquina, 15], equipe: [telaEquipe, 0], sistema: [telaSistema, 10], acoes: [telaAcoes, 10], incidentes: [telaIncidentes, 10], incidente: [telaIncidente, 10], ips: [telaIps, 30], regras: [telaRegras, 30], logs: [telaLogs, 0], relatorios: [telaRelatorios, 0] };
+const TELAS = { geral: [telaGeral, 10], eventos: [telaEventos, 10], clientes: [telaClientes, 30], cliente: [telaMaquinas, 20], maquinas: [telaMaquinas, 20], maquina: [telaMaquina, 15], equipe: [telaEquipe, 0], acesso: [telaAcesso, 0], sistema: [telaSistema, 10], acoes: [telaAcoes, 10], incidentes: [telaIncidentes, 10], incidente: [telaIncidente, 10], ips: [telaIps, 30], regras: [telaRegras, 30], logs: [telaLogs, 0], relatorios: [telaRelatorios, 0] };
 // Contadores do menu e sino. Incidente novo com a tela aberta aparece como aviso no canto.
 let novoInc = null;
 async function avisaNovo(id) {
@@ -185,7 +155,7 @@ async function telaGeral(_, primeira, vale) {
   caminho(["Visão geral"]);
   const sem = g.Maquinas - g.AoVivo;
   const kp = (r, v, s) => el("div", {}, el("span", { class: "mu" }, r), el("strong", {}, num(v)), s);
-  miolo.replaceChildren(painelPedidos(ped) || "",
+  miolo.replaceChildren(avisoReserva(), painelPedidos(ped) || "",
     painel("Todos os clientes agora", el("span", { class: "mu" }, "Últimas 24 horas"), el("div", { class: "k" },
       kp("Incidentes abertos", g.Abertos, g.CasosCriticos ? selo("cr", plural(g.CasosCriticos, "crítico", "críticos")) : g.Abertos ? el("span", { class: "mu" }, "nenhum crítico") : selo("ok", "Tudo calmo")),
       kp("Bloqueados sozinho", g.Bloqueios24h, el("span", { class: "mu" }, "sem ação da equipe")),
@@ -356,24 +326,6 @@ async function telaEventos(id, primeira, vale) {
       id && el("a", { class: "bt", href: "#eventos" }, "Só de uma máquina: ver todas")), el("section", { class: "pn" }, el("div", { class: "cb" }, el("b", {}, "Eventos"), el("span", { class: "fim mu" }, "Atualiza sozinho a cada 10 segundos")), listaEv));
     await novo();
   } else if (itensEv.length <= 100 && scrollY < 200) await novo();   // quem está lendo os antigos não perde o lugar
-}
-
-// ---- equipe
-const linkConvite = c => location.origin + "/#convite=" + c;
-function mostraConvite(nome, c) {
-  janela("Convite de " + nome, el("div", {}, el("p", {}, "Mande este link para a pessoa. Ela cria a própria senha e liga o celular. Vale 48 horas e só uma vez."), el("div", { class: "cod" }, linkConvite(c))), [{ t: "Copiar link", f: async () => { try { await navigator.clipboard.writeText(linkConvite(c)); } catch { throw new Error("Não consegui copiar. Selecione o link acima."); } return false; } }, { t: "Pronto", c: "p" }]);
-}
-async function telaEquipe(_, primeira, vale) {
-  const r = await api("equipe"); if (!vale()) return;
-  caminho(["Equipe e acesso"]);
-  const novo = () => {
-    const [n, ln] = campo("Usuário", { maxlength: "60" }), a = el("input", { type: "checkbox" });
-    janela("Convidar pessoa", el("div", {}, ln, el("label", { class: "lin" }, a, "Administrador: cadastra clientes, liga máquinas e cuida da equipe")), [{ t: "Cancelar" }, { t: "Gerar convite", c: "p", f: async () => { const c = await api("equipe", "POST", { Nome: n.value, Admin: a.checked }); rota(); setTimeout(() => mostraConvite(n.value.trim(), c.Convite), 50); } }]);
-  };
-  miolo.replaceChildren(painel("Equipe", el("button", { class: "bt p", onclick: novo }, "Convidar pessoa"), tabela(["Usuário", "Papel", "Última entrada", ""], r.Pessoas.map(p => ({ c: [el("b", {}, p.Nome), p.Admin ? "Administrador" : "Analista", p.Pendente ? selo("al", "Convite pendente") : cheio(p.Entrou), p.Id === r.Eu ? el("span", { class: "mu" }, "Você") : el("span", { class: "fim" },
-    el("button", { class: "bt", onclick: () => janela("Zerar o acesso de " + p.Nome + "?", el("p", {}, "Use quando a pessoa perder a senha ou o celular. O acesso atual para de valer agora."), [{ t: "Cancelar" }, { t: "Zerar e gerar convite", c: "p", f: async () => { const c = await api("equipe/" + p.Id + "/convite", "POST", {}); rota(); setTimeout(() => mostraConvite(p.Nome, c.Convite), 50); } }]) }, "Novo acesso"),
-    el("button", { class: "bt", onclick: () => janela("Excluir o acesso de " + p.Nome + "?", el("p", {}, "A pessoa sai do SOC agora."), [{ t: "Cancelar" }, { t: "Excluir", c: "r", f: async () => { await api("equipe/" + p.Id, "DELETE", {}); rota(); } }]) }, "Excluir"))] })))),
-    painel("Quem fez o quê", el("span", { class: "mu" }, "Últimos 100 registros"), tabela(["Quando", "Usuário", "O que fez", "De onde"], r.Historico.map(h => ({ c: [el("span", { class: "nw" }, cheio(h.Quando)), h.Usuario, h.Texto, el("span", { class: "mu" }, h.Ip)] })))));
 }
 
 // ---- sistema

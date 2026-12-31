@@ -20,11 +20,14 @@ try {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'O servidor do SOC precisa ser um Windows de 64 bits.' }
     $exe = Join-Path (Split-Path -Parent $eu) 'MaisDetectSOC.exe'
     $pasta = Join-Path $env:ProgramFiles 'MaisDetectSOC'
+    $atalho = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Recuperar acesso do Mais Detect SOC.lnk'
     if ($Desinstalar) {
         & $exe desinstalar
         if ($LASTEXITCODE -ne 0) { throw 'A remoção não terminou.' }
         Start-Sleep -Seconds 1
         Remove-Item -LiteralPath (Join-Path $pasta 'MaisDetectSOC.exe') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $pasta 'Recuperar-Acesso.cmd') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $atalho -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $pasta -ErrorAction SilentlyContinue
         Write-Host 'Para apagar também os dados recebidos, apague a pasta acima.'
     } else {
@@ -32,6 +35,15 @@ try {
         Write-Host 'Instalando, leva alguns segundos...'
         if ($Endereco) { & $exe instalar $Endereco } else { & $exe instalar }
         if ($LASTEXITCODE -ne 0) { throw 'A instalação não terminou.' }
+        # Para quem perder a senha ou o celular: um atalho no menu Iniciar, sem comando para digitar.
+        try {
+            Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $eu) 'Recuperar-Acesso.cmd') -Destination $pasta -Force
+            $l = (New-Object -ComObject WScript.Shell).CreateShortcut($atalho)
+            $l.TargetPath = Join-Path $pasta 'MaisDetectSOC.exe'
+            $l.Arguments = 'recuperar'
+            $l.Description = 'Refaz a senha ou o celular de quem não consegue entrar no SOC'
+            $l.Save()
+        } catch { Write-Host "Aviso: o atalho de recuperar acesso não foi criado. Use o Recuperar-Acesso.cmd deste zip. $($_.Exception.Message)" -ForegroundColor Yellow }
         & $exe primeiro
         if ($LASTEXITCODE -eq 0) {
             while (-not $Usuario) { $Usuario = ([string](Read-Host 'Seu nome de usuário no SOC (exemplo: ricardo)')).Trim() }
@@ -45,6 +57,7 @@ try {
             $porta = 9444
             try { $porta = [int]([IO.File]::ReadAllText($cfg) | ConvertFrom-Json).PortaPainel } catch { }
             Write-Host "Atualizado. O painel abre em https://localhost:$porta" -ForegroundColor Green
+            Write-Host 'Perdeu a senha ou o celular? No menu Iniciar deste servidor, abra Recuperar acesso do Mais Detect SOC.'
         }
         Write-Host ''
         Write-Host 'Depois de entrar, informe em Sistema o IP ou o nome deste servidor. É ele que você digita no Mais Detect das máquinas.' -ForegroundColor Yellow

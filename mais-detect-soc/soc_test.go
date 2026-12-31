@@ -337,7 +337,7 @@ func TestHoraErrada(t *testing.T) {
 	for i, dif := range []int64{0, 5, 120, -360, 360, 26*120 - 3} { // celular adiantado ou atrasado: 0, 2,5 min, 1 h, 3 h...
 		s.tent = tentativas{m: map[string]*tentativa{}}
 		nome, senha := fmt.Sprintf("p%d", i), "senha-bem-comprida"
-		c, err := criarConvite(s.b, nome, true, true)
+		c, err := criarConvite(s.b, nome, true, true, refazTudo)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -517,7 +517,7 @@ func TestOrdens(t *testing.T) {
 	s := novoTeste(t)
 	c := ligaMaquina(t, s, "0123456789abcdef-o")
 	c2 := ligaMaquina(t, s, "0123456789abcdef-p")
-	conv, _ := criarConvite(s.b, "ana", false, true)
+	conv, _ := criarConvite(s.b, "ana", false, true, refazTudo)
 	var seg string
 	s.b.r.QueryRow("SELECT segredo FROM usuarios WHERE nome = 'ana'").Scan(&seg)
 	_ = conv

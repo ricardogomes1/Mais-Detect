@@ -16,7 +16,7 @@ a{color:var(--acc);text-decoration:none}
 .grupo{font-size:12px;color:#b9c7f0;padding:14px 0 5px 12px}
 .nav{height:38px;display:flex;align-items:center;gap:11px;padding:0 12px;color:inherit;border-radius:16px 0 0 16px}.nav:hover{background:#ffffff14}.nav.on{background:var(--bg);color:var(--ntx);font-weight:600}
 .eu{margin:auto 12px 2px 0;border:1px solid #ffffff2b;background:#ffffff17;border-radius:14px;padding:8px 12px;color:#fff;display:flex;gap:10px;align-items:center}.eu small{display:block;color:#c8d4f7;font-size:12px}.eu button{margin-left:auto;background:none;border:0;color:#fff;padding:6px}
-.eu span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.eu a{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#fff}
 .folha{flex:1;min-width:0;background:var(--bg);border-radius:22px;padding:0 22px 22px}
 .topo{min-height:56px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--bd);color:var(--mut);margin-bottom:16px;flex-wrap:wrap;padding:8px 0}.topo b{color:var(--tx)}
 .fim{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -67,3 +67,6 @@ dialog ul{padding-left:20px;margin:10px 0}dialog li{margin:6px 0}dialog.larga{wi
 @media(max-height:820px){.lado .grupo{padding-top:8px}.lado .nav{height:33px}}
 @page{margin:12mm}
 @media print{body{background:#fff}.lado,.topo,.filtros,.novo{display:none!important}.casca,.folha{display:block;padding:0;background:#fff;border-radius:0}.pn{break-inside:auto;background:#fff;border:0;padding:0}.cx{overflow:visible}tr,.k,.graf{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+.porta .ajuda{display:block;margin:14px auto 0}.reservas{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:15px}.e.acesso{align-items:center;gap:16px}.e.acesso>div{flex:1}
+@media(max-width:760px){.e.acesso{flex-wrap:wrap}.e.acesso>div{flex:1 1 100%}}

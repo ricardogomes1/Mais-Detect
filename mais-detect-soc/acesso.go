@@ -8,21 +8,17 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"rsc.io/qr"
 )
 
 const voltasSenha = 600_000
@@ -128,12 +124,13 @@ func (s *sessoes) ver(t string) *sessao {
 	c := *x
 	return &c
 }
-func (s *sessoes) sair(t string) { s.mu.Lock(); delete(s.m, hashTxt(t)); s.mu.Unlock() }
-func (s *sessoes) derrubar(id int64) {
+func (s *sessoes) sair(t string)     { s.mu.Lock(); delete(s.m, hashTxt(t)); s.mu.Unlock() }
+func (s *sessoes) derrubar(id int64) { s.derrubarMenos(id, "") }
+func (s *sessoes) derrubarMenos(id int64, fica string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, x := range s.m {
-		if x.id == id {
+		if x.id == id && k != fica {
 			delete(s.m, k)
 		}
 	}
@@ -314,23 +311,40 @@ func (s *SOC) auditar(usuario, ip, texto string) {
 
 // ---- convites: é assim que cada pessoa cria a própria senha e liga o celular
 
-func criarConvite(b *Banco, nome string, admin, novo bool) (string, error) {
+// Para quem já existe, refaz diz o que o convite troca. O que se perdeu para de valer agora; o que não se perdeu continua sendo pedido.
+func criarConvite(b *Banco, nome string, admin, novo bool, refaz int) (string, error) {
 	nome = strings.TrimSpace(nome)
 	if nome == "" || len(nome) > 60 {
 		return "", errors.New("nome de usuário inválido")
 	}
-	seg := make([]byte, 20)
-	rand.Read(seg)
-	c := sorteia(16)
+	seg, c := novoSegredo(), sorteia(16)
 	h, ate, agora := hashTxt(c), time.Now().Add(48*time.Hour).UnixMilli(), time.Now().UnixMilli()
 	if novo {
-		_, err := b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, convite, conviteate, criado) VALUES(?,?,?,?,?,?)", nome, admin, b32.EncodeToString(seg), h, ate, agora)
+		_, err := b.w.Exec("INSERT INTO usuarios(nome, admin, segredo, convite, conviteate, criado) VALUES(?,?,?,?,?,?)", nome, admin, seg, h, ate, agora)
 		if err != nil {
 			return "", errors.New("já existe um usuário com esse nome")
 		}
 		return c, nil
 	}
-	r, err := b.w.Exec("UPDATE usuarios SET senha = '', segredo = ?, passo = 0, desvio = 0, convite = ?, conviteate = ? WHERE nome = ?", b32.EncodeToString(seg), h, ate, nome)
+	var id int64
+	var temSenha bool
+	if b.r.QueryRow("SELECT id, senha <> '' FROM usuarios WHERE nome = ?", nome).Scan(&id, &temSenha) != nil {
+		return "", errors.New("usuário não encontrado")
+	}
+	if !temSenha { // ainda não terminou o convite anterior: faz tudo
+		refaz = refazTudo
+	}
+	q, a := "UPDATE usuarios SET refaz = ?, convite = ?, conviteate = ?", []any{refaz, h, ate}
+	if refaz != refazCelular {
+		q += ", senha = ''"
+	}
+	if refaz != refazSenha {
+		q, a = q+", segredo = ?, passo = 0, desvio = 0", append(a, seg)
+		if _, err := b.w.Exec("DELETE FROM reservas WHERE usuario = ?", id); err != nil {
+			return "", err
+		}
+	}
+	r, err := b.w.Exec(q+" WHERE id = ?", append(a, id)...)
 	if err != nil {
 		return "", err
 	}
@@ -345,6 +359,9 @@ type convite struct {
 	nome, segredo string
 	desde         time.Time
 	admin         bool
+	senha         string
+	passo, desvio int64
+	refaz         int
 }
 
 func (s *SOC) lerConvite(c string) (*convite, error) {
@@ -353,7 +370,7 @@ func (s *SOC) lerConvite(c string) (*convite, error) {
 		return nil, errors.New("convite")
 	}
 	var ate int64
-	err := s.b.r.QueryRow("SELECT id, nome, segredo, admin, conviteate FROM usuarios WHERE convite = ? AND conviteate > ?", hashTxt(c), time.Now().UnixMilli()).Scan(&v.id, &v.nome, &v.segredo, &v.admin, &ate)
+	err := s.b.r.QueryRow("SELECT id, nome, segredo, admin, conviteate, senha, passo, desvio, refaz FROM usuarios WHERE convite = ? AND conviteate > ?", hashTxt(c), time.Now().UnixMilli()).Scan(&v.id, &v.nome, &v.segredo, &v.admin, &ate, &v.senha, &v.passo, &v.desvio, &v.refaz)
 	v.desde = time.UnixMilli(ate).Add(-48 * time.Hour)
 	return v, err
 }
@@ -374,13 +391,12 @@ func (s *SOC) verConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
 		return
 	}
-	conta := v.nome + v.desde.Format(" 02/01 15:04") // cada convite tem uma chave nova: o nome mostra qual entrada do aplicativo vale
-	link := "otpauth://totp/" + url.PathEscape("Mais Detect SOC:"+conta) + "?secret=" + v.segredo + "&issuer=" + url.QueryEscape("Mais Detect SOC")
-	img := ""
-	if q, err := qr.Encode(link, qr.M); err == nil {
-		img = "data:image/png;base64," + base64.StdEncoding.EncodeToString(q.PNG())
+	if v.refaz == refazSenha { // o celular continua o mesmo, e a chave dele não aparece de novo
+		responde(w, 200, map[string]any{"Usuario": v.nome, "Refaz": v.refaz})
+		return
 	}
-	responde(w, 200, map[string]any{"Usuario": v.nome, "Conta": conta, "Segredo": v.segredo, "Qr": img})
+	conta, img := qrCelular(v.nome, v.segredo, v.desde)
+	responde(w, 200, map[string]any{"Usuario": v.nome, "Conta": conta, "Segredo": v.segredo, "Qr": img, "Refaz": v.refaz})
 }
 
 func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
@@ -399,15 +415,23 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 404, "Este convite não vale mais. Peça outro ao administrador.")
 		return
 	}
-	if n := len([]rune(p.Senha)); n < 12 || len(p.Senha) > 200 {
-		erro(w, 400, "Use uma senha com pelo menos 12 caracteres.")
+	if v.refaz != refazCelular && !senhaBoa(w, p.Senha) {
 		return
 	}
 	if !s.tent.tenta("e|"+ip, 10) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
-	passo, desvio, aviso := s.confereCelular(v.id, v.segredo, p.Codigo, 0, 0)
+	if v.refaz == refazCelular { // o convite sozinho não basta: a senha continua a mesma
+		s.senhaSem <- struct{}{}
+		ok := len(p.Senha) <= 200 && confereSenha(v.senha, p.Senha)
+		<-s.senhaSem
+		if !ok {
+			erro(w, 400, "A senha não confere. É a mesma que você já usava. Se também esqueceu a senha, peça para refazer os dois.")
+			return
+		}
+	}
+	passo, desvio, aviso := s.confereCelular(v.id, v.segredo, p.Codigo, v.passo, v.desvio)
 	if passo == 0 {
 		if aviso == "" {
 			aviso = "O código do celular não confere. Use a entrada mais nova do Mais Detect SOC no aplicativo e compare a hora." + horaServidor()
@@ -415,10 +439,11 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 400, aviso)
 		return
 	}
-	s.senhaSem <- struct{}{}
-	h := hashSenha(p.Senha)
-	<-s.senhaSem
-	res, err := s.b.w.Exec("UPDATE usuarios SET senha = ?, convite = '', conviteate = 0, passo = ?, desvio = ?, entrou = ? WHERE id = ? AND convite = ?", h, passo, desvio, time.Now().UnixMilli(), v.id, hashTxt(p.Convite))
+	h := v.senha
+	if v.refaz != refazCelular {
+		h = s.guardaSenha(p.Senha)
+	}
+	res, err := s.b.w.Exec("UPDATE usuarios SET senha = ?, convite = '', conviteate = 0, refaz = 0, passo = ?, desvio = ?, entrou = ? WHERE id = ? AND convite = ?", h, passo, desvio, time.Now().UnixMilli(), v.id, hashTxt(p.Convite))
 	if err != nil {
 		erro(w, 503, "Não consegui gravar.")
 		return
@@ -429,13 +454,17 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.tent.acertou("e|" + ip)
 	s.ses.derrubar(v.id)
-	s.auditar(v.nome, ip, "Criou a senha e ligou o celular")
-	s.abrirSessao(w, v.id, v.nome, v.admin)
+	s.auditar(v.nome, ip, []string{"Criou a senha e ligou o celular", "Criou uma senha nova", "Ligou um celular novo"}[v.refaz])
+	var l []string
+	if v.refaz != refazSenha {
+		l, _ = s.novasReservas(v.id)
+	}
+	s.abrirSessao(w, v.id, v.nome, v.admin, l)
 }
 
-func (s *SOC) abrirSessao(w http.ResponseWriter, id int64, nome string, admin bool) {
+func (s *SOC) abrirSessao(w http.ResponseWriter, id int64, nome string, admin bool, reservas []string) {
 	http.SetCookie(w, &http.Cookie{Name: "__Host-soc", Value: s.ses.nova(id, nome, admin), Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-	responde(w, 200, map[string]any{"Nome": nome, "Admin": admin})
+	responde(w, 200, map[string]any{"Nome": nome, "Admin": admin, "Reservas": s.quantasReservas(id), "Novas": reservas})
 }
 
 func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
@@ -458,7 +487,16 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 	ok := len(p.Senha) <= 200 && confereSenha(senha, p.Senha)
 	<-s.senhaSem
 	novo, aviso := int64(0), ""
-	if ok {
+	if ok && limpaReserva(p.Codigo) != "" {
+		if s.usaReserva(id, p.Codigo) {
+			s.tent.acertou(ki)
+			s.tent.acertou(ku)
+			s.b.w.Exec("UPDATE usuarios SET entrou = ? WHERE id = ?", time.Now().UnixMilli(), id)
+			s.auditar(nome, ip, fmt.Sprintf("Entrou com um código de reserva. Restam %d", s.quantasReservas(id)))
+			s.abrirSessao(w, id, nome, admin, nil)
+			return
+		}
+	} else if ok {
 		novo, novoDesvio, aviso = s.confereCelular(id, seg, p.Codigo, passo, desvio)
 	}
 	if novo > 0 {
@@ -487,5 +525,5 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 	s.tent.acertou(ki)
 	s.tent.acertou(ku)
 	s.auditar(nome, ip, "Entrou")
-	s.abrirSessao(w, id, nome, admin)
+	s.abrirSessao(w, id, nome, admin, nil)
 }

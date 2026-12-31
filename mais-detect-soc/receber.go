@@ -112,6 +112,7 @@ type SOC struct {
 	ses                 sessoes
 	senhaSem            chan struct{}
 	acertos             acertos
+	troca               trocas
 	ord                 ordens
 	inc                 casos
 	pin                 string

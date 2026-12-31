@@ -26,7 +26,8 @@ CREATE INDEX IF NOT EXISTS ev_maquina ON eventos(maquina, id);
 CREATE INDEX IF NOT EXISTS ev_grav ON eventos(id) WHERE grav >= 2;
 CREATE TABLE IF NOT EXISTS medidas(maquina INTEGER NOT NULL, hora INTEGER NOT NULL, n INTEGER NOT NULL, cpu REAL NOT NULL, cpumax REAL NOT NULL, ram REAL NOT NULL, rammax REAL NOT NULL, disco REAL NOT NULL DEFAULT 0, enviado INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(maquina, hora)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE, admin INTEGER NOT NULL, senha TEXT NOT NULL DEFAULT '', segredo TEXT NOT NULL, passo INTEGER NOT NULL DEFAULT 0,
-  convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0, desvio INTEGER NOT NULL DEFAULT 0);
+  convite TEXT NOT NULL DEFAULT '', conviteate INTEGER NOT NULL DEFAULT 0, criado INTEGER NOT NULL, entrou INTEGER NOT NULL DEFAULT 0, desvio INTEGER NOT NULL DEFAULT 0, refaz INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reservas(usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, hash TEXT NOT NULL, PRIMARY KEY(usuario, hash)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ordens(id INTEGER PRIMARY KEY, maquina INTEGER NOT NULL, tipo TEXT NOT NULL, alvo TEXT NOT NULL, par TEXT NOT NULL, motivo TEXT NOT NULL, usuario TEXT NOT NULL, criada INTEGER NOT NULL,
   entregue INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0, fim INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', progresso INTEGER NOT NULL DEFAULT 0, dados TEXT NOT NULL DEFAULT '', incidente INTEGER NOT NULL DEFAULT 0, lote INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS or_maquina ON ordens(maquina, id);
@@ -76,7 +77,7 @@ func abrirBanco(pasta string) (*Banco, error) {
 		return nil, fmt.Errorf("tabelas do banco: %w", err)
 	}
 	// Colunas que os bancos das versões anteriores não têm
-	for _, c := range [][3]string{{"usuarios", "desvio", "INTEGER"}, {"medidas", "disco", "REAL"}, {"medidas", "enviado", "INTEGER"}, {"eventos", "incidente", "INTEGER"}, {"ordens", "incidente", "INTEGER"}, {"ordens", "lote", "INTEGER"}} {
+	for _, c := range [][3]string{{"usuarios", "desvio", "INTEGER"}, {"usuarios", "refaz", "INTEGER"}, {"medidas", "disco", "REAL"}, {"medidas", "enviado", "INTEGER"}, {"eventos", "incidente", "INTEGER"}, {"ordens", "incidente", "INTEGER"}, {"ordens", "lote", "INTEGER"}} {
 		n := 0
 		w.QueryRow("SELECT count(*) FROM pragma_table_info('" + c[0] + "') WHERE name = '" + c[1] + "'").Scan(&n)
 		if n == 0 {

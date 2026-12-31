@@ -216,3 +216,54 @@ func desinstalar(pasta string) error {
 	fmt.Println("Mais Detect SOC removido. Os dados continuam em", pasta)
 	return nil
 }
+
+func elevado() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+func abre(verbo, arq, args string) error {
+	v, _ := windows.UTF16PtrFromString(verbo)
+	a, err := windows.UTF16PtrFromString(arq)
+	if err != nil {
+		return err
+	}
+	var p *uint16
+	if args != "" {
+		if p, err = windows.UTF16PtrFromString(args); err != nil {
+			return err
+		}
+	}
+	return windows.ShellExecute(0, v, a, p, nil, windows.SW_NORMAL)
+}
+
+// Sem permissão de administrador, abre de novo pedindo. true = a outra janela cuida do resto.
+func elevar(cmd string) (bool, error) {
+	if elevado() {
+		return false, nil
+	}
+	eu, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	if err := abre("runas", eu, cmd); err != nil {
+		return false, errors.New("precisa da permissão de administrador do Windows")
+	}
+	return true, nil
+}
+
+func abrirNavegador(link string) { abre("open", link, "") }
+
+func ligarServico() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(nomeSvc)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if q, err := s.Query(); err != nil || q.State != svc.Stopped {
+		return err
+	}
+	return s.Start()
+}

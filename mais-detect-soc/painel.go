@@ -47,8 +47,13 @@ func (s *SOC) rotasPainel() http.Handler {
 		})
 	}
 	com("GET /api/eu", false, func(w http.ResponseWriter, r *http.Request, u *sessao) {
-		responde(w, 200, map[string]any{"Nome": u.nome, "Admin": u.admin, "Versao": Versao})
+		responde(w, 200, map[string]any{"Nome": u.nome, "Admin": u.admin, "Versao": Versao, "Reservas": s.quantasReservas(u.id)})
 	})
+	com("POST /api/eu/senha", false, s.apiMinhaSenha)
+	com("POST /api/eu/celular", false, s.apiMeuCelular)
+	com("POST /api/eu/celular/novo", false, s.apiMeuCelularNovo)
+	com("POST /api/eu/reservas", false, s.apiMinhasReservas)
+	com("POST /api/equipe/{id}/papel", true, s.apiPapel)
 	com("POST /api/sair", false, func(w http.ResponseWriter, r *http.Request, u *sessao) {
 		c, _ := r.Cookie("__Host-soc")
 		s.ses.sair(c.Value)
@@ -633,6 +638,8 @@ func (s *SOC) apiEquipe(w http.ResponseWriter, r *http.Request, u *sessao) {
 		Id              int64
 		Nome            string
 		Admin, Pendente bool
+		Vencido         bool
+		Refaz, Reservas int
 		Entrou          int64
 	}
 	type acao struct {
@@ -640,10 +647,10 @@ func (s *SOC) apiEquipe(w http.ResponseWriter, r *http.Request, u *sessao) {
 		Usuario, Ip, Texto string
 	}
 	ps, as := []pessoa{}, []acao{}
-	if rs, err := s.b.r.Query("SELECT id, nome, admin, senha = '', entrou FROM usuarios ORDER BY nome"); err == nil {
+	if rs, err := s.b.r.Query("SELECT id, nome, admin, convite <> '', convite <> '' AND conviteate < ?, refaz, (SELECT count(*) FROM reservas WHERE usuario = usuarios.id), entrou FROM usuarios ORDER BY nome", time.Now().UnixMilli()); err == nil {
 		for rs.Next() {
 			var p pessoa
-			rs.Scan(&p.Id, &p.Nome, &p.Admin, &p.Pendente, &p.Entrou)
+			rs.Scan(&p.Id, &p.Nome, &p.Admin, &p.Pendente, &p.Vencido, &p.Refaz, &p.Reservas, &p.Entrou)
 			ps = append(ps, p)
 		}
 		rs.Close()
@@ -667,7 +674,7 @@ func (s *SOC) apiNovoUsuario(w http.ResponseWriter, r *http.Request, u *sessao) 
 	if !lerCorpo(w, r, 4096, &p) {
 		return
 	}
-	c, err := criarConvite(s.b, p.Nome, p.Admin, true)
+	c, err := criarConvite(s.b, p.Nome, p.Admin, true, refazTudo)
 	if err != nil {
 		erro(w, 400, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
 		return
@@ -677,7 +684,7 @@ func (s *SOC) apiNovoUsuario(w http.ResponseWriter, r *http.Request, u *sessao) 
 		papel = "administrador"
 	}
 	s.auditar(u.nome, ipDe(r), "Convidou "+strings.TrimSpace(p.Nome)+" como "+papel)
-	responde(w, 200, map[string]any{"Convite": c})
+	responde(w, 200, map[string]any{"Convite": c, "Base": s.basePainel(r)})
 }
 
 func (s *SOC) pessoa(id int64) (nome string, admin bool) {
@@ -687,19 +694,27 @@ func (s *SOC) pessoa(id int64) (nome string, admin bool) {
 
 func (s *SOC) apiNovoConvite(w http.ResponseWriter, r *http.Request, u *sessao) {
 	id := idRota(r)
+	var p struct{ Refaz int }
+	if !lerCorpo(w, r, 4096, &p) {
+		return
+	}
+	if p.Refaz < refazTudo || p.Refaz > refazCelular {
+		erro(w, 400, "Escolha o que refazer.")
+		return
+	}
 	nome, _ := s.pessoa(id)
 	if nome == "" || id == u.id {
 		erro(w, 400, "Escolha outra pessoa da equipe.")
 		return
 	}
-	c, err := criarConvite(s.b, nome, false, false)
+	c, err := criarConvite(s.b, nome, false, false, p.Refaz)
 	if err != nil {
 		erro(w, 400, "Não consegui gerar o convite.")
 		return
 	}
 	s.ses.derrubar(id)
-	s.auditar(u.nome, ipDe(r), "Gerou novo acesso para "+nome+" (senha e celular zerados)")
-	responde(w, 200, map[string]any{"Convite": c})
+	s.auditar(u.nome, ipDe(r), "Gerou novo acesso para "+nome+" ("+[]string{"senha e celular", "só a senha", "só o celular"}[p.Refaz]+")")
+	responde(w, 200, map[string]any{"Convite": c, "Base": s.basePainel(r)})
 }
 
 func (s *SOC) apiExcluirUsuario(w http.ResponseWriter, r *http.Request, u *sessao) {
