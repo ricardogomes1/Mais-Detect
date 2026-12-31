@@ -2898,6 +2898,44 @@ Describe 'Ameaça que volta, rastro e famílias (78, 79 e 80)' {
             @(Get-MDRemovedItem | Where-Object { $_.Pendente }).Count | Should -Be 0
         }
     }
+    It 'acha quem recria pelo que está dentro do script, e não culpa o site quando outra conta gravou' {
+        $pool = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; [void][IO.Directory]::CreateDirectory($pool)
+        InModuleScope MaisDetect.Protect -Parameters @{ p = $pool; t = $t; mz = $mz } {
+            $script:x = Join-Path $p 'wa2b4e.exe'; $x = $script:x
+            [IO.File]::WriteAllText((Join-Path $t 'repoe.ps1'), "while (1) { Copy-Item C:\md\f.exe '$x'; Start-Sleep 7 }")
+            [IO.File]::WriteAllText((Join-Path $t 'limpa.ps1'), "Remove-Item '$x'")
+            [IO.File]::WriteAllText((Join-Path $t 'copia.ps1'), 'Copy-Item C:\dados\a.txt D:\b.txt')
+            [IO.File]::WriteAllText((Join-Path $t 'sorteia.cmd'), "copy c:\md\f.exe $p\%random%.exe")
+            Mock Get-MDLineScript { return , @([regex]::Matches($Linha, '\S+\.(ps1|cmd)') | ForEach-Object { $_.Value }) }
+            Mock Test-MDOwnEngine { $false }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = "s$ProcessId" } }; Mock Remove-MDPersistItem { @{ Tipo = $Item.Tipo; Nome = $Item.Nome } }
+            $script:l = @(@(601, 'repoe.ps1', -1), @(602, 'limpa.ps1', -1), @(603, 'copia.ps1', -1), @(604, 'sorteia.cmd', -1), @(605, 'repoe.ps1', 1)); $script:dirT = $t
+            Mock Get-CimInstance { foreach ($q in $script:l) { [pscustomobject]@{ ProcessId = $q[0]; ParentProcessId = 1; Name = 'powershell.exe'; ExecutablePath = 'C:\w\powershell.exe'; CommandLine = "powershell.exe -File $(Join-Path $script:dirT $q[1])"; CreationDate = (Get-Date).AddHours($q[2]) } } }
+            Mock Get-MDPersistItem { foreach ($n in 'repoe.ps1', 'limpa.ps1') { [pscustomobject]@{ Tipo = 'Tarefa'; Nome = "T-$n"; Comando = "powershell.exe -File $(Join-Path $script:dirT $n)"; Local = '\'; Pid = 0; Exe = ''; Extra = ''; Desligado = $false } } }
+            $script:dono = 'S-1-5-32-544'; Mock Get-MDFileOwnerSid { $script:dono }
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            [IO.File]::WriteAllBytes($x, $mz); [void](Move-MDToQuarantine -Caminho $x -Dias 0)
+            [IO.File]::WriteAllBytes($x, $mz); [void](Move-MDToQuarantine -Caminho $x -Dias 0)   # a regra 72 tirou antes: só sobra a lista
+            Invoke-MDReturnMinute -Policy $pol -Estado $est
+            Should -Invoke Suspend-MDProcess -Times 2 -Exactly
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 601 }
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 604 }
+            Should -Invoke Remove-MDPersistItem -Times 1 -Exactly -ParameterFilter { $Item.Nome -eq 'T-repoe.ps1' }
+            $al = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }); $al.Count | Should -Be 1
+            $al[0].Mensagem | Should -Match 'powershell.exe \(601\)'; $al[0].Mensagem | Should -Match 'Gravado pela conta'; $al[0].Mensagem | Should -Not -Match 'pelo site do IIS'
+            $script:dono = 'S-1-5-82-1-2'; $script:l = @(); Mock Get-MDPersistItem { }
+            [IO.File]::WriteAllBytes($x, $mz); Invoke-MDReturnMinute -Policy $pol -Estado $est
+            @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 -and $_.Mensagem -match 'pelo site do IIS' }).Count | Should -Be 1
+        }
+    }
+    It 'arquivo recriado que herdou o horário do antigo não esconde quem recria' {
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } {
+            $c = Join-Path $t 'wa2b4e.exe'; $velho = (Get-Date).AddHours(-3)
+            Add-MDRemovedItem -Caminho $c -Sha 'a' -Tamanho 100 -Criado $velho
+            Add-MDRemovedItem -Caminho $c -Sha 'a' -Tamanho 100 -Criado $velho
+            $i = @(Get-MDRemovedItem)[0]; $i.Pendente | Should -BeTrue
+            ((Get-Date).ToUniversalTime().Ticks - [long]$i.Criado) | Should -BeLessThan 600000000
+        }
+    }
     It 'rastro: tira só o que tem prova, com cópia, e cita o resto' {
         $a = Join-Path $t 'wa2b4e.exe'; [IO.File]::WriteAllBytes($a, $mz)
         $o = Join-Path $t 'outra'; [void][IO.Directory]::CreateDirectory($o)

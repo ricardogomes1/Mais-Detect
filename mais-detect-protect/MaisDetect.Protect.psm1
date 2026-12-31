@@ -8277,7 +8277,7 @@ function Move-MDFileToQuarantine {
     # Tira o arquivo do lugar. Devolve Removido, Copia, Sha256 e NoReinicio (só sai quando a máquina reiniciar).
     # -SoComCopia: se a cópia falhar, o arquivo fica onde está.
     param([Parameter(Mandatory)][string]$Caminho, [int]$Dias = 30, [switch]$SoComCopia, [switch]$SemMemoria, [switch]$SemReinicio, [IDisposable]$Trava)
-    $tam = [long]0; $criado = [datetime]::MinValue
+    $tam = [long]0; $criado = [datetime]::MinValue; $dono = Get-MDFileOwnerSid $Caminho
     try { $fi = New-Object IO.FileInfo($Caminho); $tam = $fi.Length; $criado = $fi.CreationTime } catch { }
     $sha = ''
     try { $sha = Get-MDSha256 $Caminho } catch { $sha = '' }
@@ -8325,7 +8325,7 @@ function Move-MDFileToQuarantine {
         } catch { Write-MDLog "Quarentena: falha ao agendar a exclusão de ${Caminho}: $($_.Exception.Message)" }
     }
     if (-not $SemMemoria -and ($removido -or $reinicio)) {
-        try { Add-MDRemovedItem -Caminho $Caminho -Sha $sha -Tamanho $tam -Criado $criado -NoReinicio:$reinicio } catch { Write-MDLog "Regra 78: não guardei o que foi retirado: $($_.Exception.Message)" }
+        try { Add-MDRemovedItem -Caminho $Caminho -Sha $sha -Tamanho $tam -Criado $criado -Dono $dono -NoReinicio:$reinicio } catch { Write-MDLog "Regra 78: não guardei o que foi retirado: $($_.Exception.Message)" }
     }
     return [pscustomobject]@{ Removido = $removido; Copia = $copia; Sha256 = $sha; NoReinicio = $reinicio }
 }
@@ -11712,7 +11712,7 @@ function Save-MDRemovedItem([object[]]$Itens) {
 
 function Add-MDRemovedItem {
     # Chamada a cada arquivo retirado. Se já tinha sido retirado antes, marca para procurar quem está trazendo de volta.
-    param([string]$Caminho, [string]$Sha = '', [long]$Tamanho = 0, [datetime]$Criado = [datetime]::MinValue, [switch]$NoReinicio)
+    param([string]$Caminho, [string]$Sha = '', [long]$Tamanho = 0, [datetime]$Criado = [datetime]::MinValue, [string]$Dono = '', [switch]$NoReinicio)
     $agora = (Get-Date).ToUniversalTime().Ticks
     if ($Tamanho -lt 32) { $Sha = '' }   # arquivo vazio ou de uma linha é igual a muitos outros
     $itens = @(Get-MDRemovedItem)
@@ -11730,8 +11730,10 @@ function Add-MDRemovedItem {
         $leva = ($pool -and (Split-Path -Parent ([string]$i.Caminho)) -ieq $dir -and ($agora - [long]$i.Quando) -gt 1800000000)
         if ($igual -or $nome -or $leva) { $volta = $true; $vezes = [Math]::Max($vezes, [int]$i.Vezes) }
     }
-    $cr = 0; if ($Criado -gt [datetime]::MinValue) { $cr = $Criado.ToUniversalTime().Ticks }
-    $n = [pscustomobject]@{ Caminho = $Caminho; Sha = $Sha; Tamanho = $Tamanho; Quando = [string]$agora; Criado = [string]$cr; Vezes = $vezes; Pendente = $volta; NoReinicio = [bool]$NoReinicio; Rastreado = $false }
+    $cr = [long]0; if ($Criado -gt [datetime]::MinValue) { $cr = $Criado.ToUniversalTime().Ticks }
+    # Arquivo recriado com o mesmo nome em até 15 segundos herda do Windows o horário de criação do antigo: aí vale agora.
+    foreach ($i in $itens) { if ($cr -gt 0 -and [string]$i.Caminho -ieq $Caminho -and -not $i.NoReinicio -and $cr -le [long]$i.Quando) { $cr = $agora } }
+    $n = [pscustomobject]@{ Caminho = $Caminho; Sha = $Sha; Tamanho = $Tamanho; Quando = [string]$agora; Criado = [string]$cr; Vezes = $vezes; Pendente = $volta; NoReinicio = [bool]$NoReinicio; Rastreado = $false; Dono = $Dono }
     if ($volta) { $n.Vezes = $vezes + 1 }
     Save-MDRemovedItem (@($itens | Where-Object { [string]$_.Caminho -ine $Caminho }) + $n)
 }
@@ -11757,17 +11759,37 @@ function Get-MDReturnedCopy {
     }
 }
 
+# O que grava, copia ou baixa arquivo num script. Script que só cita o nome (limpeza, conferência) não conta.
+$script:MDGravaArquivo = '(?i)\b(copy|copy-item|xcopy|robocopy|move|move-item|ren|rename-item|cp|mv|cpi|mi|curl|wget|iwr|invoke-webrequest|start-bitstransfer|bitsadmin|certutil|downloadfile|expand-archive|expand|writeallbytes|writealltext|set-content|out-file|copyfile|movefile|savetofile|createtextfile)\b'
+
+function Test-MDScriptRecreates {
+    # A linha chama um script que cita um destes textos e grava arquivo? Só lê.
+    param([string]$Linha, [string[]]$Texto)
+    if (-not $Linha -or -not $Texto) { return $false }
+    foreach ($s in (Get-MDLineScript ([Environment]::ExpandEnvironmentVariables($Linha)))) {
+        try {
+            if ($script:MDScriptExt -notcontains [IO.Path]::GetExtension($s).ToLower() -or -not [IO.File]::Exists($s)) { continue }
+            $x = Read-MDTextEnds $s
+            if ($x -notmatch $script:MDGravaArquivo) { continue }
+            foreach ($c in $Texto) { if ($c -and $x.IndexOf($c, [StringComparison]::OrdinalIgnoreCase) -ge 0) { if ((Get-MDQuickSignature $s) -eq 'Valida') { break }; return $true } }
+        } catch { Write-MDLog "Regra 78: não li o script ${s}: $($_.Exception.Message)" }
+    }
+    return $false
+}
+
 function Get-MDRecreator {
     <#
         Quem está trazendo os arquivos de volta. Só lê. Devolve Processos (Pid, Nome, Linha), Itens (serviço, tarefa, chave...),
         e Site (conta do pool, se veio do servidor web).
-        Processo: citou o arquivo na linha de comando, já existia quando o arquivo nasceu e é interpretador ou programa sem assinatura.
+        Processo: citou o arquivo na linha de comando ou roda um script que grava o arquivo, já existia quando o arquivo nasceu e é interpretador ou programa sem assinatura.
     #>
     param([string[]]$Caminho, [datetime]$Criado = [datetime]::MinValue, [hashtable]$Estado)
     $procs = @{}; $site = ''
     # Nome sorteado vale sozinho; nome comum só vale com o caminho inteiro.
     $txt = @(); foreach ($c in $Caminho) { if ($c) { $txt += $c; $b = [IO.Path]::GetFileNameWithoutExtension($c); if ($b -match $script:MDNomeKit) { $txt += [IO.Path]::GetFileName($c) } } }
     $txt = @($txt | Select-Object -Unique)
+    # Dentro de um script que grava arquivo, a pasta temporária do site também serve de prova: o nome do arquivo pode ser sorteado.
+    $txtScript = @(@($txt) + @($Caminho | Where-Object { $_ -and ($_ -replace '/', '\') -match $script:MDPastaPool } | ForEach-Object { Split-Path -Parent $_ }) | Where-Object { $_ } | Select-Object -Unique)
     $cita = { param($l) foreach ($x in $txt) { if ($l -and $l.IndexOf($x, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }; return $false }
     $todos = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate -OperationTimeoutSec 30 -ErrorAction SilentlyContinue | Where-Object { $_ })
     $suspeito = { param($p) if ([string]$p.Name -match $script:MDInterpretes) { return $true }; return ([string]$p.ExecutablePath -and $Caminho -notcontains [string]$p.ExecutablePath -and ((Get-MDQuickSignature ([string]$p.ExecutablePath)) -eq 'Invalida' -or ((Test-MDUserWritablePath ([string]$p.ExecutablePath)) -and (Get-MDQuickSignature ([string]$p.ExecutablePath)) -ne 'Valida'))) }
@@ -11782,14 +11804,16 @@ function Get-MDRecreator {
         if ($id -le 4 -or $id -eq $PID -or [string]$p.Name -match '(?i)^w3wp') { continue }
         $nasceu = [datetime]::MinValue; if ($p.CreationDate) { $nasceu = [datetime]$p.CreationDate }
         $foi = $false
-        if ((& $cita ([string]$p.CommandLine)) -and ($Criado -eq [datetime]::MinValue -or $nasceu -le $Criado.AddSeconds(5))) { $foi = $true }
+        $antes = ($Criado -eq [datetime]::MinValue -or $nasceu -le $Criado.AddSeconds(5))
+        $linha = Expand-MDCommand ([string]$p.CommandLine)
+        if ($antes -and ((& $cita $linha) -or ([string]$p.Name -match $script:MDInterpretes -and (Test-MDScriptRecreates $linha $txtScript)))) { $foi = $true }
         # O número do pai pode já ser de outro programa: só vale se ele existia antes do filho.
         elseif ($pais.ContainsKey($id) -and $nasceu -le [datetime]$pais[$id]) { $foi = $true }
         if (-not $foi -or -not (& $suspeito $p) -or (Test-MDOwnEngine $id)) { continue }
         $procs[$id] = [pscustomobject]@{ Pid = $id; Nome = [string]$p.Name; Linha = [string]$p.CommandLine }
     }
     $itens = @()
-    try { $itens = @(Get-MDPersistItem | Where-Object { $_ -and -not $_.Desligado -and (& $cita ([string]$_.Comando)) }) } catch { Write-MDLog "Regra 78: inicialização: $($_.Exception.Message)" }
+    try { $itens = @(Get-MDPersistItem | Where-Object { $_ -and -not $_.Desligado -and ((& $cita ([string]$_.Comando)) -or (Test-MDScriptRecreates ([string]$_.Comando) $txtScript)) }) } catch { Write-MDLog "Regra 78: inicialização: $($_.Exception.Message)" }
     $conf = @($itens | Where-Object { $Caminho -notcontains [string]$_.Exe -and (Test-MDPersistTrusted $_) })
     return [pscustomobject]@{ Processos = @($procs.Values); Itens = @($itens | Where-Object { $conf -notcontains $_ }); Confiaveis = $conf; Site = $site }
 }
@@ -11852,7 +11876,7 @@ function Invoke-MDReturnMinute {
     if ($voltas.Count -gt 0 -or $jaFora.Count -gt 0) {
         $caminhos = @(@($voltas | ForEach-Object { $_.Arquivo.FullName }) + @($jaFora | ForEach-Object { [string]$_.Caminho }) | Select-Object -Unique)
         $criado = [datetime]::MinValue
-        foreach ($v in $voltas) { if ($v.Arquivo.CreationTime -gt $criado) { $criado = $v.Arquivo.CreationTime } }
+        foreach ($v in $voltas) { $c = $v.Arquivo.CreationTime; if (-not $v.Item.NoReinicio -and $v.Arquivo.CreationTimeUtc.Ticks -le [long]$v.Item.Quando) { $c = Get-Date }; if ($c -gt $criado) { $criado = $c } }
         foreach ($j in $jaFora) { if ([long]$j.Criado -gt 0) { $c = (New-Object datetime ([long]$j.Criado), ([DateTimeKind]::Utc)).ToLocalTime(); if ($c -gt $criado) { $criado = $c } } }
         $quem = Get-MDRecreator -Caminho @(@($caminhos) + @($voltas | ForEach-Object { [string]$_.Item.Caminho }) | Select-Object -Unique) -Criado $criado -Estado $Estado
         $vez = 1
@@ -11865,7 +11889,11 @@ function Invoke-MDReturnMinute {
         if ($quem.Processos.Count -gt 0) { $det += " Quem está recriando: $((@($quem.Processos | Select-Object -First 3 | ForEach-Object { "$($_.Nome) ($($_.Pid)): $(Get-MDShortLine $_.Linha)" })) -join ' ; ')." }
         if ($quem.Itens.Count -gt 0) { $det += " O que traz de volta: $((@($quem.Itens | Select-Object -First 5 | ForEach-Object { "$($script:MDPersistNames[$_.Tipo]) '$($_.Nome)'" })) -join ', ')." }
         if ($quem.Confiaveis.Count -gt 0) { $det += " Programa assinado que cita o arquivo, não mexi: $((@($quem.Confiaveis | Select-Object -First 5 | ForEach-Object { "$($script:MDPersistNames[$_.Tipo]) '$($_.Nome)'" })) -join ', ')." }
-        $doPool = (@($caminhos | Where-Object { ($_ -replace '/', '\') -match $script:MDPastaPool }).Count -gt 0)
+        # Na pasta temporária do site, mas gravado por outra conta: quem traz de volta não é o site.
+        $donos = @(@(@($voltas | ForEach-Object { Get-MDFileOwnerSid $_.Arquivo.FullName }) + @($jaFora | ForEach-Object { if ($_.PSObject.Properties['Dono']) { [string]$_.Dono } })) | Where-Object { $_ } | Select-Object -Unique)
+        $outro = ($donos.Count -gt 0 -and @($donos | Where-Object { $_ -like 'S-1-5-82-*' -or $_ -in 'S-1-5-19', 'S-1-5-20' }).Count -eq 0)
+        $doPool = (-not $outro -and @($caminhos | Where-Object { ($_ -replace '/', '\') -match $script:MDPastaPool }).Count -gt 0)
+        if ($outro) { $det += " Gravado pela conta $((@($donos | Select-Object -First 3 | ForEach-Object { Get-MDSidName $_ })) -join ', ')." }
         if ($quem.Site -or $doPool) { $det += ' Está entrando pelo site do IIS'; if ($quem.Site) { $det += " (conta $($quem.Site))" }; $det += ': enquanto a falha do site existir, volta.' }
         elseif ($quem.Processos.Count + $quem.Itens.Count -eq 0) { $det += ' Não achei quem está recriando.' }
         $par = @{}
@@ -11903,6 +11931,10 @@ $script:MDExtRastro = '(?i)^\.(exe|dll|scr|com|ps1|bat|cmd|vbs|vbe|jse|wsf|hta|a
 
 function Get-MDFileOwnerSid([string]$Caminho) {
     try { return [string]([IO.File]::GetAccessControl($Caminho, [Security.AccessControl.AccessControlSections]::Owner)).GetOwner([Security.Principal.SecurityIdentifier]).Value } catch { return '' }
+}
+
+function Get-MDSidName([string]$Sid) {
+    try { return [string](New-Object Security.Principal.SecurityIdentifier($Sid)).Translate([Security.Principal.NTAccount]).Value } catch { return $Sid }
 }
 
 function Get-MDTrailRoot {
