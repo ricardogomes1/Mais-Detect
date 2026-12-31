@@ -80,14 +80,14 @@ function Gravar-Json($obj, [string]$arq, [int]$prof = 10) {
     $json = ConvertTo-Json -Compress -InputObject $obj -Depth $prof
     $tmp = "$arq.tmp"
     [IO.File]::WriteAllText($tmp, $json, $Utf8)
-    # Troca de uma vez: se faltar energia no meio, fica o arquivo antigo inteiro. O de clientes guarda também o anterior.
-    if (-not (Test-Path -LiteralPath $arq)) { [IO.File]::Move($tmp, $arq); return }
-    $copia = [NullString]::Value
-    if ($arq -eq $ArqClientes) { $copia = "$arq.bak" }
+    # Troca de uma vez: se faltar energia no meio, fica o arquivo antigo inteiro. O de clientes tem também uma cópia.
     for ($i = 1; ; $i++) {
-        try { [IO.File]::Replace($tmp, $arq, $copia, $true); return }
-        catch { if ($i -ge 5) { throw }; Start-Sleep -Milliseconds 100 }   # antivírus lendo o arquivo
+        try {
+            if (Test-Path -LiteralPath $arq) { [IO.File]::Replace($tmp, $arq, [NullString]::Value, $true) } else { [IO.File]::Move($tmp, $arq) }
+            break
+        } catch { if ($i -ge 5) { throw }; Start-Sleep -Milliseconds 100 }   # antivírus lendo o arquivo
     }
+    if ($arq -eq $ArqClientes) { try { [IO.File]::Copy($arq, "$arq.bak", $true) } catch { Log "[Aviso] Cópia da lista de clientes: $($_.Exception.Message)" } }
 }
 
 function Nova-Chave([int]$bytes = 32) {
@@ -195,7 +195,9 @@ if ($DefinirSenha) {
 $Clientes = New-Object System.Collections.ArrayList
 # Sem o arquivo de clientes, ou com ele estragado, vale a cópia. Começar vazio apagaria todos os tokens na gravação seguinte.
 $lidos = @(Ler-Json $ArqClientes | ForEach-Object { $_ } | Where-Object { $_ -and $_.Id })
-if ($lidos.Count -eq 0) {
+$vazia = $false
+try { $vazia = ([IO.File]::ReadAllText($ArqClientes, $Utf8).Trim() -eq '[]') } catch { }   # todos excluídos de propósito
+if ($lidos.Count -eq 0 -and -not $vazia) {
     foreach ($a in @("$ArqClientes.tmp", "$ArqClientes.bak")) {
         if (-not (Test-Path -LiteralPath $a)) { continue }
         $lidos = @(Ler-Json $a | ForEach-Object { $_ } | Where-Object { $_ -and $_.Id })
@@ -207,6 +209,7 @@ if ($lidos.Count -eq 0) {
     }
 }
 foreach ($c in $lidos) { [void]$Clientes.Add($c) }
+if ($Clientes.Count -gt 0) { Gravar-Json @($Clientes.ToArray()) $ArqClientes 4 }   # deixa o arquivo e a cópia iguais e inteiros
 
 function Salvar-Clientes { Gravar-Json @($Clientes.ToArray()) $ArqClientes 4 }
 
@@ -1270,7 +1273,7 @@ function Comecar-Leitura($ctx, $cli, [string]$rota, [string]$ip, [int]$limite) {
     $n = $ctx.Request.ContentLength64
     if ($n -gt $limite) { Erro-Json $ctx 413 'Envio grande demais.'; return }
     if ($n -lt 0) { Erro-Json $ctx 411 'Falta o tamanho do envio.'; return }
-    if ($Lendo.Count -ge 60 -or @($Lendo | Where-Object { $_.Cli.Id -eq $cli.Id }).Count -ge 20) { Erro-Json $ctx 429 'Muitos envios ao mesmo tempo. Tente de novo em instantes.'; return }
+    if ($Lendo.Count -ge 60 -or @($Lendo | Where-Object { $_.Cli.Id -eq $cli.Id -and $_.Principal -eq $script:TokenPrincipal }).Count -ge 20) { Erro-Json $ctx 429 'Muitos envios ao mesmo tempo. Tente de novo em instantes.'; return }
     $ms = New-Object System.IO.MemoryStream
     [void]$Lendo.Add([pscustomobject]@{ Ctx = $ctx; Cli = $cli; Rota = $rota; Ip = $ip; Principal = [bool]$script:TokenPrincipal; Ms = $ms; Tarefa = $ctx.Request.InputStream.CopyToAsync($ms); Fim = (Get-Date).AddSeconds(120) })
 }
