@@ -225,6 +225,7 @@ function New-LimpezaProprios {
     if ($env:ProgramData) { $pastas.Add((Join-Path $env:ProgramData 'MaisDetectCentral')) }
     $pids.Add($PID)
     try { foreach ($c in @(ConvertFrom-Json (Read-LimpezaTexto (Join-Path $DirDados 'canarios.json')))) { foreach ($x in @($c)) { if ($x.Caminho) { $arqs.Add([string]$x.Caminho) } } } } catch { }
+    try { foreach ($x in @((ConvertFrom-Json (Read-LimpezaTexto (Join-Path $DirDados 'iscas-discos.json'))).Itens)) { if ($x.Caminho) { $arqs.Add([string]$x.Caminho) } } } catch { }
     try { $s = ConvertFrom-Json (Read-LimpezaTexto (Join-Path $DirDados 'sentinela.json')); if ($s -and [int]$s.Pid -gt 4) { $pids.Add([int]$s.Pid) } } catch { }
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     $o.Add('Pastas', $pastas.ToArray()); $o.Add('Arquivos', $arqs.ToArray()); $o.Add('Pids', $pids.ToArray())

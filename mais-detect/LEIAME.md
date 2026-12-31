@@ -1,10 +1,26 @@
-# Mais Detect v0.35.6: revisão geral e teste em Windows de verdade
+# Mais Detect v0.36.0: regras novas contra minerador, vírus e ransomware
 
 Uma ferramenta **Mais Dados**.
 
 Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar). Ele fica rodando, verifica a máquina de tempos em tempos e mostra um **painel ao vivo em janela própria**, sem depender de navegador (o painel no navegador, em `http://localhost:8787`, continua como segunda opção). Ele só muda alguma coisa na máquina quando você aplica uma correção pelo painel, e toda correção pode ser desfeita.
 
-Na 0.35.6: errar a senha 5 vezes trava por 1 minuto só a conta do Windows que errou, e o aviso diz qual foi. Antes, um programa errando de propósito travava também quem administra a máquina. Ao atualizar com a janela antiga aberta, a nova agora abre (a antiga impedia, e o instalador caía no navegador). A máquina ligada ao SOC pelo endereço mostra sempre o código de conferência, igual ao da ficha dela no SOC. A regra 77 pausa e avisa uma vez só por ataque, e o texto da regra 76 não sai mais com asteriscos no lugar da explicação.
+Novo na 0.36.0, primeira parte da lista aprovada (11 regras e 8 recursos):
+
+- **Ransomware:** driver perigoso (81), programa feito para derrubar o antivírus (82) e banco ou backup mexido por programa estranho (83, em Observar).
+- **Mineração:** minerador dentro do PowerShell (90) e programa que some quando você abre o Gerenciador de Tarefas (91).
+- **Vírus e invasão:** programa do Windows com nome trocado (95), processo do Windows falso (96), programa disfarçado de documento ou imagem (97), tarefa agendada invisível (98), outros esconderijos de inicialização (99, em Observar) e reconhecimento antes do ataque (100).
+- **Pontuação de sinais (108):** soma sinais fracos do mesmo programa e pausa quem passar de 6 pontos. Nos 7 primeiros dias só mostra os pontos. Programa com assinatura válida nunca pontua, e o do Winthor só recebe aviso.
+- **Modo reforçado:** por 24 horas, as regras em Observar passam a agir. Liga sozinho depois que uma infecção confirmada é retirada, ou pelo botão na tela Regras. A regra 22 fica de fora. Desligado à mão, não volta sozinho por 6 horas.
+- **Iscas em todos os discos e compartilhamentos (109):** dois arquivos escondidos em cada um, `!maisdetect-nao-apagar.docx` e `zzz-maisdetect-nao-apagar.xlsx`. Quem apaga só gera aviso; quem altera ou renomeia é tratado como ransomware.
+- **YARA em todo programa novo (110)**, e não só nos sites. Os arquivos que chegam às pastas comuns e os programas que abrem entram na fila.
+- **Impedir execução em mais pastas (111):** subpastas de Público, PerfLogs e pastas de upload dos sites. Pasta que já tem programa fica de fora e aparece na tela Regras. Desligar a regra devolve a permissão. Atenção: programa movido de Público para outra pasta do mesmo disco pode levar o bloqueio junto; copiar em vez de mover evita isso.
+- **Endereços de mineração bloqueados (112)** pela tabela de nomes do Windows. Se a política do domínio tiver a própria tabela, o Windows usa só a dela, e a tela Regras avisa.
+- **Cópias de sombra automáticas (113):** uma a cada 4 horas por disco NTFS com mais de 15% livre, guardando 12 (2 dias). Não substitui backup: um ransomware com acesso de administrador tenta apagar essas cópias, e a regra 26 vigia isso. Ao desinstalar, elas ficam.
+- **Teste inofensivo maior:** também simula ataques para as regras novas e confere se os recursos estão de fato no Windows.
+
+Corrigido: a regra 16 não reconhecia ferramenta de roubo de senha só pelo nome do arquivo (pela linha de comando ela já pegava).
+
+Na 0.35.6: errar a senha 5 vezes trava por 1 minuto só a conta do Windows que errou, e o aviso diz qual foi. Antes, um programa errando de propósito travava também quem administra a máquina. Ao atualizar com a janela antiga aberta, a nova agora abre (a antiga impedia, e o instalador caía no navegador). A máquina ligada ao SOC pelo endereço mostra sempre o código de conferência, igual ao da ficha dela no SOC. A regra 77 pausa e avisa uma vez só por ataque, e o texto da regra 76 não sai mais com asteriscos no lugar da explicação. A regra 78 acha quem recria a ameaça também pelo que está dentro do script que está rodando ou agendado, e diz qual conta gravou o arquivo. Conferida em Windows Server 2022 e 2025 com IIS, da atualização por cima até a desinstalação.
 
 Na 0.35.5: todo pedido de senha ganhou "Mostrar a senha" e aviso de Caps Lock e Num Lock; a senha colada com espaço ou caractere invisível é aceita; a tela separa senha errada de falta de resposta; depois de 5 erros seguidos ela conta os segundos e, na tela de abrir, tenta de novo sozinha. Corrigido: com a máquina lenta, a janela podia voltar ao pedido de senha logo depois de a senha certa ser aceita. Os dois desinstaladores aceitam 5 tentativas e, depois de um erro, podem mostrar o que é digitado.
 

@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [iis]
+        caso: [iis, novas]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -23,8 +23,8 @@ jobs:
       - name: Instalar e observar
         shell: powershell
         continue-on-error: true
-        timeout-minutes: 50
-        run: .\.github\testar-iis.ps1 -Caso ${{ matrix.caso }}
+        timeout-minutes: 65
+        run: .\.github\testar-${{ matrix.caso }}.ps1 -Caso ${{ matrix.caso }}
       - name: Guardar resultado
         if: always()
         shell: bash

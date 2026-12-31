@@ -42,7 +42,7 @@ param(
     [switch]$Analise              # cliente de análise: só lê esta máquina e a rede, não instala nem altera nada
 )
 
-$VersaoAgente = '0.35.6'
+$VersaoAgente = '0.36.0'
 $ErrorActionPreference = 'Continue'
 
 # $PSScriptRoot pode vir vazio no Windows PowerShell 5.1 dependendo de como o script é chamado
@@ -2817,6 +2817,8 @@ function viewRegras(C){
  let h=`<div class="box exp-r"><span><i style="background:var(--ok)"></i><b>Ativado:</b> detecta, avisa e bloqueia onde a regra prevê bloqueio.</span><span><i style="background:var(--alerta)"></i><b>Observar:</b> detecta e avisa, mas nunca bloqueia.</span><span><i style="background:var(--critico)"></i><b>Desligado:</b> não faz nada.</span></div>`+regMsg;
  if(!reg.Instalada)h+='<div class="aviso al"><b>A proteção não está instalada nesta máquina</b><span class="det">As regras só funcionam com ela. Instale na aba Proteção.</span></div>';
  h+=`<div class="chips">${[['*','Todas',l.length],['Ativado','Ativadas',q('Ativado')],['Observar','Observando',q('Observar')],['Desligado','Desligadas',q('Desligado')]].map(([k,n,c])=>`<button data-f="${k}" class="${regF===k?'on':''}">${n} ${c}</button>`).join('')}</div>`;
+ const rf=reg.Reforco||{};
+ h+=`<div class="box"><h3 style="margin-top:0">Modo reforçado <span class="tag ${rf.Ligado?'Alerta':'Info'}">${rf.Ligado?'Ligado':'Desligado'}</span></h3><p class="det">${rf.Ligado?`Até ${fmt(rf.Ate)}, as regras em Observar agem como Ativadas. ${rf.Sozinho?'Ligou sozinho: '+esc(rf.Motivo)+'.':''}`:'Por 24 horas, as regras em Observar passam a agir como Ativadas. Liga sozinho quando o Mais Detect retira uma infecção confirmada. Use quando desconfiar de um ataque.'} Pede a senha.</p><button id="rgRef" class="${rf.Ligado?'':'pri'}" ${regOcup?'disabled':''}>${rf.Ligado?'Desligar agora':'Reforçar por 24 horas'}</button></div>`;
  const gs=[...new Set(l.map(r=>r.Grupo))];let linhas='';
  gs.forEach(g=>{const rs=l.filter(r=>r.Grupo===g&&(regF==='*'||r.Estagio===regF));if(!rs.length)return;linhas+=`<tr class="gr"><td colspan="5">${esc(g)}</td></tr>`+rs.map(r=>`<tr><td class="n-r">${r.Id}</td><td><b>${esc(r.Titulo)}</b><small>${esc(r.Descricao)}</small>${r.Nota?`<small class="obs-o">${esc(r.Nota)}</small>`:''}</td><td>${acaoRegra(r)}</td><td class="c-r">${r.Em30Dias?`<button class="lnk" data-log="${r.Id}" title="Ver nos Logs">${r.Em30Dias}</button>`:0}</td><td><div class="est" role="group" aria-label="Estágio da regra ${r.Id}">${EST.map(([e,c])=>`<button data-r="${r.Id}" data-e="${e}" aria-pressed="${r.Estagio===e}" class="${r.Estagio===e?'on'+c:''}" ${regOcup?'disabled':''}>${e}</button>`).join('')}</div></td></tr>`).join('')});
  h+=linhas?`<div class="scroll"><table class="tr-r"><thead><tr><th>Nº</th><th>Regra</th><th>O que faz agora</th><th class="c-r">30 dias</th><th>Estágio</th></tr></thead><tbody>${linhas}</tbody></table></div>`:'<div class="vazio">Nenhuma regra neste estágio.</div>';
@@ -2838,6 +2840,7 @@ function viewRegras(C){
  C.querySelectorAll('.est button').forEach(b=>b.onclick=()=>{const r=l.find(x=>x.Id===+b.dataset.r);if(r.Estagio!==b.dataset.e)salvarRegras({Estagios:{[r.Id]:b.dataset.e}},`Regra ${r.Id}: ${b.dataset.e}`)});
  C.querySelectorAll('button[data-log]').forEach(b=>b.onclick=()=>{Object.assign(lgF,{Per:'30',Tipo:'',Gravidade:'',Regra:b.dataset.log,Texto:''});lg=null;aba='logs';render()});
  const g=id=>document.getElementById(id);
+ g('rgRef').onclick=()=>salvarRegras({Reforco:!rf.Ligado},rf.Ligado?'Modo reforçado desligado':'Modo reforçado ligado');
  if(g('rgPad'))g('rgPad').onclick=()=>{const e={};fora.forEach(r=>e[r.Id]=r.Padrao);salvarRegras({Estagios:e},'Regras no padrão')};
  g('rgEss').oninput=()=>{regEss=g('rgEss').value};
  g('rgEssOk').onclick=()=>salvarRegras({Essenciais:g('rgEss').value.split(/[\s,;]+/).filter(Boolean)},'Máquinas essenciais salvas');
@@ -2992,7 +2995,7 @@ function viewLogs(C){
  if(g('lgMais'))g('lgMais').onclick=()=>{lgN=Math.min(5000,lgN+500);carregarLogs()};
 }
 const fmtS=d=>{const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})};
-function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:80},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
+function lgRegras(){const s=document.getElementById('lgR');if(!s)return;const l=reg&&reg.Disponivel?arr(reg.Regras).map(r=>[String(r.Id),r.Id+'. '+r.Titulo]):Array.from({length:113},(_,i)=>[String(i+1),'Regra '+(i+1)]);s.innerHTML=[['','Todas']].concat(l).map(([k,n])=>`<option value="${k}" ${String(lgF.Regra)===k?'selected':''}>${esc(n)}</option>`).join('')}
 async function lgTudo(n){try{const r=await (await fetch(lgUrl(n),{cache:'no-store'})).json();if(r.Erro)throw new Error(r.Erro);return r}catch(e){lgMsg=`<div class="aviso er"><b>Não consegui exportar</b><span class="det">${esc(e.message)}</span></div>`;render();return null}}
 const lgNome=()=>`MaisDetect_Logs_${E&&E.Relatorio?E.Relatorio.Maquina:''}_${diaIso(new Date())}`.replace(/[^\w.-]+/g,'-');
 async function logsCsv(){
@@ -4404,6 +4407,7 @@ function Get-RegrasJson($Pre) {
     $o.Add('Regras', @($Pre.Regras | Where-Object { $_ }))
     $o.Add('Essenciais', @($Pre.Essenciais | Where-Object { $_ }))
     $o.Add('Winthor', $Pre.Winthor)
+    $o.Add('Reforco', $Pre.Reforco)
     $o.Add('Instalada', [bool]$Pre.Instalada)
     return (ConvertTo-Json -Compress -Depth 5 -InputObject $o)
 }
@@ -4439,6 +4443,16 @@ function Invoke-SalvarRegrasPainel($req) {
         if (-not $ProtectOk) { throw $ProtectErro }
         $corpo = Read-Corpo $req
         if ($null -eq $corpo) { throw 'Pedido vazio.' }
+        if ($corpo.PSObject.Properties['Reforco'] -and $null -ne $corpo.Reforco) {
+            Assert-SenhaPainel $req
+            $lig = [bool]$corpo.Reforco
+            if ($lig) { Set-MDReinforced -Ligar -Horas 24 -Usuario 'Pelo painel' -ErrorAction Stop } else { Set-MDReinforced -Usuario 'Pelo painel' -ErrorAction Stop }
+            $txt = 'Modo reforçado desligado: cada regra voltou ao estágio escolhido.'
+            if ($lig) { $txt = 'Modo reforçado ligado por 24 horas: as regras em Observar passam a agir.' }
+            Add-EventoExterno 'Info' 'Modo reforçado' $txt
+            $o.Add('Ok', $true); $o.Add('Mensagem', $txt)
+            return (ConvertTo-Json -Compress -InputObject $o)
+        }
         $est = @{}
         if ($corpo.Estagios) { foreach ($p in $corpo.Estagios.PSObject.Properties) { $est[[int]$p.Name] = "$($p.Value)" } }
         $params = @{ Estagios = $est }
@@ -5849,7 +5863,7 @@ $CodigoConsulta = @{
     'consulta da proteção' = 'try { $r.Status = Get-MDProtectionStatus -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }; if (Get-Command Get-MDSuggestedAllowlist -ErrorAction SilentlyContinue) { try { $r.Redes = @(Get-MDSuggestedAllowlist | ForEach-Object { "$_" }) } catch {} }; if ($p.Assinaturas -and (Get-Command Get-MDSignatureStatus -ErrorAction SilentlyContinue)) { try { $r.Assinaturas = @(Get-MDSignatureStatus -ErrorAction Stop) } catch {} }'
     'consulta das correções' = 'try { $r.Reforcos = @(Get-MDHardeningStatus); $r.Acoes = @(Get-MDAction -Status Ativa) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'procura de IPs' = 'try { $r.R = Get-MDConnectedIp -Dias 7 -ErrorAction Stop } catch { $r.Erro = "$($_.Exception.Message)" }'
-    'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Winthor = Get-MDWinthorConfig; $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
+    'consulta das regras' = 'try { $r.Regras = @(Get-MDRule); $r.Essenciais = @(Get-MDEssentialMachine); $r.Winthor = Get-MDWinthorConfig; $r.Reforco = Get-MDReinforced; $r.Instalada = [bool](Get-MDSentinelStatus).Instalada } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta das recomendações' = 'try { if ($p.Procurar) { [void](Update-MDRecommendation) }; $r.Aprendizado = Get-MDLearningStatus; $r.Itens = @(Get-MDRecommendation) } catch { $r.Erro = "$($_.Exception.Message)" }'
     'consulta dos logs' = 'try { $x = Get-MDRegistro @p; $r.Json = ConvertTo-Json -Compress -Depth 4 -InputObject $x } catch { $r.Erro = "$($_.Exception.Message)" }'
     'atualização das listas' = 'try { Update-MDThreatList -Forcar -Confirm:$false -ErrorAction Stop | Out-Null } catch { $r.Erro = "$($_.Exception.Message)" }'
