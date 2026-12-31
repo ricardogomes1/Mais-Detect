@@ -1,4 +1,4 @@
-﻿MAIS DETECT SOC 0.3.0
+﻿MAIS DETECT SOC 0.4.0
 
 Recebe os dados do Mais Detect de todos os clientes, junta os alertas em incidentes e deixa a equipe agir nas máquinas à distância. A Mais Detect Central continua igual, com o uso de hoje.
 
@@ -24,7 +24,7 @@ Muitas máquinas de uma vez: em Clientes, Ligar máquinas, baixe o Ligar-ao-SOC.
 
 AGIR NUMA MÁQUINA
 Em Máquinas, abra a máquina. Ali ficam Isolar da rede, Encerrar programa, Excluir aplicativo, Derrubar sessão, Iniciar análise, Iniciar limpeza, Bloquear IP e Reiniciar, e as listas de programas, aplicativos, conexões e logins, pedidas na hora.
-- Toda ação pede o motivo e o código do celular, e fica registrada. Nas ações comuns, um código vale por 5 minutos. Isolar, excluir aplicativo, limpar, reiniciar e desativar conta pedem um código novo sempre.
+- Toda ação pede o motivo e o código do celular, e fica registrada. Nas ações comuns, um código vale por 5 minutos. Isolar, excluir aplicativo, limpar, reiniciar e desativar conta pedem um código novo sempre, e desligar uma regra também.
 - Máquina isolada só conversa com o SOC. Se ninguém renovar, ela volta à rede sozinha no prazo escolhido (4 horas, se você não mudar). Na própria máquina, um administrador também consegue voltar, em Sistema.
 - A máquina onde o SOC está instalado não pode ser isolada.
 - Isolar usa o Firewall do Windows. Se a política do domínio mantiver o firewall desligado, a máquina não é isolada e o SOC avisa.
@@ -45,7 +45,7 @@ USUÁRIOS E ACESSO
 BOM SABER
 - O instalador abre as duas portas no firewall do Windows, faz este servidor confiar no certificado do SOC e cria o serviço "Mais Detect SOC", com conta própria e sem poder de administrador.
 - Os dados ficam em C:\ProgramData\MaisDetectSOC por 90 dias, com limite de 5 GB. Uma cópia do banco é feita todo dia, e ficam as 3 últimas.
-- Quem descobrir o endereço e a porta 9443 consegue incluir máquinas falsas, mas não vê nada do SOC. Se puder, libere a porta só para os IPs dos clientes, ou desmarque em Sistema a entrada automática para a equipe aceitar cada máquina.
+- Quem descobrir o endereço e a porta 9443 consegue incluir máquinas falsas, mas não vê nada do SOC nem apaga o histórico. Acima de 300 máquinas novas por dia do mesmo endereço, ou 600 no total, as seguintes esperam a equipe aceitar. Se puder, libere a porta só para os IPs dos clientes, ou desmarque em Sistema a entrada automática para a equipe aceitar cada máquina.
 - Limites e portas ficam em config.json nessa pasta. Reinicie o serviço depois de mudar.
 - O código do celular depende da hora. O SOC aceita até cerca de 1 minuto e meio de diferença, para mais ou para menos, e cada código vale uma vez só. Se a hora ou o fuso deste servidor estiver errado, o SOC diz de quanto é a diferença e pede o código seguinte para confirmar. Acerte a hora no Windows depois.
 - Atualizar é rodar o Instalar-SOC.cmd novo por cima. Desinstalar-SOC.cmd remove o serviço e mantém os dados.
