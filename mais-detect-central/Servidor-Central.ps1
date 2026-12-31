@@ -9,13 +9,13 @@
 
     - POST /api/coleta     : as máquinas enviam o estado (token do cliente no cabeçalho Authorization)
     - POST /api/troca      : a cada 30 s, as máquinas do mesmo cliente trocam os IPs que atacaram (regras 40 a 42)
-    - /                    : painel com todos os clientes (sem senha no próprio servidor; com senha em qualquer outro acesso)
+    - /                    : painel com todos os clientes (sempre com senha, inclusive no próprio servidor)
     - /relatorio           : relatório mensal por cliente (HTML) e /relatorio.pdf (PDF via Microsoft Edge)
 
     Dados em C:\ProgramData\MaisDetectCentral.
 
 .EXAMPLE
-    .\Servidor-Central.ps1 -DefinirSenha              # define a senha do painel (só para PainelNaInternet ou SenhaNoServidor)
+    .\Servidor-Central.ps1 -DefinirSenha              # cria ou troca a senha do painel
 .EXAMPLE
     .\Servidor-Central.ps1                            # inicia o servidor nesta janela
 .EXAMPLE
@@ -34,11 +34,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.4.2'
+$VersaoCentral = '0.4.3'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
 if (-not $Raiz) { $Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path }
+if ($DefinirSenha -and -not $Dados) {
+    $eu = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $eu.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -DefinirSenha"
+        exit 0
+    }
+}
 if (-not $Dados) { $Dados = Join-Path $env:ProgramData 'MaisDetectCentral' }
 foreach ($d in @($Dados, (Join-Path $Dados 'clientes'), (Join-Path $Dados 'relatorios'))) {
     if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
@@ -156,12 +163,13 @@ function Iso([datetime]$d) { return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH
 
 function Ler-Config {
     $c = Ler-Json $ArqConfig
-    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; SenhaNoServidor = $false; UrlPublica = '' }
+    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; SenhaNoServidor = $true; UrlPublica = '' }
     if ($c) {
         foreach ($k in @($cfg.Keys)) {
             if ($c.PSObject.Properties[$k] -and $null -ne $c.$k -and "$($c.$k)" -ne '') { $cfg[$k] = $c.$k }
         }
     }
+    $cfg.SenhaNoServidor = $true   # o painel sempre pede a senha; o instalador usa isto para saber que já avisou
     return $cfg
 }
 
@@ -188,8 +196,24 @@ function Definir-Senha {
 }
 
 if ($DefinirSenha) {
-    if (Definir-Senha) { exit 0 }
-    exit 1
+    $feito = $false
+    for ($i = 0; $i -lt 3 -and -not $feito; $i++) { $feito = Definir-Senha }
+    if (-not $feito) { Write-Host 'A senha não foi alterada.' -ForegroundColor Red; if (-not $env:MD_INSTALANDO) { Start-Sleep -Seconds 8 }; exit 1 }
+    if (-not $env:MD_INSTALANDO) {
+        # A Central em execução só lê a senha ao iniciar
+        $tarefa = Get-ScheduledTask -TaskName 'Mais Detect Central' -ErrorAction SilentlyContinue
+        if ($tarefa) {
+            Stop-ScheduledTask -TaskName 'Mais Detect Central' -ErrorAction SilentlyContinue
+            Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*Servidor-Central.ps1*' -and "$($_.CommandLine)" -notlike '*-DefinirSenha*' } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 2
+            Start-ScheduledTask -TaskName 'Mais Detect Central'
+            Write-Host 'A Central foi reiniciada. Entre com a senha nova em alguns segundos.' -ForegroundColor Green
+        }
+        Start-Sleep -Seconds 6
+    }
+    exit 0
 }
 
 $Clientes = New-Object System.Collections.ArrayList
@@ -1325,9 +1349,8 @@ function Sessao-Valida($req) {
     return $true
 }
 
-# Diz se o programa que abriu a conexão é de um administrador deste Windows (ou do próprio sistema). Num servidor de Área de
-# Trabalho Remota qualquer usuário chega ao localhost, e um site invadido também. Conta o grupo Administradores mesmo com
-# o UAC, que o deixa desligado no navegador.
+# Diz a conta do Windows do programa que abriu a conexão. Num servidor de Área de Trabalho Remota todos chegam pelo mesmo
+# localhost: contando os erros de senha por conta, um usuário não bloqueia a entrada dos outros.
 $CodigoQuem = @'
 using System;
 using System.Runtime.InteropServices;
@@ -1360,51 +1383,35 @@ namespace MaisDetect {
             }
             return 0;
         }
-        static bool Tem(IntPtr token, int classe) {
-            int n;
-            GetTokenInformation(token, classe, IntPtr.Zero, 0, out n);
-            if (n <= 0) return false;
-            IntPtr b = Marshal.AllocHGlobal(n);
+        public static string Conta(int pid) {
+            if (pid <= 0) return "";
+            IntPtr p = OpenProcess(0x1000, false, pid), t = IntPtr.Zero, b = IntPtr.Zero;
+            if (p == IntPtr.Zero) return "";
             try {
-                if (!GetTokenInformation(token, classe, b, n, out n)) return false;
-                if (classe == 1) return new SecurityIdentifier(Marshal.ReadIntPtr(b)).IsWellKnown(WellKnownSidType.LocalSystemSid);
-                int q = Marshal.ReadInt32(b), passo = IntPtr.Size * 2;
-                for (int i = 0; i < q; i++)
-                    if (new SecurityIdentifier(Marshal.ReadIntPtr(b, IntPtr.Size + i * passo)).IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)) return true;
-                return false;
-            } finally { Marshal.FreeHGlobal(b); }
-        }
-        public static bool Administrador(int pid) {
-            if (pid <= 0) return false;
-            IntPtr p = OpenProcess(0x1000, false, pid), t = IntPtr.Zero;
-            if (p == IntPtr.Zero) return false;
-            try { return OpenProcessToken(p, 8, out t) && (Tem(t, 1) || Tem(t, 2)); }
-            finally { if (t != IntPtr.Zero) CloseHandle(t); CloseHandle(p); }
+                int n;
+                if (!OpenProcessToken(p, 8, out t)) return "";
+                GetTokenInformation(t, 1, IntPtr.Zero, 0, out n);
+                if (n <= 0) return "";
+                b = Marshal.AllocHGlobal(n);
+                return GetTokenInformation(t, 1, b, n, out n) ? new SecurityIdentifier(Marshal.ReadIntPtr(b)).Value : "";
+            } finally { if (b != IntPtr.Zero) Marshal.FreeHGlobal(b); if (t != IntPtr.Zero) CloseHandle(t); CloseHandle(p); }
         }
     }
 }
 '@
 $PodeVerQuem = $false
-function Administrador-Local($req) {
-    if (-not $PodeVerQuem) { return $false }
+# De quem são os erros de senha: a conta do Windows, para quem está neste servidor, ou o IP de fora. O cabeçalho com o IP de fora
+# só vale se veio do próprio sistema (túnel ou proxy como serviço): qualquer usuário daqui poderia inventar um a cada tentativa.
+function Origem-Login($req) {
+    if (-not $PodeVerQuem -or -not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { return (Ip-Origem $req) }
+    $sid = ''
     try {
         $r = $req.RemoteEndPoint
-        $dono = [MaisDetect.CentralQuem]::Dono($r.Port, [int]$req.LocalEndPoint.Port, ($r.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6))
-        return [MaisDetect.CentralQuem]::Administrador($dono)
-    } catch { return $false }
-}
-
-# Administrador que abre o painel no próprio servidor não precisa de senha (pedido do Ricardo, 28/12). Só vale para pedido que nasceu
-# aqui dentro: endereço de loopback, sem HTTPS, chamando por localhost e sem sinal de proxy ou túnel no caminho.
-# Qualquer outro caminho (PainelNaInternet, túnel, proxy) continua pedindo a senha. SenhaNoServidor = true no config.json volta a pedir aqui.
-function Aberto-No-Servidor($req) {
-    if ([bool]$Cfg.SenhaNoServidor -or $req.IsSecureConnection) { return $false }
-    if (-not $req.RemoteEndPoint -or -not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { return $false }
-    if ("$($req.UserHostName)" -notmatch '^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$') { return $false }
-    foreach ($h in @($req.Headers.AllKeys)) {
-        if ($h -match '^(CF-|X-Forwarded|X-Real-IP$|X-Original|X-Client-IP$|True-Client-IP$|Forwarded$|Via$)') { return $false }
-    }
-    return (Administrador-Local $req)
+        $sid = [MaisDetect.CentralQuem]::Conta([MaisDetect.CentralQuem]::Dono($r.Port, [int]$req.LocalEndPoint.Port, ($r.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6)))
+    } catch { }
+    if ($sid -eq 'S-1-5-18') { return (Ip-Origem $req) }
+    if (-not $sid) { return 'neste servidor' }
+    return $sid
 }
 
 function Login-Bloqueado([string]$ip) {
@@ -1515,9 +1522,10 @@ function Atender($ctx) {
     }
 
     if ($caminho -eq '/api/login' -and $metodo -eq 'POST') {
+        $ip = Origem-Login $req
         if (Login-Bloqueado $ip) { Erro-Json $ctx 429 'Muitas tentativas. Espere 15 minutos.'; return }
         $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
-        if (-not $Cfg.SenhaHash) { Erro-Json $ctx 401 'Este painel ainda não tem senha. No servidor, abra com um usuário administrador do Windows, ou peça a ele para rodar Servidor-Central.ps1 -DefinirSenha.'; return }
+        if (-not $Cfg.SenhaHash) { Erro-Json $ctx 401 'Este painel ainda não tem senha. No servidor da Central, abra o menu Iniciar e clique em Trocar senha da Mais Detect Central.'; return }
         $hash = Hash-Senha ([string]$b.Senha) $Cfg.SenhaSal ([int]$Cfg.SenhaIteracoes)
         if (-not (Iguais-Seguro $hash $Cfg.SenhaHash)) {
             if (-not $FalhasLogin.ContainsKey($ip)) { $FalhasLogin[$ip] = @() }
@@ -1535,9 +1543,8 @@ function Atender($ctx) {
         return
     }
 
-    # --- Daqui para baixo, só com sessão, ou no próprio servidor ---
-    $noServidor = Aberto-No-Servidor $req
-    if (-not $noServidor -and -not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
+    # --- Daqui para baixo, só com sessão ---
+    if (-not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
 
     if ($metodo -eq 'POST' -and $req.Headers['X-MaisDetect'] -ne '1') { Erro-Json $ctx 403 'Requisição recusada.'; return }
 
@@ -1550,7 +1557,7 @@ function Atender($ctx) {
 
     $q = $req.QueryString
     switch ($caminho) {
-        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao | Add-Member NoteProperty SemSenha $noServidor -PassThru) $null; return }
+        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao) $null; return }
         '/api/cliente' {
             $d = Dados-Cliente $q['id']
             if (-not $d) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
@@ -1722,24 +1729,19 @@ function Atender($ctx) {
 # Início
 # ---------------------------------------------------------------------------
 
-# Sem senha o painel só abre no próprio servidor; ela só é obrigatória para quem pediu painel na internet ou senha aqui também
-if (-not $Cfg.SenhaHash -and ([bool]$Cfg.PainelNaInternet -or [bool]$Cfg.SenhaNoServidor)) {
+# Sem senha criada, o painel não abre para ninguém, mas as máquinas continuam enviando
+if (-not $Cfg.SenhaHash) {
     $ok = $false
-    if ([Environment]::UserInteractive) { $ok = Definir-Senha }
-    if (-not $ok) {
-        Log '[Erro] Senha do painel não definida. Rode Servidor-Central.ps1 -DefinirSenha.'
-        exit 1
-    }
+    if ([Environment]::UserInteractive) { try { $ok = Definir-Senha } catch { } }
+    if (-not $ok) { Log '[Aviso] O painel ainda não tem senha e não abre. Crie em: menu Iniciar, Trocar senha da Mais Detect Central.' }
 }
 if (-not (Test-Path -LiteralPath $ArqConfig)) { Gravar-Json $Cfg $ArqConfig }
 
 Carregar-Resumos
-if (-not [bool]$Cfg.SenhaNoServidor) {
-    try {
-        if (-not ('MaisDetect.CentralQuem' -as [type])) { Add-Type -TypeDefinition $CodigoQuem -ErrorAction Stop }
-        $PodeVerQuem = $true
-    } catch { Log "[Aviso] Não dá para conferir quem abre o painel neste servidor, então ele vai pedir a senha: $($_.Exception.Message)" }
-}
+try {
+    if (-not ('MaisDetect.CentralQuem' -as [type])) { Add-Type -TypeDefinition $CodigoQuem -ErrorAction Stop }
+    $PodeVerQuem = $true
+} catch { Log "[Aviso] Erros de senha neste servidor vão contar juntos para todos os usuários: $($_.Exception.Message)" }
 $prefixo = "http://$($Cfg.Endereco):$($Cfg.Porta)/"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($prefixo)

@@ -1,12 +1,17 @@
-# Mais Detect Central v0.4.2
+# Mais Detect Central v0.4.3
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
 
+Novo na 0.4.3:
+
+- **O painel sempre pede a senha, também no próprio servidor.** Ao atualizar, o instalador deixa manter a senha que já existe ou criar outra. Se ainda não houver uma, ele pede para criar.
+- **Esqueceu a senha?** No servidor, abra o menu Iniciar e clique em **Trocar senha da Mais Detect Central**. Só administrador do Windows consegue.
+- Os erros de senha contam por usuário do Windows: quem erra 5 vezes não bloqueia os outros.
+
 Novo na 0.4.2:
 
-- No próprio servidor, o painel só abre sem senha para administrador do Windows. Os outros usuários da Área de Trabalho Remota, e programas de outras contas, passam a precisar da senha.
 - Uma máquina com internet lenta não segura mais as outras: os envios chegam ao mesmo tempo.
 - O arquivo de análise não troca mais o resultado de máquina que já envia pela instalação: o dela aparece com "(análise)" no nome.
 - A lista de clientes é gravada de uma vez e tem cópia, para não se perder numa queda de energia.
@@ -14,7 +19,7 @@ Novo na 0.4.2:
 Novo na 0.4.1:
 
 - **Layout novo,** igual ao da janela do Mais Detect: moldura azul, painéis com título, menu com os clientes (dá para recolher) e tema claro ou escuro no botão do topo. Tema e menu ficam guardados no navegador.
-- **No próprio servidor a Central abre sem senha.** Ao abrir `http://localhost:8800` no servidor, você entra direto. Qualquer outro caminho continua pedindo a senha (veja "Senha do painel"). Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Clientes, máquinas, histórico e tokens continuam como estão.
+- Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Clientes, máquinas, histórico e tokens continuam como estão.
 - **Relatório em PDF:** o botão dava erro em servidores com o Edge atual. Agora a Central usa o Google Chrome, se ele estiver instalado.
 
 Novo na 0.4.0: **as máquinas do mesmo cliente se ajudam** (precisa do Mais Detect 0.23.0 nas máquinas). Na página do cliente, em "Entre as máquinas deste cliente", aparecem o IP que atacou uma máquina e foi bloqueado em todas (com o botão **Liberar em todas**), a conta que entrou em várias máquinas em poucos minutos e a máquina que parou de responder. Para atualizar, rode o `Instalar-Central.cmd` do zip novo. Nada muda no envio já configurado nas máquinas.
@@ -32,7 +37,7 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
-| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). Abre sem senha no próprio servidor. |
+| `Iniciar-Central.cmd` | servidor | Roda o central nesta janela (para testar). |
 | `Instalar-Central.cmd` | servidor | Instala para rodar sempre em segundo plano (tarefa agendada SYSTEM) e cria o atalho "Mais Detect Central". |
 | `Desinstalar-Central.cmd` | servidor | Remove a tarefa. Os dados ficam. |
 | `agente\Configurar-Envio.cmd` | cada máquina do cliente | Configura o envio para o central com o token do cliente (tarefa a cada 5 min). |
@@ -42,8 +47,8 @@ Onde hospedar: o PC ou servidor do seu escritório que fica ligado já serve. Se
 
 ### 1. No servidor central
 
-1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador.
-2. Abra `http://localhost:8800` (atalho na Área de Trabalho). O painel abre direto, sem senha.
+1. Copie a pasta `mais-detect-central` para o servidor e rode **`Instalar-Central.cmd`**. Ele pede permissão de administrador e a senha do painel (10 caracteres ou mais).
+2. Abra `http://localhost:8800` (atalho na Área de Trabalho). Entre com a senha.
 3. Clique em **Novo cliente**, informe o nome e **copie o token** (ele aparece uma vez só; se perder, gere outro na página do cliente).
 
 ### 2. Liberar o acesso pelo IP público (HTTPS na porta 8443)
@@ -59,7 +64,7 @@ O que falta fazer à mão, uma vez:
 1. **Na nuvem:** libere a TCP 8443 de entrada. Na Oracle Cloud: *Networking > Virtual Cloud Networks > (sua VCN) > Security Lists > Default Security List > Add Ingress Rules*, Source CIDR `0.0.0.0/0` (ou só os IPs dos clientes, se forem fixos), IP Protocol TCP, Destination Port Range `8443`.
 2. **Teste de fora:** `https://IP-PUBLICO:8443/saude` deve responder `ok` com a versão da Central (o navegador avisa do certificado próprio; é esperado).
 
-Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem bloqueio após 5 erros de senha, mas fica exposto). Esse acesso sempre pede a senha: se ela ainda não existir, o `Instalar-Central.cmd` pede para criar uma.
+Pela porta 8443 **só entram os resultados** das máquinas (`/api/coleta`), a troca de IPs entre as máquinas do mesmo cliente (`/api/troca`, com o token do envio) e o `/saude`. O painel continua em `http://localhost:8800`, no próprio servidor (entre por RDP). Se quiser o painel também pela internet, ponha `"PainelNaInternet": true` no `config.json` e reinicie o Central (ele tem bloqueio após 5 erros de senha, mas fica exposto). Esse acesso usa a mesma senha.
 
 Outra porta: `Instalar-Central.ps1 -PortaHttps 9443`. Sem HTTPS (só para testes locais): `-SemHttps`.
 
@@ -90,16 +95,11 @@ Para testar tudo num PC só: rode `Iniciar-Central.cmd`, crie um cliente e confi
 
 ## Senha do painel
 
-| Como o painel é aberto | Pede senha? |
-|---|---|
-| No próprio servidor, por `http://localhost:8800`, com um administrador do Windows | Não |
-| No próprio servidor, com outro usuário | Sim |
-| Pela internet (só existe com `PainelNaInternet`) | Sim, sempre |
-| Por túnel ou proxy que aponte para a porta 8800 | Sim, sempre |
+O painel sempre pede a senha, de onde quer que seja aberto. Cada entrada vale 12 horas. Depois de 5 erros em 15 minutos, aquele usuário do Windows (ou aquele IP, pela internet) espera 15 minutos.
 
 O envio das máquinas não mudou: cada uma continua usando o token do cliente.
 
-Para outros usuários do servidor entrarem, um administrador define a senha com `Servidor-Central.ps1 -DefinirSenha`. Para pedir a senha também aos administradores: `Instalar-Central.ps1 -ComSenha`. A escolha fica guardada nas próximas atualizações. Para tirar de novo, ponha `"SenhaNoServidor": false` no `config.json` e reinicie a Central.
+Para trocar ou recuperar a senha: no servidor, menu Iniciar, **Trocar senha da Mais Detect Central**. Pede administrador do Windows, reinicia a Central e não apaga nada.
 
 ## O painel
 
