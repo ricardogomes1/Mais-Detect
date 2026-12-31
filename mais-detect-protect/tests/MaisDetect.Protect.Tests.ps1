@@ -3777,6 +3777,14 @@ Describe 'Segunda leva: recursos (114 a 117)' {
             $e2 = New-MDRuleState; Invoke-MDListUpdate -Policy $pol -Estado $e2 -Pasta $d -Agora $t.AddDays(2); $e2.Listas.Prox | Should -Be $t.AddHours(31).AddDays(7)
         }
     }
+    It 'a vigia de arquivos inclui as pastas soltas na raiz do disco do Windows, sem as do sistema' {
+        InModuleScope MaisDetect.Protect {
+            $z = Join-Path $env:MAISDETECT_HOME 'raiz'; foreach ($n in 'Dados', 'inetpub', 'WinThor', 'Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Users', '$Recycle.Bin', 'PerfLogs') { [void][IO.Directory]::CreateDirectory("$z/$n") }
+            $pol = Import-MDPolicy; Mock Get-CimInstance { }; Mock Test-MDCommand { $false }; $env:SystemDrive = '/nao-existe'
+            (@(Get-MDSentinelFolder -Policy $pol -Raiz $z | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) -join ',') | Should -Be 'Dados,inetpub,WinThor'
+            $pol.Ransomware.VigiarTodosDiscos = $false; @(Get-MDSentinelFolder -Policy $pol -Raiz $z).Count | Should -Be 0; $env:SystemDrive = $null
+        }
+    }
     It '117: liga só onde o Defender é o ativo, respeita o que já existe e desfaz só as próprias' {
         InModuleScope MaisDetect.Protect {
             $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Test-MDCommand { $true }; $script:m = 'Passive Mode'; $script:i = @('9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2'); $script:a = @(0)

@@ -5490,9 +5490,11 @@ function Test-MDRansomFileName {
     return $false
 }
 
+$script:MDRaizFora = '(?i)^(windows(\.old|\.~.*)?|winnt|program files( \(x86\))?|programdata|users|perflogs|recovery|boot|efi|msocache|config\.msi|intel|amd|nvidia|drivers|documents and settings|system volume information|\$.*)$'
+
 function Get-MDSentinelFolder {
-    # Pastas de dados vigiadas: C:\Users, outros discos fixos, pastas compartilhadas e as extras da política.
-    param([object]$Policy)
+    # Pastas de dados vigiadas: C:\Users, as pastas soltas na raiz do disco do Windows (C:\Dados, C:\inetpub), outros discos fixos, compartilhadas e as extras.
+    param([object]$Policy, [string]$Raiz = "$env:SystemDrive\")
     $rw = $Policy.Ransomware
     $lista = New-Object System.Collections.Generic.List[string]
     $lista.Add((Join-Path $env:SystemDrive 'Users'))
@@ -5506,6 +5508,15 @@ function Get-MDSentinelFolder {
             if (-not (Test-MDCommand 'Get-SmbShare')) { throw 'Get-SmbShare indisponível' }
             foreach ($s in @(Get-SmbShare -ErrorAction Stop | Where-Object { -not $_.Special -and $_.Path })) { $lista.Add([string]$s.Path) }
         } catch { }
+    }
+    if ([bool]$rw.VigiarTodosDiscos) {
+        try {
+            $n = 0
+            foreach ($d in (New-Object IO.DirectoryInfo($Raiz)).GetDirectories()) {
+                if ($d.Name -match $script:MDRaizFora -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+                $lista.Add($d.FullName); $n++; if ($n -ge 60) { break }
+            }
+        } catch { Write-MDLog "Pastas na raiz do disco: $($_.Exception.Message)" }
     }
     foreach ($p in @($rw.PastasExtras)) { if ($p) { $lista.Add([string]$p) } }
     # Sem repetição e sem pasta que já está dentro de outra vigiada.
@@ -5910,6 +5921,7 @@ function Start-MDSentinel {
             Write-MDLog "Sentinela v$versao iniciada (modo $script:MDSentinelModo): $fontesOk fontes ativas; pastas vigiadas: $($pastas -join ', ')."
             $proxPulso = Get-Date
             $proxPolitica = (Get-Date).AddSeconds(30)
+            $proxPastas = (Get-Date).AddMinutes(10)
             $proxMinuto = (Get-Date).AddSeconds(15)   # a 1a verificação de mineração vem logo
             $proxGuarda = (Get-Date).AddSeconds(45)
             $proxPainel = (Get-Date).AddSeconds(90)
@@ -6208,6 +6220,16 @@ function Start-MDSentinel {
                             Write-MDLog 'Sentinela: política relida.'
                             if ($mudouRw) { break }
                         } catch { Write-MDLog "Sentinela: política inválida, mantendo a anterior: $($_.Exception.Message)" }
+                    }
+                    # Disco, compartilhamento ou pasta na raiz que apareceu depois entra na vigia sem reiniciar.
+                    if ($rwAtivo -and (Get-Date) -ge $proxPastas) {
+                        $proxPastas = (Get-Date).AddMinutes(10)
+                        try {
+                            foreach ($p in @(Get-MDSentinelFolder -Policy $Policy)) {
+                                $nova = $true; foreach ($q in $pastas) { if (($p.TrimEnd('\') + '\').StartsWith($q.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $nova = $false; break } }
+                                if ($nova) { [void]$sent.VigiarPasta($p); $pastas += $p; Write-MDLog "Sentinela: pasta nova na vigia: $p" }
+                            }
+                        } catch { Write-MDLog "Sentinela: pastas novas: $($_.Exception.Message)" }
                     }
                     $iscas = @(Get-MDCanaryList | ForEach-Object { ([string]$_.Caminho).ToLower() })
                     # Lista baixada, ligada ou desligada desde a última volta: carrega de novo.
@@ -19155,7 +19177,9 @@ function Invoke-MDDefenderExtra {
         $l = @($nossas.Keys); if (Test-MDCommand 'Remove-MpPreference') { Remove-MpPreference -AttackSurfaceReductionRules_Ids $l -ErrorAction Stop }
         Remove-Item -LiteralPath $arq -Force -ErrorAction SilentlyContinue; if (-not $Remover) { Set-MDResourceNote 117 '' }; return
     }
-    $modo = ''; if (Test-MDCommand 'Get-MpComputerStatus') { try { $m = Get-MpComputerStatus -ErrorAction Stop; $modo = [string]$m.AMRunningMode; if (-not $m.RealTimeProtectionEnabled) { $modo = 'desligado' } elseif (-not $modo) { $modo = 'Normal' } } catch { } }
+    # O Defender às vezes não responde enquanto se atualiza: fica como estava e tenta de novo no próximo minuto.
+    $modo = ''; if (Test-MDCommand 'Get-MpComputerStatus') { try { $m = Get-MpComputerStatus -ErrorAction Stop; $modo = [string]$m.AMRunningMode; if (-not $m.RealTimeProtectionEnabled) { $modo = 'desligado' } elseif (-not $modo) { $modo = 'Normal' } } catch { Write-MDLog "Regra 117: o Defender não respondeu: $(Get-MDShortLine $_.Exception.Message)"; $Estado['ProxAsr'] = $null; return } }
+    if ($modo -eq 'desligado') { Set-MDResourceNote 117 'Sem efeito agora: a proteção em tempo real do Defender está desligada.'; return }
     if ($modo -ne 'Normal') { Set-MDResourceNote 117 'Sem efeito aqui: o Defender não é o antivírus ativo desta máquina.'; return }
     $pf = Get-MpPreference -ErrorAction Stop
     if (-not $pf.PSObject.Properties['AttackSurfaceReductionRules_Ids']) { Set-MDResourceNote 117 'Sem efeito: o Defender deste Windows não tem essas regras.'; return }

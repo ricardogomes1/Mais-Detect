@@ -6,6 +6,7 @@ Monitor de vulnerabilidades para Windows, em PowerShell puro (nada para instalar
 
 Novo na 0.37.0, segunda parte da lista aprovada (16 regras e 4 recursos). As regras vêm em Observar, menos a 87:
 
+- **Vigia de arquivos maior:** as pastas soltas na raiz do disco do Windows (`C:\Dados`, `C:\inetpub`, a pasta do sistema) agora também são vigiadas contra criptografia. Antes, no C:, só `C:\Users` e as compartilhadas eram. Pasta, disco ou compartilhamento novo entra em até 10 minutos.
 - **Ransomware:** programa relendo e regravando muitos arquivos (84), criptografia lenta, conferida numa amostra de documentos 6 vezes por dia (85), antivírus isolado pelo firewall ou congelado (86), programa novo nas pastas que todas as máquinas executam (87, em Ativado), dados compactados com senha (88) e máquinas virtuais do Hyper-V desligadas em sequência (89).
 - **Mineração:** Windows Update derrubado junto (92), CPU constante com uma conexão fixa por 1 hora (93) e placa de vídeo minerando (94, só onde o Windows informa o uso da placa).
 - **Vírus e invasão:** serviço que já existia trocado (101), código escondido no registro (102), DLL trocada ao lado de programa bom (103), conteúdo malicioso no PowerShell (104, precisa do PowerShell 5), acesso remoto liberado escondido (105), conta criada e feita administradora (106) e programa nunca visto no servidor (107, começa 14 dias depois de instalar).
