@@ -57,6 +57,25 @@ func (t *tentativas) falhou(k string) {
 	}
 	x.n++
 }
+
+// Conta a tentativa já na chegada: pedidos ao mesmo tempo não passam do limite. Quem acerta tem a sua devolvida.
+func (t *tentativas) tenta(k string, max int) bool {
+	if t.bloqueado(k, max) {
+		return false
+	}
+	t.falhou(k)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	x := t.m[k]
+	return x != nil && x.n <= max
+}
+func (t *tentativas) acertou(k string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if x := t.m[k]; x != nil && x.n > 0 {
+		x.n--
+	}
+}
 func (t *tentativas) limpar() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -168,7 +187,10 @@ func codigoCelular(segredo string, passo int64) string {
 
 // O relógio do servidor pode estar errado (o caso comum é o fuso). Com um código só, a diferença é um palpite;
 // quando o código seguinte confirma a mesma diferença, ela passa a valer para essa pessoa.
-const desvioMax = 26 * 120 // 26 horas, em passos de 30 segundos
+const (
+	desvioMax   = 26 * 120 // 26 horas, em passos de 30 segundos
+	folgaCodigo = 3        // passos aceitos antes e depois: cerca de 1 minuto e meio para cada lado
+)
 
 type acerto struct {
 	desvio, passo int64
@@ -201,19 +223,30 @@ func confereCodigo(segredo, cod string, agora, ultimo, desvio int64) (int64, int
 	if cod = limpaCodigo(cod); cod == "" {
 		return 0, 0
 	}
-	for _, d := range []int64{0, -1, 1} {
-		if bateCodigo(segredo, cod, agora+d, ultimo) {
+	if d, ok := naFolga(segredo, cod, agora, ultimo); ok {
+		if desvio == 0 || (d >= -1 && d <= 1) {
 			return agora + d, 0
 		}
+		return agora + d, d // a hora continua errada, só que na beira da folga: guarda a diferença
 	}
-	if desvio != 0 { // folga maior: a diferença guardada pode ter sido medida na virada de um código
-		for _, d := range []int64{0, -1, 1, -2, 2} {
-			if bateCodigo(segredo, cod, agora+desvio+d, ultimo) {
-				return agora + desvio + d, desvio + d
-			}
+	if desvio != 0 {
+		if d, ok := naFolga(segredo, cod, agora+desvio, ultimo); ok {
+			return agora + desvio + d, desvio + d
 		}
 	}
 	return 0, 0
+}
+
+// Procura o código em volta de um passo, do mais perto para o mais longe.
+func naFolga(segredo, cod string, p, ultimo int64) (int64, bool) {
+	for d := int64(0); d <= folgaCodigo; d++ {
+		for _, x := range []int64{-d, d} {
+			if bateCodigo(segredo, cod, p+x, ultimo) {
+				return x, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // Confere o código e, se só a hora estiver errada, diz de quanto é a diferença e pede o código seguinte para confirmar.
@@ -229,14 +262,12 @@ func (s *SOC) confereCelular(id int64, segredo, cod string, ultimo, desvio int64
 	defer s.acertos.mu.Unlock()
 	if a, ok := s.acertos.m[id]; ok && time.Now().Before(a.ate) {
 		// O código pode virar entre um pedido e outro, e aí a diferença medida sai com um passo a menos.
-		for _, d := range []int64{0, -1, 1, -2, 2} {
-			if p := agora + a.desvio + d; p > a.passo && bateCodigo(segredo, cod, p, ultimo) {
-				delete(s.acertos.m, id)
-				return p, a.desvio + d, ""
-			}
+		if d, ok := naFolga(segredo, cod, agora+a.desvio, max(ultimo, a.passo)); ok {
+			delete(s.acertos.m, id)
+			return agora + a.desvio + d, a.desvio + d, ""
 		}
 	}
-	for d := int64(2); d <= desvioMax; d++ {
+	for d := int64(folgaCodigo + 1); d <= desvioMax; d++ {
 		for _, x := range []int64{d, -d} {
 			if bateCodigo(segredo, cod, agora+x, ultimo) {
 				if s.acertos.m == nil {
@@ -372,9 +403,12 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 400, "Use uma senha com pelo menos 12 caracteres.")
 		return
 	}
+	if !s.tent.tenta("e|"+ip, 10) {
+		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
+		return
+	}
 	passo, desvio, aviso := s.confereCelular(v.id, v.segredo, p.Codigo, 0, 0)
 	if passo == 0 {
-		s.tent.falhou("e|" + ip)
 		if aviso == "" {
 			aviso = "O código do celular não confere. Use a entrada mais nova do Mais Detect SOC no aplicativo e compare a hora." + horaServidor()
 		}
@@ -393,6 +427,7 @@ func (s *SOC) usarConvite(w http.ResponseWriter, r *http.Request) {
 		erro(w, 404, "Este convite já foi usado.")
 		return
 	}
+	s.tent.acertou("e|" + ip)
 	s.ses.derrubar(v.id)
 	s.auditar(v.nome, ip, "Criou a senha e ligou o celular")
 	s.abrirSessao(w, v.id, v.nome, v.admin)
@@ -409,8 +444,9 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := ipDe(r)
+	p.Usuario = strings.TrimSpace(p.Usuario)
 	ki, ku := "e|"+ip, "u|"+strings.ToLower(corta(p.Usuario, 60))
-	if s.tent.bloqueado(ki, 10) || s.tent.bloqueado(ku, 30) {
+	if !s.tent.tenta(ki, 10) || !s.tent.tenta(ku, 30) {
 		erro(w, 429, "Muitas tentativas. Aguarde 10 minutos.")
 		return
 	}
@@ -437,8 +473,6 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if novo == 0 {
-		s.tent.falhou(ki)
-		s.tent.falhou(ku)
 		quem := "(desconhecido)"
 		if nome != "" {
 			quem = nome
@@ -450,6 +484,8 @@ func (s *SOC) entrar(w http.ResponseWriter, r *http.Request) {
 		erro(w, 401, aviso)
 		return
 	}
+	s.tent.acertou(ki)
+	s.tent.acertou(ku)
 	s.auditar(nome, ip, "Entrou")
 	s.abrirSessao(w, id, nome, admin)
 }

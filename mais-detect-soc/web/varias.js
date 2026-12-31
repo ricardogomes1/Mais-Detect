@@ -57,7 +57,7 @@ async function telaRegras(_, primeira, vale) {
   const linhas = Object.keys(REGRAS).map(Number).map(n => {
     const c = { A: 0, O: 0, D: 0 }; sabe.forEach(m => { const x = m.Regras[n - 1]; if (c[x] != null) c[x]++; });
     const t = c.A + c.O + c.D;
-    return { c: [el("span", { class: "mu" }, n), el("b", {}, REGRAS[n]), t ? el("div", { class: "nw" }, ["A", "O", "D"].filter(k => c[k]).map(k => [selo(LETRA[k][0], c[k] === t ? LETRA[k][1] : LETRA[k][1] + " em " + num(c[k])), " "])) : el("span", { class: "mu" }, "–"), num(r.Vezes[n] || 0), el("button", { class: "lk", disabled: !t, onclick: () => mudaRegra(n, sabe) }, "Mudar")] };
+    return { c: [el("span", { class: "mu nw" }, n), el("b", {}, REGRAS[n]), t ? el("div", { class: "nw" }, ["A", "O", "D"].filter(k => c[k]).map(k => [selo(LETRA[k][0], c[k] === t ? LETRA[k][1] : LETRA[k][1] + " em " + num(c[k])), " "])) : el("span", { class: "mu" }, "–"), num(r.Vezes[n] || 0), el("button", { class: "lk", disabled: !t, onclick: () => mudaRegra(n, sabe) }, "Mudar")] };
   });
   miolo.replaceChildren(el("div", { class: "filtros" }, s), sabe.length < r.Maquinas.length ? el("div", { class: "faixa" }, sabe.length ? plural(r.Maquinas.length - sabe.length, "máquina ainda não informou", "máquinas ainda não informaram") + " as regras: precisa do Mais Detect 0.28.0." : "As regras aparecem quando as máquinas tiverem o Mais Detect 0.28.0.") : "",
     painel("Regras de detecção", el("span", { class: "mu" }, "Ativado age, Observar só avisa"), tabela(["Nº", "Regra", "Como está", "Avisos em 7 dias", ""], linhas)));

@@ -726,7 +726,7 @@ func (s *SOC) apiSistema(w http.ResponseWriter, r *http.Request, u *sessao) {
 	seg := time.Since(s.inicio).Seconds()
 	var d int64
 	hora := ""
-	if s.b.r.QueryRow("SELECT desvio FROM usuarios WHERE id = ?", u.id).Scan(&d); d < -1 || d > 1 {
+	if s.b.r.QueryRow("SELECT desvio FROM usuarios WHERE id = ?", u.id).Scan(&d); d < -folgaCodigo || d > folgaCodigo {
 		hora = textoDesvio(d)
 	}
 	responde(w, 200, map[string]any{"HoraErrada": hora, "Versao": Versao, "Ligado": int(seg), "MemoriaMB": float64(ms.Sys-ms.HeapReleased) / 1048576, "TetoMemoriaMB": s.cfg.TetoMemoriaMB,

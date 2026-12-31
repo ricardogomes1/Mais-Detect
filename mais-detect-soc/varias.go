@@ -200,7 +200,8 @@ func (s *SOC) apiRelatorio(w http.ResponseWriter, r *http.Request, u *sessao) {
 	}
 	ds, ts := map[string]*dia{}, []item{}
 	const doCliente = " AND maquina IN (SELECT id FROM maquinas WHERE cliente = ?)"
-	rs, err := s.b.r.Query("SELECT date(quando/1000,'unixepoch','localtime'), sum(acao LIKE 'Bloque%'), sum(grav = 2), sum(grav = 3) FROM eventos WHERE quando >= ? AND quando < ?"+doCliente+" GROUP BY 1", a, b, cli)
+	_, fuso := de.Zone() // o dia é o deste servidor
+	rs, err := s.b.r.Query("SELECT date(quando/1000 + ?,'unixepoch'), sum(acao LIKE 'Bloque%'), sum(grav = 2), sum(grav = 3) FROM eventos WHERE quando >= ? AND quando < ?"+doCliente+" GROUP BY 1", fuso, a, b, cli)
 	if err != nil {
 		log.Printf("relatório: %v", err)
 		erro(w, 503, "Banco ocupado.")

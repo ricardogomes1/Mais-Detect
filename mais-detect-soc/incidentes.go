@@ -89,6 +89,45 @@ func (s *SOC) lerIncidentes(onde string, args []any, n int) ([]*Incidente, error
 	return l, rs.Err()
 }
 
+// Traz de volta as origens e máquinas que já estão no caso.
+func (s *SOC) lembrarCaso(i *Incidente) error {
+	i.origens, i.maqs, i.eventos = map[string]bool{}, map[int64]bool{i.Maquina: true}, 0
+	rs, err := s.b.r.Query("SELECT origem, maquina, count(*) FROM eventos WHERE incidente = ? AND incidente > 0 GROUP BY 1, 2", i.Id)
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var o string
+		var m int64
+		var n int
+		if err := rs.Scan(&o, &m, &n); err != nil {
+			return err
+		}
+		if o != "" {
+			i.origens[o] = true
+		}
+		i.maqs[m] = true
+		i.eventos += n
+	}
+	return rs.Err()
+}
+
+// A máquina mudou de cliente: os casos dela vão junto.
+func (s *SOC) mudarCasos(maq, cliente int64) {
+	s.inc.mu.Lock()
+	defer s.inc.mu.Unlock()
+	if _, err := s.b.w.Exec("UPDATE incidentes SET cliente = ? WHERE maquina = ?", cliente, maq); err != nil {
+		log.Printf("casos da máquina %d: %v", maq, err)
+		return
+	}
+	for _, i := range s.inc.abertos {
+		if i.Maquina == maq {
+			i.Cliente = cliente
+		}
+	}
+}
+
 func (s *SOC) carregarIncidentes() error {
 	s.inc.abertos, s.inc.silencio = map[int64]*Incidente{}, map[string]bool{}
 	l, err := s.lerIncidentes("fim = 0", nil, 5000)
@@ -96,23 +135,9 @@ func (s *SOC) carregarIncidentes() error {
 		return err
 	}
 	for _, i := range l {
-		i.origens, i.maqs = map[string]bool{}, map[int64]bool{i.Maquina: true}
-		rs, err := s.b.r.Query("SELECT origem, maquina, count(*) FROM eventos WHERE incidente = ? AND incidente > 0 GROUP BY 1, 2", i.Id)
-		if err != nil {
+		if err := s.lembrarCaso(i); err != nil {
 			return err
 		}
-		for rs.Next() {
-			var o string
-			var m int64
-			var n int
-			rs.Scan(&o, &m, &n)
-			if o != "" {
-				i.origens[o] = true
-			}
-			i.maqs[m] = true
-			i.eventos += n
-		}
-		rs.Close()
 		s.inc.abertos[i.Id] = i
 	}
 	rs, err := s.b.r.Query("SELECT maquina, regra, tipo FROM silencios")
@@ -159,7 +184,8 @@ func (s *SOC) casoDe(e *evNovo, cliente int64) *Incidente {
 		if !serve && i.Cliente == cliente && deFora(e.Origem) && i.origens[e.Origem] {
 			serve = agora-i.Ultimo < juntaOrigem.Milliseconds()
 		}
-		if serve && (melhor == nil || (i.maqs[e.maq] && !melhor.maqs[e.maq]) || i.Ultimo > melhor.Ultimo) {
+		// O caso da própria máquina vale mais que o de outra atacada pela mesma origem.
+		if serve && (melhor == nil || (i.maqs[e.maq] && !melhor.maqs[e.maq]) || (i.maqs[e.maq] == melhor.maqs[e.maq] && i.Ultimo > melhor.Ultimo)) {
 			melhor = i
 		}
 	}
@@ -527,7 +553,9 @@ func (s *SOC) apiMudarIncidente(w http.ResponseWriter, r *http.Request, u *sessa
 		s.auditar(u.nome, ipDe(r), "Encerrou o incidente "+strconv.FormatInt(id, 10)+": "+i.Resultado)
 	case "reabrir":
 		if i.origens == nil {
-			i.origens, i.maqs = map[string]bool{}, map[int64]bool{i.Maquina: true}
+			if err := s.lembrarCaso(i); err != nil {
+				log.Printf("reabrir incidente %d: %v", id, err)
+			}
 		}
 		s.inc.abertos[id] = i
 	}

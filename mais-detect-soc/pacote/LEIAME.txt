@@ -1,4 +1,4 @@
-﻿MAIS DETECT SOC 0.2.0
+﻿MAIS DETECT SOC 0.2.1
 
 Recebe os dados do Mais Detect de todos os clientes, junta os alertas em incidentes e deixa a equipe agir nas máquinas à distância. A Mais Detect Central continua igual, com o uso de hoje.
 
@@ -6,9 +6,9 @@ O QUE PRECISA
 - Windows Server 2016 ou mais novo, ou Windows 10/11, de 64 bits. Pode ser uma máquina com outras ferramentas.
 - As máquinas dos clientes podem ser Server 2012 ou mais novas, com o Mais Detect. Para agir à distância, precisa do 0.28.0 na máquina: com a 0.27 ela só envia informações.
 
-ATUALIZAR DA 0.1
+ATUALIZAR
 1. Neste servidor, rode o Instalar-SOC.cmd novo por cima. Usuários, clientes, máquinas e histórico continuam.
-2. Em cada máquina, instale o Mais Detect 0.28.0 por cima. Ela continua ligada ao SOC e passa a aceitar as ações.
+2. Se a máquina ainda tem o Mais Detect 0.27, instale o mais novo por cima. Ela continua ligada ao SOC e passa a aceitar as ações.
 
 INSTALAR
 1. Dois cliques em Instalar-SOC.cmd e informe o seu nome de usuário.
@@ -40,6 +40,6 @@ BOM SABER
 - Os dados ficam em C:\ProgramData\MaisDetectSOC por 90 dias, com limite de 5 GB. Uma cópia do banco é feita todo dia, e ficam as 3 últimas.
 - Quem descobrir o endereço e a porta 9443 consegue incluir máquinas falsas, mas não vê nada do SOC. Se puder, libere a porta só para os IPs dos clientes, ou desmarque em Sistema a entrada automática para a equipe aceitar cada máquina.
 - Limites e portas ficam em config.json nessa pasta. Reinicie o serviço depois de mudar.
-- O código do celular depende da hora. Se a hora ou o fuso deste servidor estiver errado, o SOC diz de quanto é a diferença e pede o código seguinte para confirmar. Acerte a hora no Windows depois.
+- O código do celular depende da hora. O SOC aceita até cerca de 1 minuto e meio de diferença, para mais ou para menos, e cada código vale uma vez só. Se a hora ou o fuso deste servidor estiver errado, o SOC diz de quanto é a diferença e pede o código seguinte para confirmar. Acerte a hora no Windows depois.
 - Perdeu a senha ou o celular: no servidor, como administrador, rode "C:\Program Files\MaisDetectSOC\MaisDetectSOC.exe" convite SEU_USUARIO
 - Atualizar é rodar o Instalar-SOC.cmd novo por cima. Desinstalar-SOC.cmd remove o serviço e mantém os dados.

@@ -7,7 +7,7 @@ import (
 	"runtime"
 )
 
-const Versao = "0.2.0"
+const Versao = "0.2.1"
 
 type Config struct {
 	PortaMaquinas   int    // recebe os dados das máquinas (aberta para a internet)
@@ -65,5 +65,10 @@ func lerConfig(pasta string) (Config, error) {
 
 func gravarConfig(pasta string, c Config) error {
 	b, _ := json.MarshalIndent(c, "", "  ")
-	return os.WriteFile(filepath.Join(pasta, "config.json"), b, 0o600)
+	// Troca de uma vez: queda de energia no meio da gravação não deixa o arquivo pela metade.
+	arq := filepath.Join(pasta, "config.json")
+	if err := os.WriteFile(arq+".novo", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(arq+".novo", arq)
 }

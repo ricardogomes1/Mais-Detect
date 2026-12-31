@@ -402,6 +402,12 @@ func (s *SOC) esperarOrdens(w http.ResponseWriter, r *http.Request) {
 		m.Isolada, m.Acoes = max(p.Isolada, 0), acoesSim
 	}
 	s.mu.Unlock()
+	// Se a hora deste servidor foi atrasada, a máquina já viu números maiores: os próximos continuam dali.
+	if p.Ultima < time.Now().Add(48*time.Hour).UnixMilli() {
+		s.ord.mu.Lock()
+		s.ord.ultimo = max(s.ord.ultimo, p.Ultima)
+		s.ord.mu.Unlock()
+	}
 	fim := time.NewTimer(esperaOrdem)
 	defer fim.Stop()
 	for {
@@ -520,7 +526,7 @@ func (s *SOC) receberResultado(w http.ResponseWriter, r *http.Request) {
 // Confere o código do celular de quem já está com a sessão aberta. "" = certo.
 func (s *SOC) confirmarCelular(u *sessao, ip, cod string) string {
 	k := "c|" + strconv.FormatInt(u.id, 10)
-	if s.tent.bloqueado(k, 10) {
+	if !s.tent.tenta(k, 10) {
 		return "Muitos códigos errados. Aguarde 10 minutos."
 	}
 	var seg string
@@ -533,11 +539,11 @@ func (s *SOC) confirmarCelular(u *sessao, ip, cod string) string {
 		if res, err := s.b.w.Exec("UPDATE usuarios SET passo = ?, desvio = ? WHERE id = ? AND passo < ?", novo, nd, u.id, novo); err != nil {
 			return "Não consegui gravar."
 		} else if n, _ := res.RowsAffected(); n == 1 {
+			s.tent.acertou(k)
 			u.conf.Store(time.Now().UnixMilli())
 			return ""
 		}
 	}
-	s.tent.falhou(k)
 	s.auditar(u.nome, ip, "Código do celular errado ao confirmar uma ação")
 	if aviso == "" {
 		aviso = "Código incorreto ou já usado. Cada código vale uma vez só: espere aparecer o próximo no celular."

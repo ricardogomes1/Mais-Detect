@@ -84,6 +84,8 @@ function janela(titulo, corpo, botoes) {
   document.body.append(d); d.showModal();
   return d;
 }
+// Botão fora de janela: o erro aparece em vez de sumir.
+const faz = f => () => f().catch(e => eu && janela("Não deu certo", el("p", {}, e.message), [{ t: "Fechar", c: "p" }]));
 const campo = (rot, a) => { const i = el("input", { class: "cp", ...a }); return [i, el("label", {}, rot, i)]; };
 
 // ---- entrar
@@ -160,7 +162,8 @@ async function rota() {
   const h = location.hash.slice(1);
   if (h.startsWith("convite=")) return telaConvite(h.slice(8));
   if (!eu) { try { eu = await api("eu"); } catch { return telaEntrar(); } }
-  if (!document.querySelector(".casca")) { casca(); atualizaAvisos(); }
+  if (!document.querySelector(".casca")) casca();
+  atualizaAvisos();
   const [r, id] = (h || "geral").split("/"), t = TELAS[r] || TELAS.geral, minha = ++vez;
   document.querySelectorAll(".nav").forEach(n => n.classList.toggle("on", n.dataset.r === ({ maquina: "maquinas", cliente: "clientes", incidente: "incidentes" }[r] || (TELAS[r] ? r : "geral"))));
   clearInterval(relogio); clearTimeout(logoMais); refaz = null; miolo.replaceChildren(el("p", { class: "vazio" }, "Carregando...")); scrollTo(0, 0);
@@ -179,7 +182,7 @@ async function rota() {
 // ---- visão geral
 async function telaGeral(_, primeira, vale) {
   const [g, ped] = await Promise.all([api("geral"), pedidos()]); if (!vale()) return;
-  caminho(["Visão geral"]); aoVivo(g.AoVivo, g.Maquinas);
+  caminho(["Visão geral"]);
   const sem = g.Maquinas - g.AoVivo;
   const kp = (r, v, s) => el("div", {}, el("span", { class: "mu" }, r), el("strong", {}, num(v)), s);
   miolo.replaceChildren(painelPedidos(ped) || "",
@@ -203,7 +206,7 @@ function tabClientes(l, acoes) {
 // ---- clientes
 async function telaClientes(_, primeira, vale) {
   const l = await api("clientes"); if (!vale()) return;
-  caminho(["Clientes"]); const t = l.reduce((a, c) => a + c.Maquinas, 0); aoVivo(t - l.reduce((a, c) => a + c.SemSinal, 0), t);
+  caminho(["Clientes"]);
   miolo.replaceChildren(painel("Clientes", eu.Admin && el("button", { class: "bt p", onclick: novoCliente }, "Novo cliente"), tabClientes(l, eu.Admin && (c => el("button", { class: "bt", onclick: () => ligar(c) }, "Ligar máquinas")))));
 }
 function novoCliente() {
@@ -258,7 +261,6 @@ async function telaMaquinas(id, primeira, vale) {
   const c = cs && cs.find(x => x.Id == id);
   if (id && !c) throw new Error("Este cliente não existe mais.");
   if (id) caminho(["Clientes", "#clientes"], [c.Nome]); else caminho(["Máquinas"]);
-  aoVivo(l.filter(m => m.AoVivo).length, l.length);
   const corpo = el("div", { class: "cx" });
   const pinta = () => {
     const f = filtroMaq.toLowerCase(), v = l.filter(m => !f || [m.Nome, m.NomeCliente, m.SO, m.Ip].some(x => (x || "").toLowerCase().includes(f)));
@@ -345,7 +347,7 @@ async function telaEventos(id, primeira, vale) {
   if (primeira) {
     fe = { dias: "7", maquina: id || "" };
     const cs = await api("clientes"); if (!vale()) return;
-    caminho(["Eventos ao vivo"]); const t = cs.reduce((a, c) => a + c.Maquinas, 0); aoVivo(t - cs.reduce((a, c) => a + c.SemSinal, 0), t);
+    caminho(["Eventos ao vivo"]);
     listaEv = el("div", { class: "cx" });
     const sel = (k, rot, ops) => { const s = el("select", { class: "cp", "aria-label": rot, onchange: ev => { fe[k] = ev.target.value; novo(); } }, ops.map(o => el("option", { value: o[0] }, o[1]))); s.value = fe[k] || ""; return s; };
     let esp = 0;
@@ -363,7 +365,7 @@ function mostraConvite(nome, c) {
 }
 async function telaEquipe(_, primeira, vale) {
   const r = await api("equipe"); if (!vale()) return;
-  caminho(["Equipe e acesso"]); vivo.replaceChildren(plural(r.Pessoas.length, "pessoa", "pessoas"));
+  caminho(["Equipe e acesso"]);
   const novo = () => {
     const [n, ln] = campo("Usuário", { maxlength: "60" }), a = el("input", { type: "checkbox" });
     janela("Convidar pessoa", el("div", {}, ln, el("label", { class: "lin" }, a, "Administrador: cadastra clientes, liga máquinas e cuida da equipe")), [{ t: "Cancelar" }, { t: "Gerar convite", c: "p", f: async () => { const c = await api("equipe", "POST", { Nome: n.value, Admin: a.checked }); rota(); setTimeout(() => mostraConvite(n.value.trim(), c.Convite), 50); } }]);
@@ -377,7 +379,7 @@ async function telaEquipe(_, primeira, vale) {
 // ---- sistema
 async function telaSistema(_, primeira, vale) {
   const s = await api("sistema"); if (!vale()) return;
-  caminho(["Sistema"]); vivo.replaceChildren("Versão " + s.Versao);
+  caminho(["Sistema"]);
   const f = (v, c = 0) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: c, minimumFractionDigits: c });
   const med = (n, v, t, u) => el("div", { class: "med" }, el("div", {}, el("b", {}, n), f(v) + " de " + f(t) + " " + u), el("div", { class: "bar" }, el("i", { largura: Math.min(100, 100 * v / t) + "%" })));
   const kv = (k, v) => el("div", { class: "kv" }, el("span", {}, k), el("b", {}, v));
@@ -387,7 +389,7 @@ async function telaSistema(_, primeira, vale) {
   const ace = el("input", { type: "checkbox", onchange: async ev => { ev.target.disabled = true; try { await api("sistema/aceite", "POST", { Pedir: !ev.target.checked }); } catch { ev.target.checked = !ev.target.checked; } ev.target.disabled = false; } }); ace.checked = !s.PedirAceite;
   miolo.replaceChildren(...[s.HoraErrada && painel("Hora do servidor", null, el("div", { class: "med" }, el("p", {}, "A hora deste servidor estava " + s.HoraErrada + " em relação ao seu celular na última entrada. Acerte a data, a hora e o fuso no Windows: ela aparece em todos os eventos."))), painel("Endereço do SOC", el("button", { class: s.Endereco ? "bt" : "bt p", onclick: mudaEnd }, s.Endereco ? "Mudar" : "Informar"), el("div", { class: "med" }, s.Endereco ? [el("div", { class: "cod" }, ondeLigar(s)), el("p", { class: "mu" }, "Digite este endereço no Mais Detect de cada máquina, em Sistema, Mais Detect SOC.")] : el("p", {}, "Informe o IP ou o nome deste servidor. É ele que você digita nas máquinas."),
       el("label", { class: "lin" }, ace, "Máquina nova entra sozinha, no cliente com o nome dado na instalação"), el("p", { class: "mu" }, "Desmarque para a equipe aceitar cada máquina nova."))),
-    el("div", { class: "c2" }, painel("Quanto o SOC está usando", null, med("Memória", s.MemoriaMB, s.TetoMemoriaMB, "MB"), med("Disco", s.DiscoMB, s.TetoDiscoMB, "MB"), kv("Envios por segundo", f(s.PorSegundo, 1)), kv("Recebido desde que ligou", f(s.RecebidoMB, 1) + " MB"), kv("Ligado há", lig)),
+    el("div", { class: "c2" }, painel("Quanto o SOC está usando", null, med("Memória", s.MemoriaMB, s.TetoMemoriaMB, "MB"), med("Disco", s.DiscoMB, s.TetoDiscoMB, "MB"), kv("Envios por segundo", f(s.PorSegundo, 1)), kv("Recebido desde que ligou", f(s.RecebidoMB, 1) + " MB"), kv("Ligado há", lig), kv("Versão do SOC", s.Versao)),
       el("div", {}, painel("Histórico", null, kv("Eventos guardados", f(s.Eventos)), kv("Mais antigo", cheio(s.MaisAntigo)), kv("Guarda por", s.GuardarDias + " dias")), painel("Conexão", null, kv("Porta das máquinas", String(s.PortaMaquinas)), kv("Porta deste painel", String(s.PortaPainel)), el("div", { class: "med mu" }, "Impressão digital do certificado", el("div", { class: "cod" }, s.Pin)))))].filter(Boolean));
 }
 

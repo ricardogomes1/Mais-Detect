@@ -151,6 +151,7 @@ func novoSOC(pasta string, cfg Config) (*SOC, error) {
 		return nil, err
 	}
 	if err := s.carregarIncidentes(); err != nil {
+		b.fechar()
 		return nil, err
 	}
 	if err := s.carregarOrdens(); err != nil {

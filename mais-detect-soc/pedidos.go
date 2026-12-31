@@ -149,7 +149,7 @@ func (s *SOC) apiMudarCliente(w http.ResponseWriter, r *http.Request, u *sessao)
 		return
 	}
 	_, err := s.b.w.Exec("UPDATE maquinas SET cliente = ? WHERE id = ?", p.Cliente, m.ID)
-	maq := m.Nome
+	maq, id := m.Nome, m.ID
 	if err == nil {
 		m.Cliente = p.Cliente
 	}
@@ -158,6 +158,7 @@ func (s *SOC) apiMudarCliente(w http.ResponseWriter, r *http.Request, u *sessao)
 		erro(w, 409, "Não consegui mudar. Confira se essa máquina já não está nesse cliente.")
 		return
 	}
+	s.mudarCasos(id, p.Cliente)
 	s.auditar(u.nome, ipDe(r), "Mudou a máquina "+maq+" para o cliente "+nome)
 	responde(w, 200, map[string]any{"Ok": true})
 }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -393,6 +394,105 @@ func TestHoraErrada(t *testing.T) {
 		if textoDesvio(d) != q {
 			t.Fatal(textoDesvio(d), q)
 		}
+	}
+}
+
+// Até 1 minuto e meio de diferença entra direto; mais que isso, pede o código seguinte.
+func TestFolgaDoCodigo(t *testing.T) {
+	seg := b32.EncodeToString([]byte("12345678901234567890"))
+	const agora = 60_000_000
+	for d := int64(-5); d <= 5; d++ {
+		p, desvio := confereCodigo(seg, codigoCelular(seg, agora+d), agora, 0, 0)
+		if dentro := d >= -3 && d <= 3; (p == agora+d) != dentro || desvio != 0 {
+			t.Fatal(d, p, desvio)
+		}
+	}
+	// Quem tem a diferença guardada em 2 minutos não a perde quando o código cai na beira da folga
+	if p, d := confereCodigo(seg, codigoCelular(seg, agora+3), agora, 0, 4); p != agora+3 || d != 3 {
+		t.Fatal(p, d)
+	}
+	if p, _ := confereCodigo(seg, codigoCelular(seg, agora-2), agora, agora-2, 0); p != 0 {
+		t.Fatal("código usado valeu de novo")
+	}
+}
+
+// Muitas tentativas ao mesmo tempo não passam do limite.
+func TestTentativasJuntas(t *testing.T) {
+	s := novoTeste(t)
+	var g sync.WaitGroup
+	var passou atomic.Int64
+	for range 200 {
+		g.Add(1)
+		go func() {
+			defer g.Done()
+			if s.tent.tenta("e|1", 10) {
+				passou.Add(1)
+			}
+		}()
+	}
+	if g.Wait(); passou.Load() != 10 {
+		t.Fatal(passou.Load())
+	}
+	for range 50 { // quem acerta não gasta o limite
+		if !s.tent.tenta("e|2", 10) {
+			t.Fatal("bloqueou quem acerta")
+		}
+		s.tent.acertou("e|2")
+	}
+}
+
+// Máquina que muda de cliente leva os casos; caso reaberto lembra das origens e das outras máquinas.
+func TestCasoAcompanha(t *testing.T) {
+	velho := time.Local
+	time.Local = time.FixedZone("BRT", -3*3600)
+	t.Cleanup(func() { time.Local = velho }) // depois de o SOC do teste parar
+	s := novoTeste(t)
+	ad := admin(t, s)
+	c1, c2 := ligaMaquina(t, s, "guid-1111-1111-1111"), ligaMaquina(t, s, "guid-2222-2222-2222")
+	ev := `{"Maquina":"PC","Pulso":{},"Eventos":[{"Id":"%s","Quando":"` + time.Now().Format(time.RFC3339) + `","Regra":3,"Tipo":"Regra","Gravidade":"Critico","Acao":"Bloqueou","Mensagem":"x","Origem":"45.1.2.3"}]}`
+	for i, c := range []string{c1, c2} {
+		if w := manda(s, "/api/v1/envio", c, fmt.Sprintf(ev, fmt.Sprint("e", i))); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	l := s.casosAbertos()
+	if len(l) != 1 || l[0].Maquinas != 2 {
+		t.Fatal(len(l))
+	}
+	caso, maq := l[0].Id, l[0].Maquina
+	rota := fmt.Sprintf("/api/incidentes/%d", caso)
+	if w := ad("POST", rota, `{"Fazer":"encerrar","Resultado":"Resolvido"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := ad("POST", rota, `{"Fazer":"reabrir"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if i := s.inc.abertos[caso]; len(i.maqs) != 2 || !i.origens["45.1.2.3"] {
+		t.Fatal(i.maqs, i.origens)
+	}
+	var novo struct{ Id int64 }
+	json.Unmarshal(ad("POST", "/api/clientes", `{"Nome":"Outro"}`).Body.Bytes(), &novo)
+	if w := ad("POST", fmt.Sprintf("/api/maquinas/%d/cliente", maq), fmt.Sprintf(`{"Cliente":%d}`, novo.Id)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	var cli int64
+	if s.b.r.QueryRow("SELECT cliente FROM incidentes WHERE id = ?", caso).Scan(&cli); cli != novo.Id || s.casosAbertos()[0].NomeCliente != "Outro" {
+		t.Fatal(cli, novo.Id)
+	}
+	// O dia do relatório é o do servidor, não o de Londres
+	hoje := time.Now()
+	noite := time.Date(hoje.Year(), hoje.Month(), hoje.Day(), 22, 30, 0, 0, time.Local).AddDate(0, 0, -1)
+	s.b.w.Exec("UPDATE eventos SET quando = ?", noite.UnixMilli())
+	d := noite.Format("2006-01-02")
+	var r struct {
+		Dias []struct {
+			Dia       string
+			Bloqueios int
+		}
+	}
+	json.Unmarshal(ad("GET", fmt.Sprintf("/api/relatorio?cliente=%d&de=%s&ate=%s", novo.Id, d, d), "").Body.Bytes(), &r)
+	if len(r.Dias) != 1 || r.Dias[0].Bloqueios != 1 {
+		t.Fatal(r)
 	}
 }
 
