@@ -1,0 +1,26 @@
+MaisDetect.exe 4776 cpu 15.9 s em 127 s, mem 347 MB
+MaisDetect-Janela.exe 1744 cpu 0.5 s em 126 s, mem 108 MB
+MaisDetectReserva.exe 3660 cpu 0 s em 117 s, mem 16 MB
+MaisDetect-Protecao.exe 6308 cpu 11 s em 110 s, mem 198 MB
+2026-12-31T14:01:47.1705369+00:00 | R63 | Alerta | Só observou | runneradmin | O usuário runneradmin abriu 60 arquivos da pasta compartilhada Dados em 2 minutos, a partir da máquina 172.20.96.1 (usuário runneradmin). Pode ser cópia em massa. Exemplo: C:\Dados\gde\g64.pdf. Se for rotina, depois de 2 dias no mesmo horário este aviso para. Regra em Observar: nada foi bloqueado.
+2026-12-31T14:01:23.0969444+00:00 | R59 | Info | Só registrou |  | Pasta do Winthor vigiada: C:\Winthor (2 programas).
+2026-12-31T14:00:25.9993517+00:00 | R64 | Info | Só registrou |  | Compartilhamentos que já aceitavam gravação de qualquer pessoa: Dados (C:\Dados). Vale conferir se precisam ser assim.
+== auto.log
+2026-12-31 13:59:53 Instalando a proteção: módulo 0.19.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2026-12-31 13:59:55 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.C82BA7BFD4F8FE8F.dll
+2026-12-31 13:59:56 Componente nativo pronto para a Sentinela.
+2026-12-31 13:59:58 Autoproteção: serviço de vigia ligado.
+2026-12-31 13:59:58 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2026-12-31 14:00:00 Sentinela v0.19.0 iniciada (modo nativo): 16 fontes ativas; pastas vigiadas: D:\, C:\Dados, C:\Users.
+2026-12-31 14:00:07 Sentinela v0.19.0 iniciada (modo nativo): 16 fontes ativas; pastas vigiadas: D:\, C:\Dados, C:\Users.
+2026-12-31 14:01:01 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-31 14:01:01 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-31 14:01:01 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-31 14:01:01 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-31 14:01:01 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-31 14:01:01 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-31 14:01:01 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-31 14:01:01 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-31 14:01:01 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-31 14:01:23 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-31 14:01:47 ALERTA [Alerta] Regra - O usuário runneradmin abriu 60 arquivos da pasta compartilhada Dados em 2 minutos, a partir da máquina 172.20.96.1 (usuário runneradmin). Pode ser cópia em massa. Exemplo: C:\Dados\gde\g64.pdf. Se for rotina, depois de 2 dias no mesmo horário este aviso para. Regra em Observar: nada foi bloqueado.

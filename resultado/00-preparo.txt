@@ -1,0 +1,5 @@
+Microsoft Windows Server 2022 Datacenter PS 5.1.20348.6016 ip 172.20.96.1
+senha: True
+Dados was shared successfully.
+
+[SC] CreateService SUCCESS
