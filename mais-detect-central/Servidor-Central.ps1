@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.4.3'
+$VersaoCentral = '0.5.0'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
@@ -1122,6 +1122,17 @@ function Receber-Entradas($t, [string]$maq, $lista) {
     }
 }
 
+function Ler-Vacinas($lista) {
+    # Hash, tamanho e nome dos arquivos que a máquina retirou. O que não tem essa forma é ignorado.
+    foreach ($v in @(@($lista) | Where-Object { $_ } | Select-Object -First 200)) {
+        $tam = [long]0
+        if ([string](Campo $v 'Sha') -notmatch '^[0-9a-fA-F]{64}$' -or -not [long]::TryParse([string](Campo $v 'Tamanho'), [ref]$tam) -or $tam -lt 512) { continue }
+        [pscustomobject]@{ Sha = ([string]$v.Sha).ToLower(); Tamanho = $tam; Nome = (Texto-Curto (Campo $v 'Nome') 100) }
+    }
+}
+
+function Texto-Vacinas($lista) { return ((@(@($lista) | Where-Object { $_ } | ForEach-Object { [string]$_.Sha } | Sort-Object)) -join ',') }
+
 function Tratar-Troca($cli, $r, [string]$ip) {
     $maq = [string](Campo $r 'Maquina')
     if (-not $maq -or $maq.Length -gt 64) { throw 'Troca sem o nome da máquina.' }
@@ -1136,7 +1147,8 @@ function Tratar-Troca($cli, $r, [string]$ip) {
     $velho = $t.Contatos[$chave]
     if ($velho -and $velho.Parada) { [void](Novo-Aviso $t 42 "A máquina $maq voltou a responder." @() @() 'ninguém') }
     if (-not $velho) { $t.Mudou = $true }
-    $t.Contatos[$chave] = [pscustomobject]@{ Maquina = $maq; Em = $agora; Versao = (Texto-Curto (Campo $r 'Versao') 20); Ips = $ips; IpOrigem = $ip; Estagio42 = $e42; Estagio41 = [string](Campo $est '41'); Parada = $false }
+    $t.Contatos[$chave] = [pscustomobject]@{ Maquina = $maq; Em = $agora; Versao = (Texto-Curto (Campo $r 'Versao') 20); Ips = $ips; IpOrigem = $ip; Estagio42 = $e42; Estagio41 = [string](Campo $est '41'); Parada = $false; Vacinas = @(Ler-Vacinas (Campo $r 'Vacinas')) }
+    if (-not $velho -or (Texto-Vacinas (Campo $velho 'Vacinas')) -ne (Texto-Vacinas $t.Contatos[$chave].Vacinas)) { $t.Mudou = $true }
 
     $desde = [long]0
     if ([string](Campo $r 'Serie') -eq $t.Serie) { try { $desde = [long](Campo $r 'Cursor') } catch {} }
@@ -1162,6 +1174,16 @@ function Tratar-Troca($cli, $r, [string]$ip) {
     }
     $avArr = $av.ToArray()
     $resp = [pscustomobject]@{ Ok = $true; Serie = $t.Serie; Cursor = $t.Seq; Bloquear = $bl; Liberar = $li; Avisos = $avArr }
+    # Regra 115: arquivos que as outras máquinas do mesmo cliente retiraram. Só vai quando a lista mudou.
+    if ($r.PSObject.Properties['VacinaMarca']) {
+        $vac = @(); $ja = @{}
+        foreach ($k in @($t.Contatos.Keys | Sort-Object)) {
+            if ($k -eq $chave) { continue }
+            foreach ($v in @(Campo $t.Contatos[$k] 'Vacinas')) { if ($v -and -not $ja.ContainsKey([string]$v.Sha) -and $vac.Count -lt 1000) { $ja[[string]$v.Sha] = $true; $vac += [pscustomobject]@{ Sha = $v.Sha; Tamanho = $v.Tamanho; Nome = $v.Nome; Maquina = $t.Contatos[$k].Maquina } } }
+        }
+        $marca = Hash-Texto ('v1|' + (Texto-Vacinas $vac))
+        if ($marca -ne [string](Campo $r 'VacinaMarca')) { $resp | Add-Member -NotePropertyName Vacinas -NotePropertyValue $vac; $resp | Add-Member -NotePropertyName VacinaMarca -NotePropertyValue $marca }
+    }
     Gravar-Troca $cli.Id
     return $resp
 }

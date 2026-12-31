@@ -1,8 +1,12 @@
-# Mais Detect Central v0.4.3
+# Mais Detect Central v0.5.0
 
 Uma ferramenta **Mais Dados**.
 
 Painel único com **todos os clientes e todas as máquinas**. Cada máquina com o Mais Detect envia o resultado para o seu servidor central, e você vê, numa tela só: pontuação, críticos, alertas, última coleta, máquinas que pararam de coletar, proteção instalada e IPs bloqueados. Também gera o **relatório mensal em PDF por cliente**, com a evolução da pontuação.
+
+Novo na 0.5.0:
+
+- **Vacina entre as máquinas** (regra 115 do Mais Detect 0.37.0): a Central repassa às outras máquinas do mesmo cliente a identificação dos arquivos que uma delas retirou com certeza. Só vão o nome, o tamanho e o código do arquivo, nunca o arquivo. Um cliente não vê nada do outro.
 
 Novo na 0.4.3:
 
