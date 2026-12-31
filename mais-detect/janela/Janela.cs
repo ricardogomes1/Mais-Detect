@@ -641,6 +641,7 @@ public partial class Painel : Window {
             if (Trancada) Trancar(false);
             if (Controlador != temImplanta) { temImplanta = Controlador; MontarMenu(); }
             if (versaoIni == "") versaoIni = versaoAgora;
+            J ss = st["Soc"]; string ms = ss["Url"].S + ss["Aguardando"].S + ss["UltimoOk"].S + ss["Erro"].S; if (ms != marcaSoc) { marcaSoc = ms; if (aba == "sistema" && E != null && !socOcup) RenderAuto(); }
             bool voltou = offline; offline = false; estadoDoDisco = false;
             if (voltou) Faixa();
             if (E == null || voltou || st["UltimaVerificacao"].S != ultVista || (E["Relatorio"].Nulo)) { if (await CarregarEstado()) ultVista = st["UltimaVerificacao"].S; if (corr != null && (aba == "correcoes" || aba == "portas")) CarregarCorr(); }
