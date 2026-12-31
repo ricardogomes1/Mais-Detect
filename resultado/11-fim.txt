@@ -1,0 +1,33 @@
+MaisDetect.exe 7452 cpu 18 s em 134 s, mem 367 MB
+MaisDetect-Janela.exe 2840 cpu 1.2 s em 133 s, mem 121 MB
+MaisDetectReserva.exe 6184 cpu 0.1 s em 118 s, mem 18 MB
+MaisDetect-Protecao.exe 8584 cpu 18.6 s em 111 s, mem 311 MB
+2026-12-31T14:01:40.7703271+00:00 | R63 | Alerta | Só observou | runneradmin | O usuário runneradmin abriu 60 arquivos da pasta compartilhada Dados em 2 minutos, a partir da máquina 192.168.32.1 (usuário runneradmin). Pode ser cópia em massa. Exemplo: C:\Dados\gde\g64.pdf. Se for rotina, depois de 2 dias no mesmo horário este aviso para. Regra em Observar: nada foi bloqueado.
+2026-12-31T14:01:16.2797712+00:00 | R59 | Info | Só registrou |  | Pasta do Winthor vigiada: C:\Winthor (2 programas).
+2026-12-31T14:00:18.1366352+00:00 | R64 | Info | Só registrou |  | Compartilhamentos que já aceitavam gravação de qualquer pessoa: Dados (C:\Dados). Vale conferir se precisam ser assim.
+== auto.log
+2026-12-31 13:59:45 Instalando a proteção: módulo 0.19.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2026-12-31 13:59:48 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.C82BA7BFD4F8FE8F.dll
+2026-12-31 13:59:49 Componente nativo pronto para a Sentinela.
+2026-12-31 13:59:51 Autoproteção: serviço de vigia ligado.
+2026-12-31 13:59:51 Proteção instalada para o cliente 'Teste' (lista liberada: 192.168.32.0/20, 10.1.0.0/20).
+2026-12-31 13:59:53 Vigia: Sentinela estava 'Running'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2026-12-31 13:59:56 Sentinela v0.19.0 iniciada (modo nativo): 16 fontes ativas; pastas vigiadas: D:\, C:\Dados, C:\Users.
+2026-12-31 14:00:00 Sentinela v0.19.0 iniciada (modo nativo): 16 fontes ativas; pastas vigiadas: D:\, C:\Dados, C:\Users.
+2026-12-31 14:00:03 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2026-12-31 14:00:03 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2026-12-31 14:00:03 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2026-12-31 14:00:03 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-31 14:00:03 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2026-12-31 14:00:03 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2026-12-31 14:00:03 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2026-12-31 14:00:03 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2026-12-31 14:00:03 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2026-12-31 14:00:05 Lista spamhaus-drop-v4 atualizada: 1766 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-31 14:00:05 Lista spamhaus-drop-v6 atualizada: 91 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-31 14:00:05 Lista atacantes-mais-dados atualizada: 273 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-31 14:00:06 Lista abuseipdb atualizada: 132565 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-31 14:00:06 Lista ipsum atualizada: 21241 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2026-12-31 14:00:25 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe985824570 (PID 9476) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe985824570 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2026-12-31 14:01:16 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2026-12-31 14:01:40 ALERTA [Alerta] Regra - O usuário runneradmin abriu 60 arquivos da pasta compartilhada Dados em 2 minutos, a partir da máquina 192.168.32.1 (usuário runneradmin). Pode ser cópia em massa. Exemplo: C:\Dados\gde\g64.pdf. Se for rotina, depois de 2 dias no mesmo horário este aviso para. Regra em Observar: nada foi bloqueado.

@@ -1,0 +1,20 @@
+tela do navegador: ver navega.js
+
+Name                         Length
+----                         ------
+base-arquivos-massa.json         70
+base-compartilhamentos.json      31
+base-copia-banco.json            32
+base-drivers-impressora.json    193
+base-exclusoes.json              57
+base-inicio.json                899
+base-maquinas.json               32
+base-oracle-adm.json             32
+base-oracle-maquinas.json        54
+base-oracle-programas.json       32
+base-rdp-servico.json            32
+base-remoto.json                 12
+base-winthor.json               147
+base-wmi.json                    12
+
+

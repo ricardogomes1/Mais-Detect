@@ -1,0 +1,7 @@
+== 80 arquivos no ritmo de uma rede de 1 Gb (25 MB cada: 200 ms aberto)
+16 s
+2026-12-31T14:01:40.7703271+00:00 | R63 | Alerta | Só observou | runneradmin | O usuário runneradmin abriu 60 arquivos da pasta compartilhada Dados em 2 minutos, a partir da máquina 192.168.32.1 (usuário runneradmin). Pode ser cópia em massa. Exemplo: C:\Dados\gde\g64.pdf. Se for rotina, depois de 2 dias no mesmo horário este aviso para. Regra em Observar: nada foi bloqueado.
+MaisDetect.exe 7452 cpu 18 s em 134 s, mem 367 MB
+MaisDetect-Janela.exe 2840 cpu 1.2 s em 132 s, mem 121 MB
+MaisDetectReserva.exe 6184 cpu 0.1 s em 118 s, mem 18 MB
+MaisDetect-Protecao.exe 8584 cpu 18.6 s em 111 s, mem 311 MB

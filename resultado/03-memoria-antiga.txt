@@ -1,0 +1,55 @@
+Get-Content : Cannot find path 'C:\ProgramData\MaisDetect\registros\base-oracle-maquinas.json' because it does not exist.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-ambiente.ps1:64 char:8
++   $j = Get-Content "$d\registros\base-oracle-maquinas.json" -Raw; $j; ...
++        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\ProgramData\...e-maquinas.json:String) [Get-Content], ItemNotFoundEx    ception
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand
+ 
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2026-12-31T14:00:25.2549506+00:00
+SegundosDesdePulso : 0
+Versao             : 0.19.0
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\Dados, C:\Users}
+Contadores         : @{IpsBloqueados=0; ArquivosVerificados=0; ArquivosCifrados=0; FalhasLogin=0; Mineradores=0; EventosArquivo=37; RespostasRansomware=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : Mineração: provjobd.exe985824570 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira
+UltimaDeteccaoEm   : 2026-12-31T14:00:25.2199502+00:00
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min True
+
+Nome                     Alvo                                                            Ok Erro Recebidos
+----                     ----                                                            -- ---- ---------
+Logon do Windows (4625)  Security                                                      True              0
+Kerberos (4771)          Security                                                      True              0
+RDP (140)                Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational True              0
+RDP conexão (131)        Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational True              0
+SMB (551)                Microsoft-Windows-SMBServer/Security                          True              0
+SSH (OpenSSH)            OpenSSH/Operational                                           True              0
+SQL Server (18456)       Application                                                   True              0
+Logon com sucesso (4624) Security                                                      True              0
+Serviço novo (7045)      System                                                        True              0
+Tarefa nova (4698)       Security                                                      True              0
+Oracle WINT (34)         Application                                                   True              0
+Arquivo de chave (4663)  Security                                                      True              0
+Processos (4688)         Security                                                      True              6
+Pasta                    D:\                                                           True             30
+Pasta                    C:\Dados                                                      True              1
+Pasta                    C:\Users                                                      True             14
+
+
+MaisDetect.exe 7452 cpu 17.5 s em 52 s, mem 366 MB
+MaisDetect-Janela.exe 2840 cpu 0.9 s em 51 s, mem 120 MB
+MaisDetectReserva.exe 6184 cpu 0 s em 36 s, mem 17 MB
+MaisDetect-Protecao.exe 8584 cpu 15.2 s em 29 s, mem 301 MB
