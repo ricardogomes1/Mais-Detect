@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Continue'
 $raiz = (Get-Location).Path
 try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch {}
 $s = Join-Path $raiz 'saida'; $sv = Join-Path $s 'telas'; New-Item -ItemType Directory $sv -Force | Out-Null
-function Nota($n, $b) { $t = ''; try { $t = & $b 2>&1 | Out-String -Width 400 } catch { $t = "ERRO: $_" }; [IO.File]::WriteAllText((Join-Path $s "$n.txt"), $t); Write-Host "== $n"; Write-Host $t }
+# Grava linha a linha: se um passo travar, da para ver onde
+function Nota($n, $b) { $f = Join-Path $s "$n.txt"; Write-Host "== $n"; [IO.File]::WriteAllText($f, ''); try { & $b 2>&1 | Out-String -Width 400 -Stream | ForEach-Object { [IO.File]::AppendAllText($f, "$_`r`n"); Write-Host $_ } } catch { [IO.File]::AppendAllText($f, "ERRO: $_"); Write-Host "ERRO: $_" } }
+function Abrir-Direto($exe, $arg = '') { $i = New-Object Diagnostics.ProcessStartInfo $exe, $arg; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; return [Diagnostics.Process]::Start($i) }
 $U = 'http://localhost:8787'
 $script:Ses = ''
 function Entra { $script:Ses = ''; try { $c = Invoke-WebRequest "$U/api/entrar" -Method Post -Body '{}' -ContentType 'application/json' -UserAgent 'MaisDetect-Janela' -Headers @{ 'X-MaisDetect' = '1'; 'X-MaisDetect-Senha' = 'teste' } -UseBasicParsing -TimeoutSec 30; $script:Ses = "$($c.Headers['X-MaisDetect-Sessao'])" } catch { } }
@@ -99,12 +101,12 @@ Nota '03-disfarces' { $t = Get-Date
   Start-Sleep 25; Regra (82, 95, 96, 97, 100) $t; foreach ($n in 'boleto.pdf.exe', 'svchost.exe*ProgramData', 'gmer.exe', 'wf77.exe', 'foto.jpg', 'visor-da-equipe.exe') { Pausado "*$n*" }; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq 'C:\ProgramData\svchost.exe' } | ForEach-Object { Pausado "*C:\ProgramData\svchost.exe*" } }
 Nota '04-reconhecimento' { $t = Get-Date; foreach ($c in 'whoami /all', 'systeminfo', 'nltest /dclist:x', 'quser', 'net view') { cmd /c "$c >nul 2>&1" }; Espera 100 $t 40
   "== uso normal"; $t = Get-Date; ipconfig | Out-Null; whoami | Out-Null; Start-Sleep 10; Regra 100 $t }
-Nota '05-lixeira-e-pastas' { $t = Get-Date; $lx = 'C:\$Recycle.Bin\S-1-5-21-1-2-3-500'; New-Item -ItemType Directory -Force $lx | Out-Null; Copy-Item C:\md\dorme.exe "$lx\R1.exe"; Start-Process "$lx\R1.exe" -WindowStyle Hidden; Espera 111 $t 40; Pausado '*R1.exe*'
+Nota '05-lixeira-e-pastas' { $t = Get-Date; $lx = 'C:\$Recycle.Bin\S-1-5-21-1-2-3-500'; New-Item -ItemType Directory -Force $lx | Out-Null; Copy-Item C:\md\dorme.exe "$lx\R1.exe"; [void](Abrir-Direto "$lx\R1.exe"); Espera 111 $t 40; Pausado '*R1.exe*'
   "== notas"; (Le 'api/regras').Regras | Where-Object { $_.Id -ge 108 } | ForEach-Object { "$($_.Id) $($_.Estagio) $($_.Nota)" }
   "== permissoes"; Get-Content "$d\registros\base-travadas-mais.json" -ErrorAction SilentlyContinue; icacls "$site\uploads"; icacls C:\PerfLogs
-  foreach ($p in "$site\uploads", 'C:\Users\Public\Documents') { Copy-Item C:\md\dorme.exe "$p\x1.exe"; try { $q = Start-Process "$p\x1.exe" -PassThru -WindowStyle Hidden; "$p RODOU $($q.Id)" } catch { "$p barrado: $($_.Exception.Message)" } }
+  foreach ($p in "$site\uploads", 'C:\Users\Public\Documents') { Copy-Item C:\md\dorme.exe "$p\x1.exe"; try { $q = Abrir-Direto "$p\x1.exe"; "$p RODOU $($q.Id)" } catch { "$p barrado: $($_.Exception.Message)" } }
   "leitura: $((Get-Item "$site\uploads\x1.exe").Length) $([IO.File]::ReadAllBytes("$site\uploads\x1.exe").Length)"
-  "== atalho da area de trabalho publica continua abrindo"; $w = New-Object -ComObject WScript.Shell; $l = $w.CreateShortcut("$env:PUBLIC\Desktop\Teste.lnk"); $l.TargetPath = 'C:\md\visor-da-equipe.exe'; $l.Arguments = 'peloatalho'; $l.Save(); try { Start-Process "$env:PUBLIC\Desktop\Teste.lnk"; Start-Sleep 3; Pausado '*peloatalho*' } catch { "ERRO $_" } }
+  "== atalho da area de trabalho publica continua abrindo"; $w = New-Object -ComObject WScript.Shell; $l = $w.CreateShortcut("$env:PUBLIC\Desktop\Teste.lnk"); $l.TargetPath = 'C:\md\visor-da-equipe.exe'; $l.Arguments = 'peloatalho'; $l.Save(); try { [void](Abrir-Direto "$env:windir\System32\cmd.exe" "/c start `"`" `"$env:PUBLIC\Desktop\Teste.lnk`""); Start-Sleep 8; Pausado '*peloatalho*' } catch { "ERRO $_" } }
 Nota '06-iscas' { Get-ChildItem 'C:\', 'D:\' -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*maisdetect-nao*' } | Format-Table FullName, Attributes, Length
   $t = Get-Date; Remove-Item 'C:\!maisdetect-nao-apagar.docx' -Force; Espera 109 $t 90; Tem 'C:\!maisdetect-nao-apagar.docx'
   "== mudar em Observar"; Manda 'api/regras' @{ Estagios = @{ '109' = 'Observar' } } 'teste'; Start-Sleep 40; $t = Get-Date
