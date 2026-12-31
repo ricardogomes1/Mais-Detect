@@ -5500,9 +5500,10 @@ function Get-MDSentinelFolder {
     $lista.Add((Join-Path $env:SystemDrive 'Users'))
     if ([bool]$rw.VigiarTodosDiscos) {
         foreach ($d in @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' -OperationTimeoutSec 30 -ErrorAction SilentlyContinue)) {
-            $raiz = "$($d.DeviceID)\"
-            if ($raiz -ieq "$env:SystemDrive\") { continue }
-            $lista.Add($raiz)
+            # Nunca $raiz: para o PowerShell é o mesmo nome do parâmetro.
+            $disco = "$($d.DeviceID)\"
+            if ($disco -ieq "$env:SystemDrive\") { continue }
+            $lista.Add($disco)
         }
         try {
             if (-not (Test-MDCommand 'Get-SmbShare')) { throw 'Get-SmbShare indisponível' }
@@ -7958,7 +7959,7 @@ function Test-MDSystemPath {
     $win = 'c:\windows'
     if ($env:windir) { $win = ([string]$env:windir).TrimEnd('\').ToLower() }
     if ($c.StartsWith($win + '\')) {
-        foreach ($s in @('fonts', 'temp', 'tasks', 'debug', 'help', 'media', 'web', 'cursors', 'tracing', 'registration\crmlog', 'system32\tasks', 'serviceprofiles')) {
+        foreach ($s in @('fonts', 'temp', 'systemtemp', 'tasks', 'debug', 'help', 'media', 'web', 'cursors', 'tracing', 'registration\crmlog', 'system32\tasks', 'serviceprofiles')) {
             if ($c.StartsWith("$win\$s\")) { return $false }
         }
         return $true
@@ -13342,7 +13343,11 @@ function Invoke-MDPersistMinute {
                     -Chave $ch -Silencio 43200 -Alvo (Get-MDLineTarget -Prefixo "inicio|$($i.Nome)" -Linha $i.Comando) -Rotulo 'Retirou' -Fazer { Remove-MDStartItem -Item $itemMD -Motivo $motMD -Policy $Policy })
         }
         foreach ($r in $raizNova.Keys) { $base["raiz|$r"] = $true; $mudou = $true }
-        if ($mudou) { Save-MDBase 'inicio' $base }
+        if ($mudou) {
+            # Um Desfazer pode ter entrado na base enquanto esta conferência andava.
+            $disco = Read-MDBase 'inicio'; if ($disco) { foreach ($k in $disco.Keys) { if ($k.StartsWith('aceito|')) { $base[$k] = $true } } }
+            Save-MDBase 'inicio' $base
+        }
     } catch { Write-MDLog "Regra 43: $($_.Exception.Message)" }
 
     if ((Get-Date) -lt $Estado.ProxWmi) { return }
@@ -13415,9 +13420,13 @@ function Get-MDExeInfo([string]$Caminho) {
 function Test-MDLoginScreen([hashtable]$Estado) {
     $l = New-Object System.Collections.Generic.List[object]
     foreach ($n in $script:MDTelaLogin) {
+        $antes = $null
         foreach ($r in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
             $ch = "$r\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n.exe"
             $v = Get-MDRegValue $ch
+            # O caminho de 32 bits é um atalho para o mesmo lugar: igual ao primeiro, já foi contado.
+            if ($null -ne $antes -and [string]$v['Debugger'] -eq $antes) { continue }
+            $antes = [string]$v['Debugger']
             # systray.exe é um jeito conhecido de DESLIGAR as teclas de aderência; não abre nada.
             if ($v.ContainsKey('Debugger') -and $v['Debugger'] -and [string]$v['Debugger'] -notmatch '(?i)^"?(c:\\windows\\system32\\)?systray(\.exe)?"?\s*$') {
                 $l.Add([pscustomobject]@{ Arquivo = "$n.exe"; Jeito = 'Debugger'; Valor = [string]$v['Debugger']; Local = $ch })
@@ -17004,6 +17013,8 @@ function Get-MDHideoutItem {
     foreach ($r in 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion') {
         foreach ($s in @(Get-ChildItem -LiteralPath "$r\Image File Execution Options" -ErrorAction SilentlyContinue)) {
             $alvo = [string]$s.PSChildName; $d = [string]$s.GetValue('Debugger')
+            # O caminho de 32 bits é um atalho para o mesmo lugar.
+            if ($d -and $r -match 'WOW6432Node' -and [string](Get-MDRegValue "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$alvo")['Debugger'] -eq $d) { continue }
             if ($d -and -not ($script:MDTelaLogin -contains ($alvo -replace '(?i)\.exe$', '').ToLower())) { & $novo 'Depurador' "$r\Image File Execution Options\$alvo" 'Debugger' $d (Get-MDExeFromCommand $d) $alvo }
         }
         foreach ($s in @(Get-ChildItem -LiteralPath "$r\SilentProcessExit" -ErrorAction SilentlyContinue)) {
@@ -17773,7 +17784,18 @@ function Get-MDCommonFolder {
 
 function Add-MDNewProgram {
     # Até 2 segundos por minuto: anda pelas pastas comuns e põe na fila o que chegou nos últimos 2 dias.
+    # A volta completa demora em servidor cheio: antes, a cada 5 minutos, vê só a parte de cima, onde o invasor costuma largar o programa.
     param([hashtable]$F, [string[]]$Raiz, [int]$Segundos = 2, [int]$Dias = 2, [object]$Policy, [hashtable]$Estado)
+    if (-not $F['ProxTopo'] -or (Get-Date) -ge $F['ProxTopo']) {
+        $F['ProxTopo'] = (Get-Date).AddMinutes(5); $r1 = $Raiz
+        if (-not $r1) { $r1 = @(Get-MDCommonFolder | Where-Object { $_ -notmatch '(?i)^[a-z]:\\Program Files' }) }
+        $t = @{ Fila = $F.Fila; Vistos = $F.Vistos; ProxTopo = [datetime]::MaxValue; Comuns = (New-Object System.Collections.Generic.Queue[string]); ProxComuns = [datetime]::MaxValue; SoTopo = $true }
+        foreach ($r in $r1) {
+            $t.Comuns.Enqueue($r)
+            try { foreach ($x in (New-Object IO.DirectoryInfo($r)).GetDirectories()) { if (-not ($x.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not (Test-MDOwnFile ($x.FullName + '\x'))) { $t.Comuns.Enqueue($x.FullName) } } } catch { }
+        }
+        Add-MDNewProgram -F $t -Segundos 5 -Dias $Dias -Policy $Policy -Estado $Estado
+    }
     if (-not $F['Comuns']) { $F['Comuns'] = New-Object System.Collections.Generic.Queue[string]; $F['ProxComuns'] = [datetime]::MinValue }
     $q = $F['Comuns']
     if ($q.Count -eq 0) {
@@ -17786,7 +17808,7 @@ function Add-MDNewProgram {
     while ($q.Count -gt 0 -and $relogio.Elapsed.TotalSeconds -lt $Segundos -and $F.Fila.Count -lt 5000) {
         $filhos = @(); try { $filhos = @((New-Object IO.DirectoryInfo($q.Dequeue())).GetFileSystemInfos()) } catch { continue }
         foreach ($i in $filhos) {
-            if ($i -is [IO.DirectoryInfo]) { if (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not (Test-MDOwnFile ($i.FullName + '\x'))) { $q.Enqueue($i.FullName) }; continue }
+            if ($i -is [IO.DirectoryInfo]) { if (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not $F['SoTopo'] -and -not (Test-MDOwnFile ($i.FullName + '\x'))) { $q.Enqueue($i.FullName) }; continue }
             # A data de criação é a da chegada; a de alteração vem de quem fez o programa.
             if ($i.Extension -notmatch $script:MDExtPrograma -or ($i.CreationTimeUtc -lt $desde -and $i.LastWriteTimeUtc -lt $desde)) { continue }
             if ($Estado -and $Policy) { [void](Invoke-MDVaccineFile -Caminho $i.FullName -Tamanho $i.Length -Policy $Policy -Estado $Estado) }
@@ -18779,6 +18801,29 @@ function Invoke-MDScriptBlockEvent {
     return (Invoke-MDRuleHit -Regra 104 -Policy $Policy -Estado $Estado -Texto "um comando do PowerShell $($r.Texto)" -Detalhe "Origem: $on. Processo $quem." -ProcessId $np -Chave "$quem|$($r.Texto)" -Silencio 60 -Gravidade $g -SoRegistro:$so -Alvo "bloco|$h")
 }
 
+function Invoke-MDScriptCommand {
+    # O Windows só grava sozinho os trechos com certas palavras, e "FromBase64String" não funciona nessa lista (o número no meio atrapalha).
+    # Por isso o comando em -enc e o arquivo .ps1 também são lidos na hora em que o PowerShell abre.
+    param([object]$Processo, [object]$Policy, [hashtable]$Estado)
+    $l = [string]$Processo.Linha
+    if (-not $l -or [string]$Processo.Nome -notmatch '(?i)^(powershell|pwsh)(\.exe)?$' -or (Get-MDRuleStage -Id 104 -Policy $Policy) -eq 'Desligado') { return '' }
+    if ((Test-MDOwnCommand -Programa ([string]$Processo.Caminho) -Linha $l)) { return '' }
+    $v = $Estado['ScriptsLidos']; if (-not $v -or $v.Count -gt 3000) { $v = @{}; $Estado['ScriptsLidos'] = $v }
+    $r = Test-MDScriptBlock (Expand-MDCommand $l); $on = 'o próprio comando'
+    if (-not $r -or -not $r.Certo) {
+        foreach ($s in (Get-MDLineScript $l)) {
+            if (-not $s -or $s -notmatch '(?i)\.psm?1$' -or -not [IO.File]::Exists($s) -or (Test-MDOwnFile $s) -or (Test-MDSystemPath $s)) { continue }
+            $i = New-Object IO.FileInfo($s); $k = "$s|$($i.Length)|$($i.LastWriteTimeUtc.Ticks)".ToLower()
+            if (-not $v.ContainsKey($k)) { $v[$k] = Test-MDScriptBlock (Read-MDTextEnds $s 1048576) }
+            if ($v[$k] -and $v[$k].Certo -and (Get-MDQuickSignature $s) -ne 'Valida') { $r = $v[$k]; $on = $s; break }
+        }
+    }
+    # Exceção no Defender já é avisada pela regra 48.
+    if (-not $r -or -not $r.Certo) { return '' }
+    $so = ($on -match '(?i)\\MaisDetect(\.\w+)*\.(ps1|psm1)$'); $np = 0; if (-not $so) { $np = [int]$Processo.Pid }
+    return (Invoke-MDRuleHit -Regra 104 -Policy $Policy -Estado $Estado -Texto "um comando do PowerShell $($r.Texto)" -Detalhe "Origem: $on. Processo $([int]$Processo.Pid)." -Usuario ([string]$Processo.Usuario) -ProcessId $np -Chave "$([int]$Processo.Pid)|$($r.Texto)" -Silencio 60 -Gravidade 'Critico' -SoRegistro:$so -Alvo "script|$(Get-MDTextHash "$on|$l")")
+}
+
 # --- 105: acesso remoto liberado escondido ---
 $script:MDRemotoLinha = '(?i)fdenytsconnections|\\terminal server\b|rdp-tcp|fsinglesessionperuser|termsrv|rdpwrap|win32_terminalservicesetting|setallowtsconnections|remotedesktop'
 
@@ -18899,11 +18944,11 @@ function Save-MDFirstRun([object]$Policy, [hashtable]$Estado) {
 }
 
 function Invoke-MDSecondProcess {
-    # Processo novo: regras 88, 103, 105 (só anota o comando), 107 e a vacina (115).
+    # Processo novo: regras 88, 103, 104, 105 (só anota o comando), 107 e a vacina (115).
     param([object]$Processo, [object]$Policy, [hashtable]$Estado)
     if ($Processo.Linha -and $Processo.Linha -match $script:MDRemotoLinha) { $Estado['RemotoCmd'] = @{ Quando = (Get-Date); Usuario = [string]$Processo.Usuario; Linha = [string]$Processo.Linha; Oculto = [bool](Get-MDHiddenCommand ([string]$Processo.Linha)) } }
     $f = ''
-    foreach ($p in @(@(115, { if ($Processo.Caminho -and (Get-MDRuleStage -Id 115 -Policy $Policy) -ne 'Desligado') { Invoke-MDVaccineFile -Caminho ([string]$Processo.Caminho) -Policy $Policy -Estado $Estado } }), @(88, { Invoke-MDArchiveProcess -Processo $Processo -Policy $Policy -Estado $Estado }), @(103, { Invoke-MDSideloadProcess -Processo $Processo -Policy $Policy -Estado $Estado }), @(107, { Invoke-MDFirstRunProcess -Processo $Processo -Policy $Policy -Estado $Estado }))) {
+    foreach ($p in @(@(104, { Invoke-MDScriptCommand -Processo $Processo -Policy $Policy -Estado $Estado }), @(115, { if ($Processo.Caminho -and (Get-MDRuleStage -Id 115 -Policy $Policy) -ne 'Desligado') { Invoke-MDVaccineFile -Caminho ([string]$Processo.Caminho) -Policy $Policy -Estado $Estado } }), @(88, { Invoke-MDArchiveProcess -Processo $Processo -Policy $Policy -Estado $Estado }), @(103, { Invoke-MDSideloadProcess -Processo $Processo -Policy $Policy -Estado $Estado }), @(107, { Invoke-MDFirstRunProcess -Processo $Processo -Policy $Policy -Estado $Estado }))) {
         try { $x = [string](& $p[1]); if ($x) { $f = $x } } catch { Write-MDLog "Regra $($p[0]): $($_.Exception.Message)" }
     }
     return $f
@@ -19273,6 +19318,6 @@ Export-ModuleMember -Function @(
     'Start-MDSentinel', 'Install-MDSentinel', 'Get-MDSentinelStatus', 'Invoke-MDSentinelWatchdog', 'Get-MDConnectedIp',
     'Register-MDTask', 'Get-MDTask', 'Start-MDTask', 'Stop-MDTask', 'Unregister-MDTask', 'Repair-MDTempFolder',
     'Test-MDProgram', 'Get-MDProgram', 'Invoke-MDPeriodicTask', 'Invoke-MDSelfGuard', 'Invoke-MDPanelWatchdog', 'Restart-MDPanel', 'Set-MDPanelPause', 'Save-MDGuardFile', 'Disable-MDSelfGuard', 'Test-MDTamperCommand',
-    'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Get-MDReinforced', 'Set-MDReinforced', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret',
+    'Get-MDRule', 'Set-MDRule', 'Get-MDRuleStage', 'Get-MDReinforced', 'Set-MDReinforced', 'Get-MDMemoryHour', 'Set-MDMemoryHour', 'Test-MDRuleLowering', 'Get-MDEssentialMachine', 'Write-MDRegistro', 'Get-MDRegistro', 'Block-MDInternalMachine', 'Start-MDRuleTest', 'Update-MDRuleTest', 'Hide-MDSecret',
     'Get-MDLearningStatus', 'Get-MDRecommendation', 'Update-MDRecommendation', 'Set-MDRecommendation', 'Test-MDRecommendationLowering', 'Add-MDRuleException', 'Remove-MDRuleException', 'Set-MDUploadLimit', 'Remove-MDUploadLimit', 'Set-MDWinthorConfig', 'Get-MDWinthorConfig'
 )

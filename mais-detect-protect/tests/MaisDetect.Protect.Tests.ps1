@@ -3685,6 +3685,30 @@ Describe 'Segunda leva: vírus e invasão (101 a 107)' {
             Should -Invoke Suspend-MDProcess -Times 1 -Exactly; Should -Invoke Write-MDAlert -Times 1 -Exactly
         }
     }
+    It '104: lê o -enc e o .ps1 na abertura, porque o Windows não grava sozinho o carregador em Base64' {
+        $d = Join-Path $TestDrive 'ps'; [void](New-Item -ItemType Directory $d -Force)
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $mal = '[Reflection.Assembly]::Load([Convert]::' + 'FromBase' + '64String($a))'
+            [IO.File]::WriteAllText("$d/mau.ps1", $mal); [IO.File]::WriteAllText("$d/bom.ps1", 'Get-Date'); $script:lido = "$d/mau.ps1"; Mock Get-MDLineScript { , @($script:lido) }; Mock Get-MDQuickSignature { 'Invalida' }
+            $p = { param($n, $l, $i) [pscustomobject]@{ Nome = $n; Caminho = 'C:\Windows\powershell.exe'; Linha = $l; Pid = $i; Usuario = 'X\y' } }
+            Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File mau.ps1' 801) -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Invoke-MDScriptCommand -Processo (& $p 'notepad.exe' 'notepad mau.ps1' 802) -Policy $pol -Estado $e | Should -Be ''
+            $script:lido = "$d/bom.ps1"; Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File bom.ps1' 803) -Policy $pol -Estado $e | Should -Be ''
+            $b = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($mal)); Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' "powershell -enc $b" 804) -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Mock Get-MDQuickSignature { 'Valida' }; $script:lido = "$d/mau.ps1"; Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File mau.ps1' 805) -Policy $pol -Estado $e | Should -Be ''
+            Should -Invoke Suspend-MDProcess -Times 2 -Exactly
+        }
+    }
+    It 'todo comando que o painel usa está liberado nos dois arquivos do módulo' {
+        $m = Get-Module MaisDetect.Protect; $psd = Import-PowerShellDataFile (Join-Path $PSScriptRoot '../MaisDetect.Protect.psd1')
+        foreach ($n in $psd.FunctionsToExport) { $m.ExportedFunctions.ContainsKey($n) | Should -BeTrue -Because $n }
+    }
+    It '46: o caminho de 32 bits é o mesmo lugar, conta uma vez só' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDRegValue { if ($Chave -match 'sethc') { @{ Debugger = 'C:\x\cmd.exe' } } else { @{} } }
+            @(Test-MDLoginScreen -Estado (New-MDRuleState) | Where-Object { $_ -and $_.Jeito -eq 'Debugger' }).Count | Should -Be 1
+        }
+    }
     It '105: avisa quando abre mais, desfaz só se veio de comando escondido' {
         InModuleScope MaisDetect.Protect {
             $pol = Import-MDPolicy; $e = New-MDRuleState; $script:r = @{ Recusa = '1'; Uma = '1'; Porta = '3389'; Sombra = ''; SombraRdp = ''; Dll = 'c:\windows\system32\termsrv.dll' }; Mock Get-MDRemoteDesktopState { $script:r.Clone() }; Mock Restore-MDRemoteDesktop { $script:r[$Campo] = $Antes[$Campo]; [pscustomobject]@{ Id = 'd' } }
@@ -3780,7 +3804,7 @@ Describe 'Segunda leva: recursos (114 a 117)' {
     It 'a vigia de arquivos inclui as pastas soltas na raiz do disco do Windows, sem as do sistema' {
         InModuleScope MaisDetect.Protect {
             $z = Join-Path $env:MAISDETECT_HOME 'raiz'; foreach ($n in 'Dados', 'inetpub', 'WinThor', 'Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Users', '$Recycle.Bin', 'PerfLogs') { [void][IO.Directory]::CreateDirectory("$z/$n") }
-            $pol = Import-MDPolicy; Mock Get-CimInstance { }; Mock Test-MDCommand { $false }; $env:SystemDrive = '/nao-existe'
+            $pol = Import-MDPolicy; Mock Get-CimInstance { [pscustomobject]@{ DeviceID = 'Q:' } }; Mock Test-MDCommand { $false }; $env:SystemDrive = '/nao-existe'
             (@(Get-MDSentinelFolder -Policy $pol -Raiz $z | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) -join ',') | Should -Be 'Dados,inetpub,WinThor'
             $pol.Ransomware.VigiarTodosDiscos = $false; @(Get-MDSentinelFolder -Policy $pol -Raiz $z).Count | Should -Be 0; $env:SystemDrive = $null
         }
