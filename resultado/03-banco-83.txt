@@ -1,0 +1,9 @@
+{"Ok":true,"Mensagem":"Salvo. Vale em até 30 segundos."}
+em 5 s:
+2027-01-01T01:59:17.2103389+00:00 | R83 | Regra | Critico | Pausou o programa | Mexe mexendo em arquivo de banco ou backup: C:\Dados\base.mdf. Programa: C:\ProgramData\mexe.exe. Ele nunca tinha mexido nesse tipo de arquivo aqui. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+mexe.exe 6604: PAUSADO
+== trocar o nome
+em 5 s:
+2027-01-01T01:59:22.5767162+00:00 | R83 | Regra | Critico | Avisou | Arquivo de banco ou backup trocou de nome: C:\Dados\outra.mdf virou outra.mdf.a8k3. Não deu para ver qual programa fez isso.
+== uso normal: copia do banco com o proprio Windows
+        1 file(s) copied.
