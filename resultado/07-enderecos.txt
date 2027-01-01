@@ -1,0 +1,18 @@
+25
+
+
+Namespace   : .c3pool.org
+NameServers : 192.0.2.1
+
+Namespace   : .minexmr.com
+NameServers : 192.0.2.1
+
+
+
+pool.nanopool.org -> No such host is known
+  12 s
+github.com -> 4.149.173.80
+  0 s
+em 53 s:
+2027-01-01T01:14:52.6284768+00:00 | R112 | Regra | Alerta | Avisou | Algum programa desta máquina procurou um endereço de mineração: pool.nanopool.org. O endereço está bloqueado. O Windows não diz qual programa foi; a vigia de mineração examina todos a cada minuto.
+1014 Name resolution for the name pool.nanopool.org timed out after none of the configured DNS servers responded. | pool.nanopool.org ; 128 ; 2 ; 0 ; 0 ; 0 ; 168 ; 63 ; 129 ; 16 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0

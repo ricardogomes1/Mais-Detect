@@ -1,0 +1,42 @@
+
+Id           Tipo              Alvo                             Motivo                                                                                     
+--           ----              ----                             ------                                                                                     
+2657d9162e94 Reforco           LinhaComandoNoEvento             Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".             
+d72cd45396ad Canario           8 arquivos-isca                  Detecção de ransomware por arquivos-isca                                                   
+2ab8c7a0fa89 TarefaAgendada    \MaisDetect\Protecao forca bruta Modo automático de força bruta a cada 5 min                                                
+87491af2392a TarefaAgendada    \MaisDetect\Protecao sentinela   Sentinela: monitor contínuo de força bruta e criptografia em massa                         
+6476cf35550f ProcessoSuspenso  boleto.pdf (7232)                Regra 97: programa disfarçado de documento: C:\md\boleto.pdf.exe                           
+1f4d049619dd ProcessoSuspenso  svchost (6824)                   Regra 96: programa com nome do Windows rodando de outra pasta: C:\ProgramData\svchost.exe  
+ce0362cec977 ProcessoSuspenso  gmer (1860)                      Regra 82: programa feito para derrubar o antivírus: gmer.exe                               
+aebf16fa8ed3 ProcessoSuspenso  wf77 (7684)                      Regra 95: o powershell está rodando com outro nome: C:\md\wf77.exe                         
+ccf1710a4caf ProcessoSuspenso  foto.jpg (1396)                  Regra 97: programa rodando com extensão .jpg: C:\md\foto.jpg                               
+7048ab1decaf Reforco           AnonimoForaDeTodos               Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.                     
+3fb2c752b71b Reforco           SenhaVaziaSoLocal                Conta com senha vazia só entra no próprio teclado do servidor.                             
+b2d65be98757 ItemInicializacao \TesteInvisivel                  Regra 98: tarefa escondida                                                                 
+0b8fc1f78a5f ProcessoSuspenso  R1 (9036)                        Regra 111: programa rodando de dentro da Lixeira: C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe
+738649b0f245 ItemInicializacao mdteste (driver)                 Regra 81: driver malicioso mdteste                                                         
+dbd4dcb9ef87 ItemInicializacao Debugger                         Regra 46: sethc.exe da tela de login                                                       
+2623f7c15c0f ItemInicializacao Depurador: C:\md\dorme.exe       Regra 99: Depurador, carrega um arquivo sem assinatura: C:\md\dorme.exe                    
+9fc400ae095e Quarentena        C:\ProgramData\TesteFam\novo.exe Família conhecida: Multi_Ransomware_Akira_21842eb3                                         
+
+
+desfaz ItemInicializacao \TesteInvisivel: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao mdteste (driver): {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao Debugger: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao Depurador: C:\md\dorme.exe: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz Quarentena C:\ProgramData\TesteFam\novo.exe: {"Ok":true,"Mensagem":"Desfeita."}
+
+TaskName       State
+--------       -----
+TesteInvisivel Ready
+TesteNormal    Ready
+
+
+start: 3
+
+
+Debugger : C:\Windows\System32\cmd.exe
+
+
+
+existe  C:\ProgramData\TesteFam\novo.exe

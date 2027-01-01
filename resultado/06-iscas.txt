@@ -1,0 +1,22 @@
+
+FullName                               Attributes Length
+--------                               ---------- ------
+C:\!maisdetect-nao-apagar.docx    Hidden, Archive  32768
+C:\zzz-maisdetect-nao-apagar.xlsx Hidden, Archive  32768
+D:\!maisdetect-nao-apagar.docx    Hidden, Archive  32768
+D:\zzz-maisdetect-nao-apagar.xlsx Hidden, Archive  32768
+
+
+em 61 s:
+2027-01-01T01:10:51.9269461+00:00 | R109 | Regra | Alerta | Avisou | Arquivo-isca apagado: C:\!maisdetect-nao-apagar.docx. Pode ter sido alguém arrumando a pasta. O arquivo foi colocado de novo.
+existe  C:\!maisdetect-nao-apagar.docx
+== mudar em Observar
+
+  Ok Mensagem                       
+  -- --------                       
+True Salvo. Vale em até 30 segundos.
+em 5 s:
+2027-01-01T01:11:40.2156008+00:00 | R109 | Ransomware | Critico | Só observou | Arquivo-isca alterado na raiz de disco ou compartilhamento: D:\zzz-maisdetect-nao-apagar.xlsx. Regra em Observar: nada foi isolado nem fechado, confira a máquina agora.
+True Salvo. Vale em até 30 segundos.
+
+

@@ -1,0 +1,16 @@
+90: 1524
+90 (rotina, so aviso): 5640
+SUCCESS: The scheduled task "TesteInvisivel" has successfully been created.
+SUCCESS: The scheduled task "TesteNormal" has successfully been created.
+SUCCESS: The scheduled task "ApagaSD" has successfully been created.
+SUCCESS: Attempted to run the scheduled task "ApagaSD".
+SD: False
+schtasks : ERROR: The system cannot find the file specified.
+At D:\a\Mais-Detect\Mais-Detect\.github\testar-novas.ps1:96 char:164
++ ... ame -contains 'SD')"; schtasks /query /tn TesteInvisivel 2>&1; Get-Sc ...
++                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: The syst...file specified.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+SUCCESS: The scheduled task "ApagaSD" was successfully deleted.

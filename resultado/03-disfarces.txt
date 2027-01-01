@@ -1,0 +1,17 @@
+C:\md\boleto.pdf.exe 7232
+C:\ProgramData\svchost.exe 6824
+C:\md\gmer.exe 1860
+C:\md\visor-da-equipe.exe 7816
+foto.jpg 1396
+2027-01-01T01:07:48.5345767+00:00 | R97 | Regra | Critico | Pausou o programa | Programa rodando com extensão .jpg: C:\md\foto.jpg (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\foto.jpg" Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:48.1893628+00:00 | R95 | Regra | Critico | Pausou o programa | O powershell está rodando com outro nome: C:\md\wf77.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\wf77.exe" -NoProfile -Command Start-Sleep 900  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:47.3612869+00:00 | R82 | Regra | Critico | Pausou o programa | Programa feito para derrubar o antivírus: gmer.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\gmer.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:46.9539389+00:00 | R96 | Regra | Critico | Pausou o programa | Programa com nome do Windows rodando de outra pasta: C:\ProgramData\svchost.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\ProgramData\svchost.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:45.9683402+00:00 | R97 | Regra | Critico | Pausou o programa | Programa disfarçado de documento: C:\md\boleto.pdf.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\boleto.pdf.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+boleto.pdf.exe 7232: PAUSADO
+svchost.exe 6824: PAUSADO
+gmer.exe 1860: PAUSADO
+wf77.exe 7684: PAUSADO
+foto.jpg 1396: PAUSADO
+visor-da-equipe.exe 7816: rodando (0 de 5 paradas)
+svchost.exe 6824: PAUSADO

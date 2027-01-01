@@ -1,0 +1,269 @@
+powershell.exe 7256 cpu 69.1 s em 1671 s mem 182 MB
+powershell.exe 8148 cpu 10.7 s em 1670 s mem 199 MB
+MaisDetectReserva.exe 4308 cpu 0.1 s em 1656 s mem 21 MB
+powershell.exe 4844 cpu 122.2 s em 1648 s mem 444 MB
+{"Em":"2027-01-01T01:34:57.8658342+00:00","Limite":6,"Itens":[{"Nome":"C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\provjobd.exe3413572363","Pontos":6,"Sinais":["marcas de minerador dentro do arquivo (2)","em pasta de usuÃ¡rio ou temporÃ¡ria (1)","arquivo criado hÃ¡ menos de 24 horas (1)","sem assinatura (1)","conectado para fora (1)"]},{"Nome":"C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent","Pontos":5,"Sinais":["liga sozinho com o Windows (2)","conectado para fora (1)","em pasta de usuÃ¡rio ou temporÃ¡ria (1)","sem assinatura (1)"]},{"Nome":"c:\\$recycle.bin\\s-1-5-21-1-2-3-500\\r1.exe","Pontos":5,"Sinais":["a regra 111 avisou (2)","arquivo criado hÃ¡ menos de 24 horas (1)","em pasta de usuÃ¡rio ou temporÃ¡ria (1)","sem assinatura (1)"]},{"Nome":"C:\\md\\tarefeiro.exe","Pontos":5,"Sinais":["a regra 91 avisou (2)","arquivo criado hÃ¡ menos de 24 horas (1)","sem assinatura (1)","CPU alta hÃ¡ vÃ¡rios minutos (1)"]},{"Nome":"c:\\programdata\\svchost.exe","Pontos":5,"Sinais":["a regra 96 avisou (2)","arquivo criado hÃ¡ menos de 24 horas (1)","em pasta de usuÃ¡rio ou temporÃ¡ria (1)","sem assinatura (1)"]}]}
+== todos os avisos
+total 68
+2027-01-01T01:34:36.4404925+00:00 | R0 | Ação | Info | Desfez |  | Programa removido desfeito: C:\ProgramData\TesteFam\novo.exe.
+2027-01-01T01:34:32.3702864+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: Depurador: C:\md\dorme.exe.
+2027-01-01T01:34:28.8968651+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: Debugger.
+2027-01-01T01:34:25.7541465+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: mdteste (driver).
+2027-01-01T01:34:21.1866423+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: \TesteInvisivel.
+2027-01-01T01:30:56.6475854+00:00 | R91 | Regra | Alerta | Avisou |  | O tarefeiro.exe para de usar a CPU quando alguém abre o Gerenciador de Tarefas e volta depois: C:\md\tarefeiro.exe. O exame do arquivo não achou marca de minerador. Confira o programa; se for seu, libere em Recomendações.
+2027-01-01T01:23:36.0000000 | R0 | Recursos | Alerta | Avisou |  | Recursos: CPU no limite: Média de 90% nos últimos 5 min (limite 90%). Quem mais usa: powershell.exe 49%, tarefeiro.exe 47%, svchost.exe 2%.
+2027-01-01T01:19:53.5724846+00:00 | R79 | Regra | Alerta | Avisou |  | 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\ProgramData\svchost.exe ; C:\ProgramData\TesteFam\bom.exe ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx ; C:\inetpub\wwwroot\app\uploads\x1.exe.
+2027-01-01T01:19:51.2259218+00:00 | R110 | Regra | Critico | Retirou |  | Arquivo de família de malware conhecida: C:\ProgramData\TesteFam\novo.exe. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T01:19:51.2103034+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\ProgramData\TesteFam\novo.exe. Família conhecida: Multi_Ransomware_Akira_21842eb3
+2027-01-01T01:19:47.6563266+00:00 | R51 | Teste | Info | Só registrou |  | Teste da regra 51 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.6406136+00:00 | R39 | Teste | Info | Só registrou |  | Teste da regra 39 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.5937257+00:00 | R33 | Teste | Info | Só registrou |  | Teste da regra 33 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.5624709+00:00 | R32 | Teste | Info | Só registrou |  | Teste da regra 32 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.5312328+00:00 | R19 | Teste | Info | Só registrou |  | Teste da regra 19 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.4999825+00:00 | R18 | Teste | Info | Só registrou |  | Teste da regra 18 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.4687322+00:00 | R12 | Teste | Info | Só registrou |  | Teste da regra 12 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:19:47.4374777+00:00 | R11 | Teste | Info | Só registrou |  | Teste da regra 11 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:18:53.5460494+00:00 | R99 | Regra | Critico | Retirou |  | Esconderijo de inicialização novo (depurador): carrega um arquivo sem assinatura: C:\md\dorme.exe. Valor: C:\md\dorme.exe. Onde: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mdalvo.exe. Afeta: mdalvo.exe. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T01:17:18.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Registro Remoto em execução
+2027-01-01T01:14:54.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'mdteste': C:\md\mau.sys
+2027-01-01T01:15:50.7147920+00:00 | R46 | Regra | Critico | Desfez a troca |  | A tela de login foi adulterada: o sethc.exe abre 'C:\Windows\System32\cmd.exe'. Assim alguém abre um programa como SYSTEM sem digitar senha. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01T01:15:03.0000000 | R0 | Ação | Info | Fez |  | Modo reforçado: Modo reforçado ligado por 24 horas: as regras em Observar passam a agir.
+2027-01-01T01:14:55.9443509+00:00 | R81 | Regra | Critico | Desligou |  | Driver malicioso instalado agora nesta máquina: 'mdteste'. Arquivo: C:\md\mau.sys. Está na lista pública de drivers usados para derrubar antivírus. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+2027-01-01T01:14:55.9287200+00:00 | R0 | Regra | Alerta | Reforçou a proteção |  | Modo reforçado ligado até 02/01, 01:14: as regras em Observar passam a agir. Motivo: a regra 81 agiu (driver perigoso carregado).
+2027-01-01T01:14:52.6284768+00:00 | R112 | Regra | Alerta | Avisou |  | Algum programa desta máquina procurou um endereço de mineração: pool.nanopool.org. O endereço está bloqueado. O Windows não diz qual programa foi; a vigia de mineração examina todos a cada minuto.
+2027-01-01T01:14:01.0406485+00:00 | R109 | Configuração | Info | Configuração |  | Regra 109 (Iscas em todos os discos e compartilhamentos) mudou de Observar para Ativado.
+2027-01-01T01:11:40.2156008+00:00 | R109 | Ransomware | Critico | Só observou |  | Arquivo-isca alterado na raiz de disco ou compartilhamento: D:\zzz-maisdetect-nao-apagar.xlsx. Regra em Observar: nada foi isolado nem fechado, confira a máquina agora.
+2027-01-01T01:10:59.7170371+00:00 | R109 | Configuração | Info | Configuração |  | Regra 109 (Iscas em todos os discos e compartilhamentos) mudou de Ativado para Observar.
+2027-01-01T01:10:51.9269461+00:00 | R109 | Regra | Alerta | Avisou |  | Arquivo-isca apagado: C:\!maisdetect-nao-apagar.docx. Pode ter sido alguém arrumando a pasta. O arquivo foi colocado de novo.
+2027-01-01T01:09:43.6489215+00:00 | R111 | Regra | Alerta | Pausou o programa |  | Programa rodando de dentro da Lixeira: C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:08:49.2943123+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01T01:08:34.8563856+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe3413572363 somou 6 pontos. Sinais: marcas de minerador dentro do arquivo (2), em pasta de usuário ou temporária (1), conectado para fora (1), arquivo criado há menos de 24 horas (1), sem assinatura (1).
+2027-01-01T01:08:27.7025283+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe3413572363 (PID 7660) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe3413572363 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01T01:08:27.6712782+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: svchost.exe (PID 6824) em C:\ProgramData\svchost.exe - programa com nome do Windows rodando fora da pasta do Windows; confira. Só alerta.
+2027-01-01T01:08:06.6333292+00:00 | R112 | Regra | Info | Bloqueou |  | 25 endereços de pool de mineração deixaram de ser encontrados nesta máquina.
+2027-01-01T01:08:06.1020747+00:00 | R111 | Regra | Info | Só registrou |  | Programas não rodam mais em: C:\Users\Public\AccountPictures, C:\Users\Public\Desktop, C:\Users\Public\Documents, C:\Users\Public\Downloads, C:\Users\Public\Libraries, C:\Users\Public\Music, C:\Users\Public\Pictures, C:\Users\Public\Videos.
+2027-01-01T01:08:05.0232735+00:00 | R98 | Regra | Critico | Mostrou e desligou |  | Tarefa agendada escondida: '\TesteInvisivel' teve a permissão apagada para não aparecer na lista do Windows. Ela roda: cmd /c echo oi Agora ela aparece na lista e está desligada; para ligar, use Desfazer na aba Correções.
+2027-01-01T01:07:52.8058896+00:00 | R75 | Regra | Alerta | Avisou |  | A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01T01:07:52.7902570+00:00 | R75 | Regra | Critico | Avisou |  | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+2027-01-01T01:07:52.7590233+00:00 | R75 | Regra | Critico | Avisou |  | O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01T01:07:52.3214492+00:00 | R76 | Regra | Alerta | Avisou |  | Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01T01:07:52.1650200+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T01:07:52.1493924+00:00 | R0 | Ação | Info | Fez |  | Correção: SenhaVaziaSoLocal. Conta com senha vazia só entra no próprio teclado do servidor.
+2027-01-01T01:07:52.1025073+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T01:07:52.0868896+00:00 | R0 | Ação | Info | Fez |  | Correção: AnonimoForaDeTodos. Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.
+2027-01-01T01:07:52.0087692+00:00 | R74 | Regra | Alerta | Avisou |  | Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01T01:07:51.3362905+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2027-01-01T01:07:48.5345767+00:00 | R97 | Regra | Critico | Pausou o programa |  | Programa rodando com extensão .jpg: C:\md\foto.jpg (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\foto.jpg" Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:48.1893628+00:00 | R95 | Regra | Critico | Pausou o programa |  | O powershell está rodando com outro nome: C:\md\wf77.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\wf77.exe" -NoProfile -Command Start-Sleep 900  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:47.3612869+00:00 | R82 | Regra | Critico | Pausou o programa |  | Programa feito para derrubar o antivírus: gmer.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\gmer.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:46.9539389+00:00 | R96 | Regra | Critico | Pausou o programa |  | Programa com nome do Windows rodando de outra pasta: C:\ProgramData\svchost.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\ProgramData\svchost.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:45.9683402+00:00 | R97 | Regra | Critico | Pausou o programa |  | Programa disfarçado de documento: C:\md\boleto.pdf.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\boleto.pdf.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:07:31.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2027-01-01T01:07:29.1488262+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T01:07:28.6359858+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T01:07:26.7059221+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2027-01-01T01:07:26.0629147+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2027-01-01T01:07:23.0000000 | R0 | Ação | Info | Fez |  | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'Teste', rede liberada: 172.24.96.0/20, 10.1.0.0/20).
+2027-01-01T01:07:16.7393685+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T01:07:15.8443373+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 8 arquivos-isca. Detecção de ransomware por arquivos-isca
+2027-01-01T01:07:15.7533391+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2027-01-01T01:07:15.7027064+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T01:02:34.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2027-01-01T01:03:22.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2027-01-01T01:03:54.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+2027-01-01T01:05:03.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\comum' adicionado ao grupo 'Users' por 'runneradmin'.
+2027-01-01T01:05:03.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'comum' criada por 'runneradmin'.
+== logs
+--- C:\ProgramData\MaisDetect\auto.log
+2027-01-01 01:07:01 Nome no Gerenciador de Tarefas: o MaisDetect.exe não está na pasta. O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma.
+2027-01-01 01:07:12 Instalando a proteção: módulo 0.27.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 01:07:12 Instalação: conferir a configuração.
+2027-01-01 01:07:12 Instalação: ler a configuração.
+2027-01-01 01:07:12 Instalação: retirar infecção do site.
+2027-01-01 01:07:12 Instalação: preparar o monitor.
+2027-01-01 01:07:13 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.30B57CAAB4FD6B02.dll
+2027-01-01 01:07:13 Instalação: remover tarefas antigas.
+2027-01-01 01:07:14 Instalação: conferir os IPs bloqueados.
+2027-01-01 01:07:15 Instalação: gravar a configuração.
+2027-01-01 01:07:15 Instalação: tarefa de força bruta.
+2027-01-01 01:07:15 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 01:07:15 Instalação: monitor em segundo plano.
+2027-01-01 01:07:15 Componente nativo pronto para a Sentinela.
+2027-01-01 01:07:18 Vigia: Sentinela estava 'Ready'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2027-01-01 01:07:19 Instalação: serviço de vigia.
+2027-01-01 01:07:21 Sentinela v0.27.0 iniciada (modo nativo): 48 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\image, C:\ghcup, C:\Julia, C:\Users, C:\vcpkg, C:\tools, C:\msys64, C:\shells, C:\Modules, C:\mingw64, C:\mingw32, C:\Android, C:\inetpub, C:\selenium, C:\rtools45, C:\Packages, C:\azureCli, C:\Miniconda, C:\aliyun-cli, C:\PostgreSQL, C:\Strawberry, C:\WindowsAzure, C:\azureDevOpsCli, C:\actions-runner, C:\hostedtoolcache, C:\cobertura-2.1.1, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 01:07:21 Autoproteção: serviço de vigia ligado.
+2027-01-01 01:07:21 Proteção instalada para o cliente 'Teste' (lista liberada: 172.24.96.0/20, 10.1.0.0/20).
+2027-01-01 01:07:23 Instalando a proteção: módulo 0.27.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 01:07:23 Instalação: conferir a configuração.
+2027-01-01 01:07:23 Instalação: ler a configuração.
+2027-01-01 01:07:23 Instalação: retirar infecção do site.
+2027-01-01 01:07:24 Instalação: preparar o monitor.
+2027-01-01 01:07:24 Instalação: remover tarefas antigas.
+2027-01-01 01:07:27 Instalação: conferir os IPs bloqueados.
+2027-01-01 01:07:28 Instalação: gravar a configuração.
+2027-01-01 01:07:28 Instalação: tarefa de força bruta.
+2027-01-01 01:07:28 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 01:07:28 Instalação: monitor em segundo plano.
+2027-01-01 01:07:28 Componente nativo pronto para a Sentinela.
+2027-01-01 01:07:29 Instalação: serviço de vigia.
+2027-01-01 01:07:29 Autoproteção: serviço de vigia ligado.
+2027-01-01 01:07:29 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2027-01-01 01:07:31 Sentinela v0.27.0 iniciada (modo nativo): 48 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\image, C:\ghcup, C:\Julia, C:\Users, C:\vcpkg, C:\tools, C:\msys64, C:\shells, C:\Modules, C:\mingw64, C:\mingw32, C:\Android, C:\inetpub, C:\selenium, C:\rtools45, C:\Packages, C:\azureCli, C:\Miniconda, C:\aliyun-cli, C:\PostgreSQL, C:\Strawberry, C:\WindowsAzure, C:\azureDevOpsCli, C:\actions-runner, C:\hostedtoolcache, C:\cobertura-2.1.1, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 01:07:46 ALERTA [Critico] Regra - Programa disfarçado de documento: C:\md\boleto.pdf.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\boleto.pdf.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:07:46 ALERTA [Critico] Regra - Programa com nome do Windows rodando de outra pasta: C:\ProgramData\svchost.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\ProgramData\svchost.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:07:47 ALERTA [Critico] Regra - Programa feito para derrubar o antivírus: gmer.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\gmer.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:07:48 ALERTA [Critico] Regra - O powershell está rodando com outro nome: C:\md\wf77.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\wf77.exe" -NoProfile -Command Start-Sleep 900  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:07:48 ALERTA [Critico] Regra - Programa rodando com extensão .jpg: C:\md\foto.jpg (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\foto.jpg" Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:07:52 ALERTA [Alerta] Regra - Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01 01:07:52 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 01:07:52 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 01:07:52 ALERTA [Alerta] Regra - Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01 01:07:52 ALERTA [Critico] Regra - O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01 01:07:52 ALERTA [Critico] Regra - Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+2027-01-01 01:07:52 ALERTA [Alerta] Regra - A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01 01:08:05 ALERTA [Critico] Regra - Tarefa agendada escondida: '\TesteInvisivel' teve a permissão apagada para não aparecer na lista do Windows. Ela roda: cmd /c echo oi Agora ela aparece na lista e está desligada; para ligar, use Desfazer na aba Correções.
+2027-01-01 01:08:27 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: svchost.exe (PID 6824) em C:\ProgramData\svchost.exe - programa com nome do Windows rodando fora da pasta do Windows; confira. Só alerta.
+2027-01-01 01:08:27 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe3413572363 (PID 7660) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe3413572363 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01 01:08:35 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2027-01-01 01:08:35 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2027-01-01 01:08:35 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2027-01-01 01:08:35 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 01:08:35 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2027-01-01 01:08:35 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2027-01-01 01:08:35 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2027-01-01 01:08:35 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2027-01-01 01:08:35 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 01:08:49 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01 01:08:51 Regra 113: cópia de sombra feita em C:\.
+2027-01-01 01:09:43 ALERTA [Alerta] Regra - Programa rodando de dentro da Lixeira: C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:09:51 Regra 113: cópia de sombra feita em D:\.
+2027-01-01 01:10:51 ALERTA [Alerta] Regra - Arquivo-isca apagado: C:\!maisdetect-nao-apagar.docx. Pode ter sido alguém arrumando a pasta. O arquivo foi colocado de novo.
+2027-01-01 01:10:59 Regra 109 (Iscas em todos os discos e compartilhamentos): Ativado -> Observar.
+2027-01-01 01:11:09 Sentinela: política relida.
+2027-01-01 01:11:40 ALERTA [Critico] Ransomware - Arquivo-isca alterado na raiz de disco ou compartilhamento: D:\zzz-maisdetect-nao-apagar.xlsx. Regra em Observar: nada foi isolado nem fechado, confira a máquina agora.
+2027-01-01 01:14:01 Regra 109 (Iscas em todos os discos e compartilhamentos): Observar -> Ativado.
+2027-01-01 01:14:10 Sentinela: política relida.
+2027-01-01 01:14:52 ALERTA [Alerta] Regra - Algum programa desta máquina procurou um endereço de mineração: pool.nanopool.org. O endereço está bloqueado. O Windows não diz qual programa foi; a vigia de mineração examina todos a cada minuto.
+2027-01-01 01:14:55 ALERTA [Alerta] Regra - Modo reforçado ligado até 02/01, 01:14: as regras em Observar passam a agir. Motivo: a regra 81 agiu (driver perigoso carregado).
+2027-01-01 01:14:55 Modo reforçado ligado até 02/01, 01:14: as regras em Observar passam a agir. Motivo: a regra 81 agiu (driver perigoso carregado).
+2027-01-01 01:14:55 ALERTA [Critico] Regra - Driver malicioso instalado agora nesta máquina: 'mdteste'. Arquivo: C:\md\mau.sys. Está na lista pública de drivers usados para derrubar antivírus. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+2027-01-01 01:15:50 ALERTA [Critico] Regra - A tela de login foi adulterada: o sethc.exe abre 'C:\Windows\System32\cmd.exe'. Assim alguém abre um programa como SYSTEM sem digitar senha. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01 01:18:53 ALERTA [Critico] Regra - Esconderijo de inicialização novo (depurador): carrega um arquivo sem assinatura: C:\md\dorme.exe. Valor: C:\md\dorme.exe. Onde: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mdalvo.exe. Afeta: mdalvo.exe. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 01:19:46 Teste das regras iniciado pelo painel.
+2027-01-01 01:19:50 Teste das regras: 1 = Pego; 2 = Pego; 3 = Pego; 81 = Pego; 82 = Pego; 83 = Pego; 85 = Pego; 90 = Pego; 91 = Pego; 95 = Pego; 96 = Pego; 97 = Pego; 99 = Pego; 100 = Pego; 101 = Pego; 102 = Pego; 104 = Pego; 108 = Pego; 110 = Pego; 111 = Pego; 117 = Pego; 98 = Pego; 109 = Pego; 112 = Pego; 113 = Pego; 11 = Pego; 12 = Pego; 18 = Pego; 19 = Pego; 32 = Pego; 33 = Pego; 39 = Pego; 51 = Pego.
+2027-01-01 01:19:51 ALERTA [Critico] Regra - Arquivo de família de malware conhecida: C:\ProgramData\TesteFam\novo.exe. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 01:19:53 ALERTA [Alerta] Regra - 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\ProgramData\svchost.exe ; C:\ProgramData\TesteFam\bom.exe ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx ; C:\inetpub\wwwroot\app\uploads\x1.exe.
+2027-01-01 01:30:56 ALERTA [Alerta] Regra - O tarefeiro.exe para de usar a CPU quando alguém abre o Gerenciador de Tarefas e volta depois: C:\md\tarefeiro.exe. O exame do arquivo não achou marca de minerador. Confira o programa; se for seu, libere em Recomendações.
+--- C:\ProgramData\MaisDetect\instalacao.log
+**********************
+Windows PowerShell transcript start
+Start time: 20270101010651
+Username: runnervm4wwbs\runneradmin
+RunAs User: runnervm4wwbs\runneradmin
+Configuration Name: 
+Machine: runnervm4wwbs (Microsoft Windows NT 10.0.20348.0)
+Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\a\Mais-Detect\Mais-Detect\mais-detect\MaisDetect.ps1 -Instalar
+Process ID: 6468
+PSVersion: 5.1.20348.6016
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.20348.6016
+BuildVersion: 10.0.20348.6016
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Instalando o Mais Detect 0.37.0. Não feche esta janela.
+Windows 10.0.20348.0, PowerShell 5.1.20348.6016, pasta D:\a\Mais-Detect\Mais-Detect\mais-detect
+Preparando a janela do painel...
+Versão 0.37.0 copiada.
+PS>TerminatingError(Stop-ScheduledTask): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: The system cannot find the file specified.
+"
+Iniciando o painel (pode levar até um minuto)...
+Mais Detect 0.37.0 instalado para o cliente 'Teste'. Painel: http://localhost:8787/ (atalho na Área de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+Abrindo o painel...
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe' because it does not exist."
+Painel aberto. Pode fechar esta janela.
+**********************
+Windows PowerShell transcript end
+End time: 20270101010708
+**********************
+--- C:\ProgramData\MaisDetect\maisdetect.log
+[01/01 01:07:03] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 01:07:03] Iniciando verificação rápida...
+[01/01 01:07:15] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[01/01 01:07:15] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[01/01 01:07:15] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[01/01 01:07:15] [Alerta] Conta criada: Conta 'comum' criada por 'runneradmin'.
+[01/01 01:07:15] Painel atualizado (23 KB).
+[01/01 01:07:15] Verificação concluída em 12s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:07:15] Iniciando verificação completa...
+[01/01 01:07:15] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 01:08:03] [Critico] Regra 97: Programa disfarçado de outro arquivo: Programa disfarçado de documento: C:\md\boleto.pdf.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\boleto.pdf.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 96: Processo do Windows falso: Programa com nome do Windows rodando de outra pasta: C:\ProgramData\svchost.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\ProgramData\svchost.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 82: Programa feito para derrubar o antivírus: Programa feito para derrubar o antivírus: gmer.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\gmer.exe"  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 97: Programa disfarçado de outro arquivo: Programa rodando com extensão .jpg: C:\md\foto.jpg (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\foto.jpg" Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 95: Programa do Windows com nome trocado: O powershell está rodando com outro nome: C:\md\wf77.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\wf77.exe" -NoProfile -Command Start-Sleep 900  Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 75: Porta de entrada aberta no site: O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+[01/01 01:08:03] [Critico] Regra 75: Porta de entrada aberta no site: Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+[01/01 01:08:03] [Alerta] Regra 75: Porta de entrada aberta no site: A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+[01/01 01:08:03] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 01:08:03] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 01:08:03] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 01:08:03] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 01:08:03] Painel atualizado (33 KB).
+[01/01 01:08:03] Verificação concluída em 48s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:12:15] Iniciando verificação rápida...
+[01/01 01:12:17] [Critico] Regra 98: Tarefa agendada invisível: Tarefa agendada escondida: '\TesteInvisivel' teve a permissão apagada para não aparecer na lista do Windows. Ela roda: cmd /c echo oi Agora ela aparece na lista e está desligada; para ligar, use Desfazer na aba Correções.
+[01/01 01:12:17] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: svchost.exe (PID 6824) em C:\ProgramData\svchost.exe - programa com nome do Windows rodando fora da pasta do Windows; confira. Só alerta.
+[01/01 01:12:17] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe3413572363 (PID 7660) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe3413572363 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[01/01 01:12:17] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 01:12:17] [Alerta] Regra 111: Impedir programa de rodar em mais pastas: Programa rodando de dentro da Lixeira: C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe (usuário runnervm4wwbs\runneradmin). Comando: "C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:12:17] [Alerta] Regra 109: Iscas em todos os discos e compartilhamentos: Arquivo-isca apagado: C:\!maisdetect-nao-apagar.docx. Pode ter sido alguém arrumando a pasta. O arquivo foi colocado de novo.
+[01/01 01:12:17] [Critico] Proteção: ransomware: Arquivo-isca alterado na raiz de disco ou compartilhamento: D:\zzz-maisdetect-nao-apagar.xlsx. Regra em Observar: nada foi isolado nem fechado, confira a máquina agora.
+[01/01 01:12:17] Painel atualizado (37 KB).
+[01/01 01:12:17] Verificação concluída em 2s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:17:16] Iniciando verificação rápida...
+[01/01 01:17:18] [Alerta] Regra 112: Endereços de mineração bloqueados antes: Algum programa desta máquina procurou um endereço de mineração: pool.nanopool.org. O endereço está bloqueado. O Windows não diz qual programa foi; a vigia de mineração examina todos a cada minuto.
+[01/01 01:17:18] [Alerta] Novo serviço instalado: Serviço 'mdteste': C:\md\mau.sys
+[01/01 01:17:18] [Critico] Regra 81: Driver perigoso carregado: Driver malicioso instalado agora nesta máquina: 'mdteste'. Arquivo: C:\md\mau.sys. Está na lista pública de drivers usados para derrubar antivírus. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+[01/01 01:17:18] [Alerta] Regra 0: Modo reforçado ligado até 02/01, 01:14: as regras em Observar passam a agir. Motivo: a regra 81 agiu (driver perigoso carregado).
+[01/01 01:17:18] [Critico] Regra 46: Tela de login adulterada: A tela de login foi adulterada: o sethc.exe abre 'C:\Windows\System32\cmd.exe'. Assim alguém abre um programa como SYSTEM sem digitar senha. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+[01/01 01:17:18] Painel atualizado (40 KB).
+[01/01 01:17:18] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 01:22:16] Iniciando verificação completa...
+[01/01 01:22:17] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 01:22:23] [Critico] Regra 99: Outros esconderijos de inicialização: Esconderijo de inicialização novo (depurador): carrega um arquivo sem assinatura: C:\md\dorme.exe. Valor: C:\md\dorme.exe. Onde: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mdalvo.exe. Afeta: mdalvo.exe. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 01:22:23] [Critico] Regra 110: Assinaturas YARA em todo programa novo: Arquivo de família de malware conhecida: C:\ProgramData\TesteFam\novo.exe. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 01:22:23] [Alerta] Regra 79: Rastro de uma infecção: 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\ProgramData\svchost.exe ; C:\ProgramData\TesteFam\bom.exe ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx ; C:\inetpub\wwwroot\app\uploads\x1.exe.
+[01/01 01:22:23] Painel atualizado (43 KB).
+[01/01 01:22:23] Verificação concluída em 7s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 01:27:17] Iniciando verificação rápida...
+[01/01 01:27:19] [Alerta] Recursos: CPU no limite: Média de 90% nos últimos 5 min (limite 90%). Quem mais usa: powershell.exe 49%, tarefeiro.exe 47%, svchost.exe 2%.
+[01/01 01:27:19] Painel atualizado (44 KB).
+[01/01 01:27:19] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:32:17] Iniciando verificação rápida...
+[01/01 01:32:19] [Alerta] Regra 91: Programa que some quando você olha: O tarefeiro.exe para de usar a CPU quando alguém abre o Gerenciador de Tarefas e volta depois: C:\md\tarefeiro.exe. O exame do arquivo não achou marca de minerador. Confira o programa; se for seu, libere em Recomendações.
+[01/01 01:32:19] Painel atualizado (44 KB).
+[01/01 01:32:19] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:34:22] Iniciando verificação rápida...
+[01/01 01:34:25] Painel atualizado (45 KB).
+[01/01 01:34:25] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:34:26] Iniciando verificação rápida...
+[01/01 01:34:28] Painel atualizado (45 KB).
+[01/01 01:34:28] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:34:29] Iniciando verificação rápida...
+[01/01 01:34:32] Painel atualizado (45 KB).
+[01/01 01:34:32] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:34:32] Iniciando verificação rápida...
+[01/01 01:34:35] Painel atualizado (46 KB).
+[01/01 01:34:35] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:34:37] Iniciando verificação rápida...
+[01/01 01:34:40] Painel atualizado (46 KB).
+[01/01 01:34:40] Verificação concluída em 3s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 01:39:37] Iniciando verificação completa...
+[01/01 01:39:37] Consultando o Windows Update (pode demorar alguns minutos)...

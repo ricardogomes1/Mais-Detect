@@ -1,0 +1,43 @@
+vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool
+(C) Copyright 2001-2013 Microsoft Corp.
+
+Contents of shadow copy set ID: {09d66ff9-170a-4c87-8aca-fc60d455e2e6}
+   Contained 1 shadow copies at creation time: 1/1/2027 1:08:08 AM
+      Shadow Copy ID: {ef9d2b00-df91-4570-b1cc-994efaa39334}
+         Original Volume: (C:)\\?\Volume{00d8b0dd-7e63-4aa4-a6af-4516c4cbc3a3}\
+         Shadow Copy Volume: \\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy1
+         Originating Machine: runnervm4wwbs
+         Service Machine: runnervm4wwbs
+         Provider: 'Microsoft Software Shadow Copy provider 1.0'
+         Type: ClientAccessible
+         Attributes: Persistent, Client-accessible, No auto release, No writers, Differential
+
+Contents of shadow copy set ID: {e604ba70-e5c3-47f3-8491-2d1fab1c46ad}
+   Contained 1 shadow copies at creation time: 1/1/2027 1:08:51 AM
+      Shadow Copy ID: {3a93d9f4-999e-41dc-bef1-7c26b1a3f218}
+         Original Volume: (D:)\\?\Volume{2a877c69-a141-474a-b1b9-c55cd21c5737}\
+         Shadow Copy Volume: \\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy2
+         Originating Machine: runnervm4wwbs
+         Service Machine: runnervm4wwbs
+         Provider: 'Microsoft Software Shadow Copy provider 1.0'
+         Type: ClientAccessible
+         Attributes: Persistent, Client-accessible, No auto release, No writers, Differential
+
+vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool
+(C) Copyright 2001-2013 Microsoft Corp.
+
+Shadow Copy Storage association
+   For volume: (C:)\\?\Volume{00d8b0dd-7e63-4aa4-a6af-4516c4cbc3a3}\
+   Shadow Copy Storage volume: (C:)\\?\Volume{00d8b0dd-7e63-4aa4-a6af-4516c4cbc3a3}\
+   Used Shadow Copy Storage space: 72.7 MB (0%)
+   Allocated Shadow Copy Storage space: 1.25 GB (0%)
+   Maximum Shadow Copy Storage space: 25.5 GB (10%)
+
+Shadow Copy Storage association
+   For volume: (D:)\\?\Volume{2a877c69-a141-474a-b1b9-c55cd21c5737}\
+   Shadow Copy Storage volume: (D:)\\?\Volume{2a877c69-a141-474a-b1b9-c55cd21c5737}\
+   Used Shadow Copy Storage space: 2.06 MB (0%)
+   Allocated Shadow Copy Storage space: 1.09 GB (0%)
+   Maximum Shadow Copy Storage space: 22.0 GB (10%)
+
+{"Itens":[{"Id":"{EF9D2B00-DF91-4570-B1CC-994EFAA39334}","Letra":"C:\\"},{"Id":"{3A93D9F4-999E-41DC-BEF1-7C26B1A3F218}","Letra":"D:\\"}]}
