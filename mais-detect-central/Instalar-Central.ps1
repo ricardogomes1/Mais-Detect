@@ -3,20 +3,19 @@
     Instala o Mais Detect Central para rodar sempre em segundo plano (tarefa agendada como SYSTEM).
 
 .EXAMPLE
-    .\Instalar-Central.ps1              # instala (no próprio servidor o painel abre sem senha)
-.EXAMPLE
-    .\Instalar-Central.ps1 -ComSenha    # instala e passa a pedir a senha também no próprio servidor
+    .\Instalar-Central.ps1              # instala ou atualiza (o painel sempre pede a senha)
 .EXAMPLE
     .\Instalar-Central.ps1 -Desinstalar # remove a tarefa (os dados em C:\ProgramData\MaisDetectCentral ficam)
 #>
 [CmdletBinding()]
-param([switch]$Desinstalar, [switch]$SemHttps, [switch]$ComSenha, [int]$PortaHttps = 8443, [string]$UrlPublica = '')
+param([switch]$Desinstalar, [switch]$SemHttps, [int]$PortaHttps = 8443, [string]$UrlPublica = '')
 
 # Endereço público da Central que vai dentro dos agentes gerados (IP externo do servidor da Mais Dados).
 # Para outro servidor: Instalar-Central.ps1 -UrlPublica https://OUTRO-IP:8443
 $IpPublicoPadrao = ''   # coloque aqui o IP público da sua Central, ou use -UrlPublica
 
 $NomeTarefa = 'Mais Detect Central'
+$AtalhoSenha = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Trocar senha da Mais Detect Central.lnk'
 $Raiz = $PSScriptRoot
 if (-not $Raiz) { $Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $Script = $PSCommandPath
@@ -27,7 +26,6 @@ if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Securit
     $extra = ''
     if ($Desinstalar) { $extra = ' -Desinstalar' }
     if ($SemHttps) { $extra += ' -SemHttps' }
-    if ($ComSenha) { $extra += ' -ComSenha' }
     if ($UrlPublica) { $extra += " -UrlPublica `"$UrlPublica`"" }
     if ($PortaHttps -ne 8443) { $extra += " -PortaHttps $PortaHttps" }
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$Script`"$extra"
@@ -38,10 +36,44 @@ if ($Desinstalar) {
     Stop-ScheduledTask -TaskName $NomeTarefa -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $NomeTarefa -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $env:PUBLIC 'Desktop\Mais Detect Central.url') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $AtalhoSenha -Force -ErrorAction SilentlyContinue
     Write-Host 'Mais Detect Central removido. Os dados continuam em C:\ProgramData\MaisDetectCentral.' -ForegroundColor Green
     Start-Sleep -Seconds 6
     exit 0
 }
+
+# Dados só para SYSTEM e Administradores (tem os hashes dos tokens e a senha do painel)
+$dados = Join-Path $env:ProgramData 'MaisDetectCentral'
+if (-not (Test-Path -LiteralPath $dados)) { New-Item -ItemType Directory -Path $dados -Force | Out-Null }
+& icacls.exe "$dados" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+
+$cfg = $null
+$arqCfg = Join-Path $dados 'config.json'
+if (Test-Path -LiteralPath $arqCfg) { try { $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
+if (-not $cfg) {
+    if (Test-Path -LiteralPath $arqCfg) { Copy-Item -LiteralPath $arqCfg -Destination "$arqCfg.ruim" -Force }   # não deu para ler: guarda antes de refazer
+    $cfg = New-Object psobject
+}
+# O painel sempre pede a senha, também no próprio servidor. Isto vem antes de parar a Central antiga: se desistir aqui, nada muda.
+$jaPedia = $cfg.PSObject.Properties['SenhaNoServidor'] -and [bool]$cfg.SenhaNoServidor
+$temSenha = $cfg.PSObject.Properties['SenhaHash'] -and $cfg.SenhaHash
+$novaSenha = -not $temSenha
+if ($temSenha -and -not $jaPedia) {
+    Write-Host 'A Central agora pede a senha do painel também neste servidor. Já existe uma senha criada nela.' -ForegroundColor Cyan
+    $resp = ''
+    try { $resp = Read-Host 'Aperte Enter para manter essa senha, ou digite N e Enter para criar outra' } catch { }
+    $novaSenha = "$resp".Trim() -like 'n*'
+}
+if ($novaSenha) {
+    $env:MD_INSTALANDO = '1'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Raiz 'Servidor-Central.ps1') -DefinirSenha
+    $saiu = $LASTEXITCODE
+    $env:MD_INSTALANDO = $null
+    if ($saiu -ne 0) { Write-Host 'Instalação cancelada: a senha não foi criada. Nada foi mudado.' -ForegroundColor Red; Start-Sleep -Seconds 8; exit 1 }
+    $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+$cfg | Add-Member NoteProperty SenhaNoServidor $true -Force
+[IO.File]::WriteAllText($arqCfg, (ConvertTo-Json -Compress -InputObject $cfg), (New-Object System.Text.UTF8Encoding($false)))
 
 $destDir = Join-Path $env:ProgramFiles 'MaisDetectCentral'
 if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
@@ -75,31 +107,6 @@ $limpPac = Join-Path (Join-Path $pacote 'mais-detect') 'limpeza'
 if (Test-Path -LiteralPath $limpPac) { Remove-Item -LiteralPath $limpPac -Recurse -Force -ErrorAction SilentlyContinue }
 if ($faltando.Count -gt 0) {
     Write-Host "Aviso: não achei $($faltando -join ', ') ao lado desta pasta. Para gerar os clientes de análise pelo painel, instale a partir do MaisDetect.zip completo." -ForegroundColor Yellow
-}
-
-# Dados só para SYSTEM e Administradores (tem os hashes dos tokens e a senha do painel)
-$dados = Join-Path $env:ProgramData 'MaisDetectCentral'
-if (-not (Test-Path -LiteralPath $dados)) { New-Item -ItemType Directory -Path $dados -Force | Out-Null }
-& icacls.exe "$dados" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-
-$cfg = $null
-$arqCfg = Join-Path $dados 'config.json'
-if (Test-Path -LiteralPath $arqCfg) { try { $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
-if (-not $cfg) {
-    if (Test-Path -LiteralPath $arqCfg) { Copy-Item -LiteralPath $arqCfg -Destination "$arqCfg.ruim" -Force }   # não deu para ler: guarda antes de refazer
-    $cfg = New-Object psobject
-}
-# No próprio servidor o painel abre sem senha. Com -ComSenha, ou se o painel foi aberto para a internet, a senha é obrigatória.
-$jaPedia = $cfg.PSObject.Properties['SenhaNoServidor'] -and [bool]$cfg.SenhaNoServidor
-$comSenhaAqui = [bool]$ComSenha -or $jaPedia
-$cfg | Add-Member NoteProperty SenhaNoServidor $comSenhaAqui -Force
-[IO.File]::WriteAllText($arqCfg, (ConvertTo-Json -Compress -InputObject $cfg), (New-Object System.Text.UTF8Encoding($false)))
-$naInternet = $cfg.PSObject.Properties['PainelNaInternet'] -and [bool]$cfg.PainelNaInternet
-$temSenha = $cfg.PSObject.Properties['SenhaHash'] -and $cfg.SenhaHash
-if (($comSenhaAqui -or $naInternet) -and -not $temSenha) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $servidor -DefinirSenha
-    if ($LASTEXITCODE -ne 0) { Write-Host 'Instalação cancelada: a senha não foi definida.' -ForegroundColor Red; Start-Sleep -Seconds 8; exit 1 }
-    $cfg = Get-Content -LiteralPath $arqCfg -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
 # ---- HTTPS direto pelo IP público (padrão: porta 8443). Certificado próprio; os clientes de análise conferem o pin.
@@ -168,6 +175,12 @@ Start-ScheduledTask -TaskName $NomeTarefa -ErrorAction Stop
 
 $url = "http://localhost:$porta/"
 "[InternetShortcut]`r`nURL=$url`r`n" | Set-Content -Path (Join-Path $env:PUBLIC 'Desktop\Mais Detect Central.url') -Encoding ASCII
+try {
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($AtalhoSenha)
+    $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$servidor`" -DefinirSenha"
+    $lnk.Save()
+} catch { Write-Host "Não consegui criar o atalho de trocar a senha: $($_.Exception.Message)" -ForegroundColor Yellow }
 Write-Host "Mais Detect Central instalado. Painel: $url (atalho na Área de Trabalho)." -ForegroundColor Green
 Write-Host 'No painel, use "Baixar agente de análise" (Windows ou Linux) e rode o arquivo na máquina do cliente.' -ForegroundColor Cyan
 Start-Sleep -Seconds 4

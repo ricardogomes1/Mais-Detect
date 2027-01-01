@@ -79,10 +79,10 @@ public partial class Painel {
     async void ConfirmarProtecao(bool inst) {
         string rede = string.Join(", ", Partes(fp.Rede));
         if (!Dialogo.Confirmar(this, inst ? "Salvar as alterações?" : "Confirmar a instalação?", "Vai criar tarefas agendadas como SYSTEM que bloqueiam IPs de força bruta sem perguntar, e ligar a auditoria de falhas de logon." + (fp.Listas ? " Redes de atacantes conhecidos também serão bloqueadas." : "") + (fp.Ransom ? " Com sinal de ransomware, o programa suspeito é fechado e excluído (ou suspenso, na dúvida) e a máquina fica isolada na rede até você desfazer aqui." : "") + (fp.Miner ? " Minerador de criptomoeda é fechado e excluído sem perguntar." : "") + " O que for excluído fica guardado por alguns dias para restaurar em caso de engano.\n\nRede liberada: " + (rede == "" ? "nenhuma" : rede) + ".", inst ? "Sim, salvar" : "Sim, instalar")) return;
-        protOcup = true; protMsg = new Msg("in", "Instalando a proteção...", "Pode levar até 3 minutos."); Render();
+        protOcup = true; protMsg = new Msg("in", "Instalando a proteção...", "Pode levar até 3 minutos."); Render(); string etapa = "";
         var r = await Post("api/protecao/instalar", new Obj().P("ClientName", fp.Nome).P("ClientId", fp.Id).P("Allowlist", Partes(fp.Rede)).P("IntervaloMinutos", fp.Int).P("SemListas", !fp.Listas).P("SemRansomware", !fp.Ransom).P("SemMineracao", !fp.Miner)); int sem = 0;
         while (r["Ok"].B && r["Andamento"].B) {
-            await Task.Delay(2000); try { var x = await Get("api/protecao/instalacao"); sem = 0; if (!x["Andamento"].B) r = x; }
+            await Task.Delay(2000); try { var x = await Get("api/protecao/instalacao"); sem = 0; if (!x["Andamento"].B) r = x; else if (x["Mensagem"].S != "" && x["Mensagem"].S != etapa) { etapa = x["Mensagem"].S; protMsg = new Msg("in", "Instalando a proteção...", etapa + ". Pode levar alguns minutos."); Render(); } }
             catch { if (++sem >= 20) r = new J(new Obj().P("Ok", false).P("Mensagem", "O Mais Detect parou de responder durante a instalação. Veja o arquivo auto.log em C:\\ProgramData\\MaisDetect.")); }
         }
         protMsg = r["Ok"].B ? new Msg("ok", "Proteção instalada", "Ela já está rodando em segundo plano." + (r["Mensagem"].S.StartsWith("Ficou") ? "\n" + r["Mensagem"].S : "")) : new Msg("er", "Não foi possível instalar", r["Mensagem"].S);

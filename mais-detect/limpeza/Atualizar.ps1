@@ -6,7 +6,7 @@
   Baixa so dados (regras YARA, hashes e extensoes), nunca programas. Os arquivos atuais so sao trocados
   se tudo for baixado e as regras compilarem.
 #>
-param([string]$Origem)
+param([string]$Origem, [switch]$Conferir)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'   # no PowerShell 5.1 a barra de progresso deixa o download muito lento
 $base = $PSScriptRoot; $dados = Join-Path $base 'dados'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('lm_' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($tmp)
@@ -83,6 +83,18 @@ try {
     # --- confere antes de trocar
     $yc = if ($env:OS -eq 'Windows_NT') { Join-Path $base 'bin/yarac64.exe' } else { 'yarac' }
     foreach ($y in 'arquivos', 'memoria') { & $yc -w (Join-Path $novo "yara/$y.yar") (Join-Path $tmp "$y.yarc"); if ($LASTEXITCODE) { throw "as regras $y nao compilaram; nada foi trocado" } }
+    if ($Conferir) {
+        # regra nova que acusa programa do proprio Windows nao entra
+        $yx = Join-Path $base 'bin/yara64.exe'; $ls = Join-Path $tmp 'conferir.txt'
+        $l = @(Get-ChildItem "$env:windir\System32\*.exe", "$env:windir\System32\WindowsPowerShell\v1.0\*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 20MB } | Select-Object -First 700 | ForEach-Object { $_.FullName })
+        if ($l.Count -lt 50) { throw 'poucos programas do Windows para conferir; nada foi trocado' }
+        [IO.File]::WriteAllText($ls, (($l -join "`n") + "`n"), (New-Object Text.UnicodeEncoding $false, $false))
+        $ErrorActionPreference = 'Continue'   # no PowerShell 5.1, aviso do YARA com 'Stop' vira erro
+        $acusou = @(& $yx -C -w -N -p 2 -a 30 --scan-list (Join-Path $tmp 'arquivos.yarc') $ls 2>$null | Where-Object { $_ -match '^\w+ .+\.exe$' -and $_ -notmatch '(?i)_(Hacktool|Generic|Virus|PUA)_|_Generic_Threat' })
+        $cod = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+        if ($cod) { throw "a conferencia das regras novas falhou ($cod); nada foi trocado" }
+        if ($acusou.Count) { throw "as regras novas acusam programas do Windows; nada foi trocado: $(@($acusou | Select-Object -First 3) -join ' ; ')" }
+    }
     [void][IO.Directory]::CreateDirectory((Join-Path $dados 'yara'))
     Copy-Item (Join-Path $novo '*') $dados -Recurse -Force
     [IO.File]::WriteAllText((Join-Path $dados 'atualizado-em.txt'), (Get-Date -Format 'yyyy-MM-dd'))

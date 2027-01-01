@@ -54,12 +54,19 @@ try {
     $sal = 'EXyur+RUMrOrxPnsasbXtA=='
     $hash = 'ZOkwH/ljig1klkxD9okfZVnPKDbBh9ZWOnyXKAKDNUE='
     $ok = $false
-    for ($t = 1; $t -le 3 -and -not $ok; $t++) {
-        $seg = Read-Host 'Senha para desinstalar' -AsSecureString
-        $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList ((New-Object System.Net.NetworkCredential('', $seg)).Password), ([Convert]::FromBase64String($sal)), 200000
-        $ok = ([Convert]::ToBase64String($kdf.GetBytes(32)) -ceq $hash)
-        $kdf.Dispose()
-        if (-not $ok) { Write-Host 'Senha incorreta.' -ForegroundColor Red; Start-Sleep -Seconds 2 }
+    $ver = $false
+    for ($t = 1; $t -le 5 -and -not $ok; $t++) {
+        if ($t -gt 1 -and -not $ver) { $ver = ((Read-Host 'Mostrar a senha enquanto digita? [s/N]').Trim() -in 's', 'sim') }
+        if ($ver) { $txt = [string](Read-Host 'Senha para desinstalar (visível)') }
+        else { $txt = (New-Object System.Net.NetworkCredential('', (Read-Host 'Senha para desinstalar' -AsSecureString))).Password }
+        # Senha colada costuma trazer espaço, fim de linha ou um caractere invisível
+        foreach ($s in $txt, ($txt -replace '[\p{C}]', '').Trim()) {
+            if ($ok -or -not $s) { continue }
+            $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $s, ([Convert]::FromBase64String($sal)), 200000
+            $ok = ([Convert]::ToBase64String($kdf.GetBytes(32)) -ceq $hash)
+            $kdf.Dispose()
+        }
+        if (-not $ok) { Write-Host "Senha incorreta (tentativa $t de 5). Confira Caps Lock e Num Lock. Para colar, use o botão direito do mouse." -ForegroundColor Red; Start-Sleep -Seconds 2 }
     }
     if (-not $ok) { Write-Host 'Nada foi alterado.' -ForegroundColor Yellow; return }
 

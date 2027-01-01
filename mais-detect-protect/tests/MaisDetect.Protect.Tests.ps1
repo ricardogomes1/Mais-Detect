@@ -1145,10 +1145,10 @@ Describe 'Listas prontas e reputação' {
 Describe 'Regras: estágios' {
     BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); New-Item -ItemType Directory $env:MAISDETECT_HOME | Out-Null }
 
-    It 'tem 69 regras numeradas em ordem e só as combinadas com o Ricardo vêm em Observar' {
+    It 'as regras vêm em ordem de número e só as combinadas vêm em Observar' {
         $r = @(Get-MDRule)
-        ($r.Id -join ',') | Should -Be ((1..69) -join ',')
-        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49,52,53,54,56,57,58,59,61,62,63,64,67,68,69'
+        ($r.Id -join ',') | Should -Be (@(1..117) -join ',')
+        (@($r | Where-Object Estagio -eq 'Observar').Id -join ',') | Should -Be '9,10,12,17,18,19,33,34,35,39,40,42,43,44,47,49,52,53,54,56,57,58,59,61,62,63,64,67,68,69,83,84,85,86,88,89,92,93,94,99,101,102,103,104,105,106,107'
         @($r | Where-Object Estagio -eq 'Desligado').Count | Should -Be 0
     }
     It 'política antiga, sem Regras, usa o padrão' {
@@ -1167,7 +1167,7 @@ Describe 'Regras: estágios' {
         @(Get-MDRule | Where-Object Id -eq 7)[0].Em30Dias | Should -Be 0
     }
     It 'recusa regra, estágio e máquina essencial inválidos' {
-        { Set-MDRule -Estagios @{ 99 = 'Ativado' } -Confirm:$false } | Should -Throw
+        { Set-MDRule -Estagios @{ 999 = 'Ativado' } -Confirm:$false } | Should -Throw
         { Set-MDRule -Estagios @{ 1 = 'Talvez' } -Confirm:$false } | Should -Throw
         { Set-MDRule -Essenciais 'abc' -Confirm:$false } | Should -Throw
         { Set-MDRule -Essenciais '10.0.0.0/8' -Confirm:$false } | Should -Throw
@@ -2141,6 +2141,26 @@ Describe 'Envio ao SOC' {
             Get-MDSocCheckCode 'ABC' ('mdm_' + 'a' * 64) | Should -Be 'JFGI-KKJ2'
         }
     }
+    It 'O codigo de conferencia continua a vista depois de o SOC aceitar' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDSocConfigPath { Join-Path $TestDrive 'soc-envio.json' }
+            [IO.File]::WriteAllText((Join-Path $TestDrive 'soc-envio.json'), '{"Url":"https://10.0.0.1:9443","Cliente":"X","Aguardando":false,"Codigo":"JFGI-KKJ2"}')
+            $s = Get-MDSocStatus
+            $s.Codigo | Should -Be 'JFGI-KKJ2'; $s.Aguardando | Should -BeFalse
+        }
+    }
+    It 'Arquivo que e a propria trava: marca para sair uma vez, solta e confere' {
+        InModuleScope MaisDetect.Protect {
+            $script:MDRegistroPasta = ''
+            $a = Join-Path $TestDrive 'preso.tmp'; [IO.File]::WriteAllText($a, 'x')
+            $t = New-Object IO.FileStream($a, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            $script:some = 0
+            Mock Remove-Item { $script:some++ } -ParameterFilter { $LiteralPath -eq $a }
+            Mock Test-Path { $t.CanRead } -ParameterFilter { $LiteralPath -eq $a }
+            (Move-MDFileToQuarantine -Caminho $a -Dias 0 -SemMemoria -SemReinicio -Trava $t).Removido | Should -BeTrue
+            $script:some | Should -Be 1
+        }
+    }
     It 'Recusa endereco sem HTTPS, codigo cortado e falta da impressao digital' {
         { Connect-MDSoc -Url 'http://10.0.0.1:9443' -Codigo ('mds_' + '0' * 48) -Pin ('A' * 64) } | Should -Throw '*https*'
         { Connect-MDSoc -Url 'https://10.0.0.1:9443' -Codigo 'mds_123' -Pin ('A' * 64) } | Should -Throw '*incompleto*'
@@ -2249,8 +2269,8 @@ Describe 'Winthor, Oracle, compartilhamentos e rede (59 a 69)' {
     }
     AfterAll { InModuleScope MaisDetect.Protect { $script:MDContasServico = $null; $script:MDEssCache = $null; Remove-Item function:Vistos, function:Avisos59, function:Idade, function:Proc -ErrorAction SilentlyContinue }; Remove-Item env:MAISDETECT_HOME -ErrorAction SilentlyContinue }
 
-    It 'catálogo: 69 regras, só a 60, a 65 e a 66 ativadas entre as novas' {
-        InModuleScope MaisDetect.Protect { $r = @(Get-MDRule -SemContagem); $r.Count | Should -Be 69; (@($r | Where-Object { $_.Id -ge 59 -and $_.Estagio -eq 'Ativado' } | ForEach-Object Id) -join ',') | Should -Be '60,65,66'; @($r | Where-Object { $_.Id -ge 59 -and $_.Estagio -notin 'Ativado', 'Observar' }).Count | Should -Be 0 }
+    It 'catálogo: só a 60, a 65 e a 66 ativadas entre as novas' {
+        InModuleScope MaisDetect.Protect { $r = @(Get-MDRule -SemContagem); (@($r | Where-Object { $_.Id -ge 59 -and $_.Id -le 69 -and $_.Estagio -eq 'Ativado' } | ForEach-Object Id) -join ',') | Should -Be '60,65,66'; @($r | Where-Object { $_.Id -ge 59 -and $_.Estagio -notin 'Ativado', 'Observar' }).Count | Should -Be 0 }
     }
     It 'política gravada antes ganha o grupo do Winthor' {
         InModuleScope MaisDetect.Protect { $p = Get-MDDefaultPolicy; $p.ClientId = 'x'; $p.Regras.PSObject.Properties.Remove('Winthor'); $a = Join-Path $TestDrive 'velha.json'; $p | ConvertTo-Json -Depth 8 | Set-Content $a; (Import-MDPolicy -Path $a).Regras.Winthor.De | Should -Be -1 }
@@ -2424,5 +2444,1388 @@ Describe 'Winthor, Oracle, compartilhamentos e rede (59 a 69)' {
     }
     It 'conferência do minuto e notas não dão erro sem Oracle nem Winthor' {
         InModuleScope MaisDetect.Protect { Mock Write-MDLog {}; Invoke-MDEnvironmentMinute -Policy $script:pol -Estado $script:est; Should -Invoke Write-MDLog -Times 0 -Exactly; $n = Get-MDEnvironmentNote $script:pol; $n[59] | Should -Match 'Não achei'; $n[62] | Should -Match 'não está nesta'; $n[67] | Should -Match '14 dias' }
+    }
+}
+
+Describe 'Invasão pelo IIS (70, 71 e minerador no Temp do pool)' {
+    BeforeAll {
+        InModuleScope MaisDetect.Protect {
+            function script:Proc([string]$Cam, [string]$Linha, [string]$Usuario = 'IIS APPPOOL\DefaultAppPool', [string]$Pai = 'C:\Windows\System32\cmd.exe', [string]$Logon = '0x5a1') {
+                [pscustomobject]@{ Nome = $Cam.Split('\')[-1]; Caminho = $Cam; Linha = $Linha; Usuario = $Usuario; Pai = $Pai; PaiPid = 10; Pid = 4242; LogonId = $Logon; UsuarioAlvo = '' }
+            }
+        }
+    }
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid())
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDQuickSignature { if ($Caminho -match 'Program Files|assinado') { 'Valida' } else { 'Invalida' } }
+            Mock Test-MDOwnFile { $false }
+        }
+    }
+    It 'pega o programa e os scripts do caso real' {
+        InModuleScope MaisDetect.Protect {
+            $t = 'C:\Users\DefaultAppPool\AppData\Local\Temp'
+            $h = Test-MDProcessRule -Processo (Proc "$t\wa2b4e.exe" "$t\wa2b4e.exe -c c2.json"); $h.Regra | Should -Be 70; $h.Pausar | Should -BeTrue
+            $h = Test-MDProcessRule -Processo (Proc 'C:\Windows\System32\cmd.exe' "cmd /c `"$t\rwa2b4e.cmd`""); $h.Regra | Should -Be 70; $h.Pausar | Should -BeTrue
+            $h = Test-MDProcessRule -Processo (Proc 'C:\Windows\System32\cmd.exe' "cmd.exe /c $t\wa2b4e.cmd" 'WORKGROUP\SRV$' 'C:\Windows\System32\inetsrv\w3wp.exe' '0x3e4'); $h.Regra | Should -Be 70
+            (Test-MDProcessRule -Processo (Proc 'C:\Windows\Temp\x.exe' 'x.exe' 'WORKGROUP\SRV$' 'C:\Windows\System32\cmd.exe' '0x3e4')).Regra | Should -Be 70
+        }
+    }
+    It 'não acusa o que um site legítimo faz' {
+        InModuleScope MaisDetect.Protect {
+            Test-MDProcessRule -Processo (Proc 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' 'csc.exe /noconfig /fullpaths @"C:\Windows\Temp\abc.cmdline"' 'IIS APPPOOL\Loja' 'C:\Windows\System32\inetsrv\w3wp.exe') | Should -BeNullOrEmpty
+            Test-MDProcessRule -Processo (Proc 'C:\inetpub\wwwroot\loja\bin\wkhtmltopdf.exe' 'wkhtmltopdf.exe C:\Windows\Temp\a.html C:\Windows\Temp\a.pdf' 'IIS APPPOOL\Loja' 'C:\Windows\System32\inetsrv\w3wp.exe') | Should -BeNullOrEmpty
+            Test-MDProcessRule -Processo (Proc 'C:\Users\DefaultAppPool\AppData\Local\Temp\assinado.exe' 'assinado.exe') | Should -BeNullOrEmpty
+            # instalador e usuário comum na própria pasta temporária não são o servidor do site
+            Test-MDProcessRule -Processo (Proc 'C:\Users\maria\AppData\Local\Temp\setup.exe' 'setup.exe' 'CLIENTE\maria' 'C:\Windows\explorer.exe') | Should -BeNullOrEmpty
+            Test-MDProcessRule -Processo (Proc 'C:\Windows\System32\cmd.exe' 'cmd /c C:\Users\maria\AppData\Local\Temp\a.bat' 'CLIENTE\maria' 'C:\Windows\explorer.exe') | Should -BeNullOrEmpty
+        }
+    }
+    It 'reconhece web shell' {
+        InModuleScope MaisDetect.Protect {
+            $q = [char]34
+            foreach ($c in @(
+                @('.aspx', "<%@ Page Language=${q}Jscript${q}%><%eval(Request.Item[${q}pass${q}],${q}unsafe${q});%>"),
+                @('.asp', "<%eval request(${q}cmd${q})%>"),
+                @('.asp', "<%Set s=Server.CreateObject(${q}WScript.Shell${q}) : Set r=s.Exec(${q}cmd.exe /c ${q} & Request.Form(${q}c${q}))%>"),
+                @('.aspx', "<% var p = new ProcessStartInfo(); p.FileName = ${q}cmd.exe${q}; p.Arguments = ${q}/c ${q} + Request[${q}c${q}]; Process.Start(p); %>"),
+                @('.ashx', "byte[] k = c.Request.BinaryRead(c.Request.ContentLength); Assembly.Load(Decrypt(k)).CreateInstance(${q}U${q});"),
+                @('.php', "<?php @eval(`$_POST['a']); ?>"))) {
+                Test-MDWebShellText -Texto $c[1] -Extensao $c[0] | Should -Not -BeNullOrEmpty -Because $c[1]
+            }
+        }
+    }
+    It 'não acusa página comum' {
+        InModuleScope MaisDetect.Protect {
+            $q = [char]34
+            foreach ($c in @(
+                @('.aspx', "<%# Eval(${q}Nome${q}) %> <% var id = Request.QueryString[${q}id${q}]; %>"),
+                @('.aspx', "<%# DataBinder.Eval(Container.DataItem, ${q}x${q}) %>"),
+                @('.cshtml', "@{ var id = Request[${q}id${q}]; var a = Assembly.Load(${q}Relatorios${q}); }"),
+                @('.aspx', "var p = Process.Start(Server.MapPath(${q}~/bin/gera.exe${q})); var n = Request.Form[${q}nome${q}];"),
+                @('.asp', "<% Execute(${q}x=1${q}) : nome = Request(${q}nome${q}) %>"),
+                @('.php', "<?php `$x = `$_POST['a']; `$db->exec('delete from t'); mysqli_real_escape_string(`$x); ?>"))) {
+                Test-MDWebShellText -Texto $c[1] -Extensao $c[0] | Should -BeNullOrEmpty -Because $c[1]
+            }
+        }
+    }
+    It 'web shell certeiro vai para a quarentena, uma vez, e volta com Desfazer' {
+        $raiz = Join-Path $TestDrive ('site' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $raiz 'upload') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $raiz 'ok.aspx') -Value '<%# Eval("Nome") %>'
+        Set-Content -LiteralPath (Join-Path $raiz 'upload/x.aspx') -Value '<%@ Page Language="Jscript"%><%eval(Request.Item["p"],"unsafe");%>'
+        InModuleScope MaisDetect.Protect -Parameters @{ raiz = $raiz } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            Invoke-MDWebShellMinute -Policy $pol -Estado $est -Raiz $raiz
+            $est['WebShell'].Prox = [datetime]::MinValue
+            Invoke-MDWebShellMinute -Policy $pol -Estado $est -Raiz $raiz
+            $a = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 71 })
+            $a.Count | Should -Be 1; $a[0].Mensagem | Should -Match 'x\.aspx'
+            Test-Path -LiteralPath (Join-Path $raiz 'upload/x.aspx') | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $raiz 'ok.aspx') | Should -BeTrue
+            $q = @(Get-MDAction -Status Ativa | Where-Object Tipo -eq 'Quarentena'); $q.Count | Should -Be 1
+            Undo-MDAction -Id $q[0].Id -Confirm:$false | Out-Null
+            Test-Path -LiteralPath (Join-Path $raiz 'upload/x.aspx') | Should -BeTrue
+        }
+    }
+}
+
+Describe 'Vigia de mineração: programa deixado pelo site' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDQuickSignature { 'Invalida' }; Mock Get-MDFileSignature { 'Invalida' }; Mock Get-MDPersistItem { }
+            Mock Get-MDOutboundConnection { }; Mock Get-MDPoolAddress { @{} }; Mock Test-MDWebAccount { $false }; Mock Get-MDFileMark { $null }
+        }
+    }
+    It 'com CPU alta vira prova forte; sem CPU só alerta; usuário comum não entra' {
+        InModuleScope MaisDetect.Protect {
+            $t = 'C:\Users\DefaultAppPool\AppData\Local\Temp'
+            $script:P = @(
+                [pscustomobject]@{ ProcessId = 700; Name = 'wa2b4e.exe'; ExecutablePath = "$t\wa2b4e.exe"; CommandLine = 'wa2b4e.exe'; KernelModeTime = [long]0; UserModeTime = 0 }
+                [pscustomobject]@{ ProcessId = 701; Name = 'cmd.exe'; ExecutablePath = 'C:\Windows\System32\cmd.exe'; CommandLine = "cmd /c $t\rwa2b4e.cmd"; KernelModeTime = [long]0; UserModeTime = 0 }
+                [pscustomobject]@{ ProcessId = 702; Name = 'app.exe'; ExecutablePath = 'C:\Users\maria\AppData\Local\Temp\app.exe'; CommandLine = 'app.exe'; KernelModeTime = [long]0; UserModeTime = 0 })
+            Mock Get-MDProcessTable { $script:P }
+            $pol = Get-MDDefaultPolicy; $st = New-MDMiningState
+            $x = @(Get-MDMiningScan -Estado $st -Policy $pol)
+            ($x | Where-Object Pid -eq 700).Forte | Should -BeFalse
+            ($x | Where-Object Pid -eq 701).Prova | Should -Be 'Servidor'
+            foreach ($k in 1..3) {
+                foreach ($c in @($st.Cpu.Keys)) { $st.Cpu[$c].Quando = $st.Cpu[$c].Quando.AddSeconds(-60) }; $st.Ultima = $st.Ultima.AddSeconds(-60)
+                foreach ($q in $script:P) { $q.KernelModeTime += [long](600000000 * 0.9 * [Environment]::ProcessorCount / 3) }
+                $x = @(Get-MDMiningScan -Estado $st -Policy $pol)
+            }
+            $a = $x | Where-Object Pid -eq 700; $a.Forte | Should -BeTrue; $a.Prova | Should -Be 'Servidor'
+            @($x | Where-Object { $_.Pid -eq 702 -and $_.Forte }).Count | Should -Be 0
+        }
+    }
+    It 'resposta: suspende o cmd do script sem apagar o cmd.exe' {
+        InModuleScope MaisDetect.Protect {
+            Mock Write-MDAlert { }; Mock New-NetFirewallRule { }; Mock Invoke-MDThreatRemoval { }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'a1' } }
+            Mock Get-MDRemovalDecision { [pscustomobject]@{ Remover = $false; Motivo = 'programa da pasta do Windows' } }
+            $d = [pscustomobject]@{ Pid = 999999; Nome = 'cmd.exe'; Caminho = 'C:\Windows\System32\cmd.exe'; Motivo = 'x'; Forte = $true; Ips = @(); Cpu = 1; Prova = 'Servidor' }
+            Invoke-MDMiningResponse -Deteccao $d -Policy (Get-MDDefaultPolicy) -Estado (New-MDMiningState) -Confirm:$false | Should -BeTrue
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+            Should -Invoke Invoke-MDThreatRemoval -Times 0 -Exactly
+        }
+    }
+}
+
+Describe 'Infecção do site: exclusão definitiva (72) e LockBit (73)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        $script:t = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($script:t)
+        InModuleScope MaisDetect.Protect { Mock Get-MDQuickSignature { 'Invalida' }; Mock Get-CimInstance { }; Mock Get-MDPersistItem { } }
+    }
+    It 'apaga o conjunto do caso real e deixa o resto' {
+        $mz = [byte[]](77, 90) + (New-Object byte[] 3000)
+        foreach ($n in 'wa2b4e.exe', 'wa2b4e.dat', 'w53e56.dat') { [IO.File]::WriteAllBytes((Join-Path $t $n), $mz) }
+        Set-Content (Join-Path $t 'wa2b4e.cmd') 'start wa2b4e.exe'
+        Set-Content (Join-Path $t 'rwa2b4e.cmd') 'call wa2b4e.cmd'
+        Set-Content (Join-Path $t 'wa2b4e.hb') '1'
+        Set-Content (Join-Path $t 'w53e56.cmd') 'x'
+        Set-Content (Join-Path $t 'w53e56.hb') '1'
+        Set-Content (Join-Path $t 'c2.json') '{"pools": [{"url": "http://203.0.113.5/x"}]}'
+        New-Item -ItemType File (Join-Path $t 'c046dbac.exe') | Out-Null
+        # o que não é da invasão
+        Set-Content (Join-Path $t 'relatorio.bat') 'echo ok'
+        [IO.File]::WriteAllBytes((Join-Path $t 'relatorio.exe'), $mz)
+        Set-Content (Join-Path $t 'db2024.bat') 'echo ok'
+        Set-Content (Join-Path $t 'abcdefghi.README.txt') 'http://x'
+        Set-Content (Join-Path $t 'notas.txt') 'oi'
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } { Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz $t }
+        (@(Get-ChildItem $t | ForEach-Object Name | Sort-Object) -join ',') | Should -Be 'abcdefghi.README.txt,db2024.bat,notas.txt,relatorio.bat,relatorio.exe'
+        $a = InModuleScope MaisDetect.Protect { @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 72 }) }
+        $a.Count | Should -Be 1; $a[0].Mensagem | Should -Match 'apagado de vez'; $a[0].Mensagem | Should -Match '203\.0\.113\.5'
+    }
+    It 'na pasta do pool do IIS, programa sem assinatura sai com qualquer nome' {
+        $pool = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; New-Item -ItemType Directory $pool -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $pool 'servico-qualquer.exe'), ([byte[]](77, 90) + (New-Object byte[] 3000)))
+        [IO.File]::WriteAllBytes((Join-Path $pool 'biblioteca.dll'), ([byte[]](77, 90) + (New-Object byte[] 3000)))
+        InModuleScope MaisDetect.Protect -Parameters @{ p = $pool } { Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz $p }
+        (@(Get-ChildItem $pool | ForEach-Object Name) -join ',') | Should -Be 'biblioteca.dll'
+    }
+    It 'em Observar não apaga' {
+        Set-Content (Join-Path $t 'w53e56.cmd') 'x'; Set-Content (Join-Path $t 'w53e56.hb') '1'
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } { Mock Get-MDRuleStage { 'Observar' }; Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz $t }
+        @(Get-ChildItem $t).Count | Should -Be 2
+    }
+    It 'LockBit é pausado pela senha na linha de comando' {
+        InModuleScope MaisDetect.Protect {
+            $p = [pscustomobject]@{ Nome = 'lb3.exe'; Caminho = 'C:\x\lb3.exe'; Linha = 'lb3.exe -pass 0123456789abcdef0123456789abcdef'; Usuario = 'SRV\a'; Pai = 'C:\Windows\explorer.exe'; PaiPid = 1; Pid = 99; LogonId = '0x1'; UsuarioAlvo = '' }
+            $h = Test-MDProcessRule -Processo $p; $h.Regra | Should -Be 73; $h.Pausar | Should -BeTrue
+            $p.Linha = 'app.exe -pass segredo'; Test-MDProcessRule -Processo $p | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Endereços do invasor e porta de entrada' {
+    BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME) }
+    It 'bloqueia a saída só para IP público fora da rede liberada' {
+        InModuleScope MaisDetect.Protect {
+            Mock New-NetFirewallRule { }
+            Block-MDAttackerAddress -Destino 'http://8.8.4.4/x', 'http://192.168.0.5/y', 'http://pool.exemplo.com/z', 'http://127.0.0.1/' -Policy (Import-MDPolicy)
+            Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter { ($RemoteAddress -join ',') -eq '8.8.4.4' }
+        }
+    }
+    It 'acha nos registros do IIS quem chamou o site antes do primeiro arquivo' {
+        $d = Join-Path $TestDrive ('log' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $d | Out-Null
+        $h = [datetime]::UtcNow.AddMinutes(-2).ToString('yyyy-MM-dd HH:mm:ss')
+        Set-Content (Join-Path $d 'u_ex.log') @('#Software: IIS', '#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip', "$h 10.0.0.1 POST /upload/x.aspx - 443 - 198.51.100.7", "$h 10.0.0.1 GET /index.aspx - 443 - 10.0.0.9", "2001-01-01 00:00:00 10.0.0.1 POST /velho.aspx - 443 - 1.1.1.1")
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } { Get-MDWebEntry -Quando (Get-Date) -Pasta $d | Should -Be '198.51.100.7 chamou /upload/x.aspx (1x)' }
+    }
+}
+
+Describe 'Endurecimento do IIS (74, 75, esconderijos e web shell disfarçado)' {
+    BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME); $script:d = Join-Path $TestDrive ('e' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($script:d) }
+    It 'tira a permissão de executar uma vez e devolve ao desligar' {
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            Mock Set-MDDenyExecute { }
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            Invoke-MDWebTempLock -Policy $pol -Estado $est -Raiz $d; Invoke-MDWebTempLock -Policy $pol -Estado $est -Raiz $d
+            Should -Invoke Set-MDDenyExecute -Times 1 -Exactly
+            Invoke-MDWebTempLock -Policy $pol -Estado $est -Remover
+            Should -Invoke Set-MDDenyExecute -Times 1 -Exactly -ParameterFilter { $Remover }
+        }
+    }
+    It 'no esconderijo apaga o conjunto, mas não um script de atualização' {
+        Set-Content (Join-Path $d 'w53e56.cmd') 'x'; Set-Content (Join-Path $d 'w53e56.hb') '1'
+        Set-Content (Join-Path $d 'atualiza.ps1') 'Invoke-WebRequest http://exemplo.com/a.exe -OutFile a.exe'
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            Mock Get-CimInstance { }; Mock Get-MDPersistItem { }
+            Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz (Join-Path $d 'nada') -Esconderijo $d
+        }
+        (@(Get-ChildItem $d | ForEach-Object Name) -join ',') | Should -Be 'atualiza.ps1'
+    }
+    It 'aponta pool com conta do sistema, upload que executa e chave fixa' {
+        $c = Join-Path $d 'applicationHost.config'
+        Set-Content $c '<configuration><system.applicationHost><applicationPools><add name="Loja"><processModel identityType="LocalSystem" /></add><add name="Ok"><processModel /></add></applicationPools></system.applicationHost></configuration>'
+        $site = Join-Path $d 'site'; New-Item -ItemType Directory (Join-Path $site 'uploads') -Force | Out-Null
+        Set-Content (Join-Path $site 'web.config') '<configuration><system.web><machineKey validationKey="0123456789ABCDEF0123456789ABCDEF" /></system.web></configuration>'
+        Set-Content (Join-Path $site 'uploads/a.aspx') 'x'
+        InModuleScope MaisDetect.Protect -Parameters @{ c = $c; s = $site } {
+            (@(Get-MDWebWeakness -Config $c -Raiz $s | ForEach-Object { $_.Chave.Split('|')[0] } | Sort-Object) -join ',') | Should -Be 'chave,pool,script,upload'
+        }
+    }
+    It 'web shell disfarçado e comando da memória' {
+        InModuleScope MaisDetect.Protect {
+            Test-MDWebShellText -Texto '<?php eval(base64_decode($x)); ?>' -Extensao '.php' | Should -Not -BeNullOrEmpty
+            Test-MDWebShellText -Texto '<?php $_GET["a"]($_GET["b"]); ?>' -Extensao '.php' | Should -Not -BeNullOrEmpty
+            Test-MDWebShellText -Texto '<% execute(chr(101)&chr(118)&chr(97)&chr(108)&chr(40)&x) %>' -Extensao '.asp' | Should -Not -BeNullOrEmpty
+            Test-MDWebShellText -Texto '<?php echo base64_decode($logo); ?>' -Extensao '.php' | Should -BeNullOrEmpty
+            'cmd /c cd /d "C:\inetpub\wwwroot"&whoami' | Should -Match $script:MDReconLinha
+            'cmd /c cd /d C:\app && relatorio.exe' | Should -Not -Match $script:MDReconLinha
+        }
+    }
+}
+
+Describe 'Entrada anônima e preparação de ransomware (76 e 77)' {
+    BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME); $script:d = Join-Path $TestDrive ('f' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($script:d) }
+    It 'bloqueia o anônimo de fora, em português ou inglês, e só registra o de dentro' {
+        InModuleScope MaisDetect.Protect {
+            Mock Block-MDRemoteIP { [pscustomobject]@{ Id = 'x' } }; Mock Get-MDGuestAccount { [pscustomobject]@{ Name = 'Visita'; Enabled = $false; Sid = 'S-1-5-21-1-501' } }
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            Invoke-MDAnonymousLogon -Logon @('203.0.113.9', 'LOGON ANÔNIMO', '3') -Policy $pol -Estado $est | Should -Be 'Bloqueou o IP'
+            Invoke-MDAnonymousLogon -Logon @('203.0.113.10', 'ANONYMOUS LOGON', '3') -Policy $pol -Estado $est | Should -Be 'Bloqueou o IP'
+            [void](Invoke-MDAnonymousLogon -Logon @('10.0.0.5', 'ANONYMOUS LOGON', '3') -Policy $pol -Estado $est)
+            Invoke-MDAnonymousLogon -Logon @('10.0.0.6', 'visita', '3') -Policy $pol -Estado $est | Should -Be 'Avisou'
+            Invoke-MDAnonymousLogon -Logon @('203.0.113.11', 'maria', '3') -Policy $pol -Estado $est | Should -BeNullOrEmpty
+            Should -Invoke Block-MDRemoteIP -Times 2 -Exactly
+        }
+    }
+    It 'não bloqueia endereço de fora de onde já entram contas com senha' {
+        InModuleScope MaisDetect.Protect {
+            Mock Block-MDRemoteIP { }; Mock Get-MDGuestAccount { }
+            $est = New-MDRuleState; Add-MDKnownLogon -Estado $est -Ip '203.0.113.20' -Usuario 'maria'
+            Invoke-MDAnonymousLogon -Logon @('203.0.113.20', 'ANONYMOUS LOGON', '3') -Policy (Import-MDPolicy) -Estado $est | Should -Be 'Avisou'
+            Should -Invoke Block-MDRemoteIP -Times 0 -Exactly
+        }
+    }
+    It 'conta paradas de serviço e só tem certeza com os três grupos' {
+        InModuleScope MaisDetect.Protect {
+            $e = @{}
+            foreach ($s in 'MSSQLSERVER', 'SQLWriter', 'OracleServiceWINT', 'SQLSERVERAGENT') { Add-MDServiceStop -Estado $e -Linha "net stop $s /y" | Should -BeNullOrEmpty }
+            Add-MDServiceStop -Estado $e -Linha 'net stop OracleOraDB19Home1TNSListener' | Should -BeNullOrEmpty
+            (Add-MDServiceStop -Estado $e -Linha 'sc stop VeeamBackupSvc').Certo | Should -BeFalse
+            (Add-MDServiceStop -Estado $e -Linha 'taskkill /f /im mcshield.exe').Certo | Should -BeTrue
+            Add-MDServiceStop -Estado $e -Linha 'net stop spooler' | Should -BeNullOrEmpty
+        }
+    }
+    It 'reconhece os comandos de ransomware e não a rotina de backup' {
+        InModuleScope MaisDetect.Protect {
+            (Test-MDRansomPrep 'icacls C:\* /grant Everyone:F /T /C /Q').Certo | Should -BeTrue
+            (Test-MDRansomPrep 'cmd /c del /s /f /q c:\*.VHD c:\*.bac c:\*.bak').Certo | Should -BeTrue
+            Test-MDRansomPrep 'fsutil usn deletejournal /D C:' | Should -Not -BeNullOrEmpty
+            Test-MDRansomPrep 'cmd /c del /s /q D:\Backup\*.bak' | Should -BeNullOrEmpty
+            Test-MDRansomPrep 'icacls C:\Winthor /grant Todos:F /T' | Should -BeNullOrEmpty
+        }
+    }
+    It 'pool com nome próprio, subpasta, script legítimo e programa de nome comum' {
+        $t = Join-Path $d 'Temp'; $s = Join-Path $t 'a/b'; New-Item -ItemType Directory $s -Force | Out-Null
+        Set-Content (Join-Path $s 'w53e56.cmd') 'x'; Set-Content (Join-Path $s 'w53e56.hb') '1'
+        Set-Content (Join-Path $t 'config.json') '{"pools":[{"url":"a:1","user":"b","algo":"x"}]}'
+        Set-Content (Join-Path $t 'backup.bat') 'copy config.json D:\'
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } {
+            Mock Get-CimInstance { }; Mock Get-MDPersistItem { }
+            Set-MDPoolPattern 'C:\Users\Winthor'
+            'C:\Users\Winthor\AppData\Local\Temp\' | Should -Match $script:MDPastaPool
+            'C:\Users\WinthorAdm\AppData\Local\Temp\' | Should -Not -Match $script:MDPastaPool
+            Set-MDPoolPattern @()
+            Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz $t
+            # o conjunto sorteado some de vez; a configuração, de nome comum, fica com cópia
+            @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' }).Count | Should -Be 1
+        }
+        (@(Get-ChildItem $t -Recurse -File | ForEach-Object Name) -join ',') | Should -Be 'backup.bat'
+    }
+    It 'sem conseguir guardar cópia, deixa o arquivo e avisa' {
+        Set-Content (Join-Path $d 'w53e56.cmd') 'x'; Set-Content (Join-Path $d 'w53e56.hb') '1'
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            Mock Get-CimInstance { }; Mock Get-MDPersistItem { }; Mock Convert-MDQuarantineBytes { throw 'disco cheio' }
+            Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz (Join-Path $d 'nada') -Esconderijo $d
+            @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 72 -and $_.Mensagem -match 'não foram retirados' }).Count | Should -Be 1
+        }
+        @(Get-ChildItem $d).Count | Should -Be 2
+    }
+    It 'pasta lotada com lixo mais novo não esconde a infecção' {
+        Set-Content (Join-Path $d 'wf77b0.cmd') 'x'; Set-Content (Join-Path $d 'wf77b0.hb') '1'
+        foreach ($n in 'wf77b0.cmd', 'wf77b0.hb') { (Get-Item (Join-Path $d $n)).LastWriteTime = (Get-Date).AddDays(-1) }
+        foreach ($i in 1..5001) { [IO.File]::WriteAllText("$d/f$i.tmp", '') }
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } { @(Get-MDWebInfection -Pasta $d).Count | Should -Be 2 }
+    }
+    It 'fora da pasta do site não toca em programa legítimo e guarda cópia do que tira' {
+        [IO.File]::WriteAllBytes((Join-Path $d 'nfe2024.exe'), ([byte[]](0x4D, 0x5A) + (New-Object byte[] 3000)))
+        Set-Content (Join-Path $d 'nfe2024.cmd') 'nfe2024.exe'
+        Set-Content (Join-Path $d 'app.json') '{"pools": 5}'
+        Set-Content (Join-Path $d 'w53e56.cmd') 'x'; Set-Content (Join-Path $d 'w53e56.hb') '1'
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            Mock Get-CimInstance { }; Mock Get-MDPersistItem { }
+            Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz (Join-Path $d 'nada') -Esconderijo $d
+            @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'Quarentena' }).Count | Should -Be 2
+        }
+        (@(Get-ChildItem $d | ForEach-Object Name | Sort-Object) -join ',') | Should -Be 'app.json,nfe2024.cmd,nfe2024.exe'
+    }
+}
+
+Describe 'Não pausa o próprio Mais Detect' {
+    It 'reconhece o motor e não se engana com imitação' {
+        InModuleScope MaisDetect.Protect {
+            $antes = $env:ProgramFiles; $env:ProgramFiles = 'C:\Program Files'
+            try {
+                $script:ps = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+                Mock Get-CimInstance { [pscustomobject]@{ ExecutablePath = $script:ps; CommandLine = $script:lin } }
+                $script:lin = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico'; Test-MDOwnEngine 9 | Should -BeTrue
+                $script:lin = 'powershell.exe -NoProfile -Command "iex x" -File "C:\Program Files\MaisDetect\MaisDetect.ps1"'; Test-MDOwnEngine 9 | Should -BeFalse
+                $script:lin = 'powershell.exe -File "C:\Temp\MaisDetect.ps1" -Servico'; Test-MDOwnEngine 9 | Should -BeFalse
+                $dir = (Get-MDDataPath).TrimEnd('\') + '\modulo\MaisDetect.Protect\MaisDetect.Protect.psd1'
+                $script:lin = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"Import-Module '$dir'; Start-MDSentinel`""; Test-MDOwnEngine 9 | Should -BeTrue
+                $script:lin = "powershell.exe -Command `"Import-Module '$dir'; iex (gc x)`""; Test-MDOwnEngine 9 | Should -BeFalse
+            } finally { $env:ProgramFiles = $antes }
+        }
+    }
+}
+
+Describe 'Ameaça que volta, rastro e famílias (78, 79 e 80)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        $script:t = Join-Path $TestDrive ('v' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($script:t)
+        $script:mz = [byte[]](77, 90) + (New-Object byte[] 3000)
+        InModuleScope MaisDetect.Protect { Mock Get-MDQuickSignature { if ($Caminho -match 'assinado') { 'Valida' } else { 'Invalida' } }; Mock Get-CimInstance { }; Mock Get-MDPersistItem { }; Mock Get-MDWebRoot { }; Mock Get-MDRegistryValue { @{ Existe = $false } } }
+    }
+    It 'acha a cópia com outro nome, retira, pausa quem recria e tira a tarefa' {
+        $a = Join-Path $t 'wa2b4e.exe'; [IO.File]::WriteAllBytes($a, $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ a = $a; t = $t; mz = $mz } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            (Move-MDToQuarantine -Caminho $a -Dias 7).Removido | Should -BeTrue
+            Invoke-MDReturnMinute -Policy $pol -Estado $est
+            @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }).Count | Should -Be 0
+            [IO.File]::WriteAllBytes((Join-Path $t 'outro.exe'), $mz)
+            [IO.File]::WriteAllBytes((Join-Path $t 'legitimo.exe'), ([byte[]](77, 90, 1) + (New-Object byte[] 2999)))
+            $velho = (Get-Date).AddHours(-1)
+            Mock Get-CimInstance {
+                [pscustomobject]@{ ProcessId = 501; ParentProcessId = 1; Name = 'cmd.exe'; ExecutablePath = 'C:\Windows\System32\cmd.exe'; CommandLine = 'cmd /c for /l %i in () do copy x.dat wa2b4e.exe'; CreationDate = (Get-Date).AddHours(-1) }
+                [pscustomobject]@{ ProcessId = 502; ParentProcessId = 1; Name = 'backup.exe'; ExecutablePath = 'C:\assinado\backup.exe'; CommandLine = 'backup.exe wa2b4e.exe'; CreationDate = (Get-Date).AddHours(-1) }
+                [pscustomobject]@{ ProcessId = 503; ParentProcessId = 1; Name = 'cmd.exe'; ExecutablePath = 'C:\Windows\System32\cmd.exe'; CommandLine = 'cmd /c dir wa2b4e.exe'; CreationDate = (Get-Date).AddHours(1) }
+                [pscustomobject]@{ ProcessId = 504; ParentProcessId = 1; Name = 'cmd.exe'; ExecutablePath = 'C:\Windows\System32\cmd.exe'; CommandLine = 'cmd'; CreationDate = (Get-Date).AddHours(-1) }
+            }
+            Mock Get-MDPersistItem { [pscustomobject]@{ Tipo = 'Tarefa'; Nome = 'Atualiza'; Comando = 'C:\x\wa2b4e.exe -s'; Local = '\'; Pid = 0; Exe = ''; Extra = ''; Desligado = $false }; [pscustomobject]@{ Tipo = 'Tarefa'; Nome = 'Backup'; Comando = 'C:\x\b.exe'; Local = '\'; Pid = 0; Exe = ''; Extra = ''; Desligado = $false } }
+            Mock Remove-MDPersistItem { @{ Tipo = $Item.Tipo; Nome = $Item.Nome } }
+            Mock Suspend-MDProcess { [pscustomobject]@{ Id = "s$ProcessId" } }
+            Mock Test-MDOwnEngine { $false }
+            Invoke-MDReturnMinute -Policy $pol -Estado $est
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 501 }
+            Should -Invoke Remove-MDPersistItem -Times 1 -Exactly -ParameterFilter { $Item.Nome -eq 'Atualiza' }
+            (@(Get-ChildItem $t | ForEach-Object Name) -join ',') | Should -Be 'legitimo.exe'
+            $al = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }); $al.Count | Should -Be 1
+            $al[0].Mensagem | Should -Match "cmd.exe \(501\)"; $al[0].Mensagem | Should -Match "Atualiza"; $al[0].Mensagem | Should -Match 'retirado de novo, com cópia'
+            Invoke-MDReturnMinute -Policy $pol -Estado $est; @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }).Count | Should -Be 1
+        }
+    }
+    It 'desliga o que liga a ameaça, devolve igual, e não mexe em programa assinado' {
+        $as = Join-Path $t 'assinado.exe'; [IO.File]::WriteAllBytes($as, $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ as = $as; t = $t } {
+            $pol = Import-MDPolicy
+            Mock Get-MDRegistryValue { if ($Name -eq 'Start') { @{ Existe = $true; Valor = 2 } } else { @{ Existe = $true; Valor = 1 } } }
+            Mock Set-Service { }; Mock Disable-ScheduledTask { }; Mock Enable-ScheduledTask { }; Mock Stop-ScheduledTask { }; Mock Unregister-ScheduledTask { }
+            $sv = New-MDPersistItem -Tipo 'Servico' -Nome 'Mau' -Comando 'C:\x\wa2b4e.exe'; $ta = New-MDPersistItem -Tipo 'Tarefa' -Nome 'T' -Comando 'C:\x\wa2b4e.exe' -Local '\'
+            $of = New-MDPersistItem -Tipo 'Tarefa' -Nome 'Off' -Comando 'C:\x\wa2b4e.exe' -Local '\' -Desligado $true
+            $a = Disable-MDStartOfThreat -Itens $sv, $ta, $of -Policy $pol -Motivo 'x'
+            Should -Invoke Set-Service -Times 1 -Exactly -ParameterFilter { $StartupType -eq 'Disabled' }; Should -Invoke Unregister-ScheduledTask -Times 0
+            $d = @(Get-MDAction | Where-Object { $_.Id -eq $a.Id })[0].Desfazer
+            @($d.Itens).Count | Should -Be 2; $d.Itens[0].Inicio | Should -Be 'delayed-auto'
+            Mock Enable-MDPersistItem { }
+            Restore-MDQuarantine -Dados $d; Should -Invoke Enable-MDPersistItem -Times 2 -Exactly
+            { Restore-MDPersistItem @{ Tipo = 'Tarefa'; Nome = 'a'; Local = '\'; Xml = '' }; Restore-MDPersistItem ([pscustomobject]@{ Tipo = 'Tarefa'; Nome = 'a'; Local = '\'; Xml = '' }) } | Should -Not -Throw
+            Test-MDPersistTrusted (New-MDPersistItem -Tipo 'Servico' -Nome 'Ora' -Comando "`"$as`" x") | Should -BeTrue
+            $cmd = Join-Path $t 'assinado'; [void][IO.Directory]::CreateDirectory($cmd); $cmd = Join-Path $cmd 'cmd.exe'; [IO.File]::WriteAllText($cmd, 'x')
+            Test-MDPersistTrusted ([pscustomobject]@{ Exe = $cmd }) | Should -BeFalse
+        }
+    }
+    It 'a regra 72 guarda no diário a tarefa que desligou' {
+        [IO.File]::WriteAllText((Join-Path $t 'w53e56.cmd'), 'x'); [IO.File]::WriteAllText((Join-Path $t 'w53e56.hb'), '1')
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } {
+            Mock Get-MDPersistItem { [pscustomobject]@{ Tipo = 'Tarefa'; Nome = 'Liga'; Comando = (Join-Path $t 'w53e56.cmd'); Local = '\'; Pid = 0; Exe = ''; Extra = ''; Desligado = $false } }
+            Mock Remove-MDPersistItem { @{ Tipo = $Item.Tipo; Nome = $Item.Nome } }
+            Invoke-MDWebInfectionSweep -Policy (Import-MDPolicy) -Estado (New-MDRuleState) -Raiz $t
+            Should -Invoke Remove-MDPersistItem -Times 1 -Exactly -ParameterFilter { $SoDesligar }
+            @(Get-MDAction | Where-Object { $_.Alvo -eq 'Liga' -and @($_.Desfazer.Itens).Count -eq 1 }).Count | Should -Be 1
+        }
+    }
+    It 'só uma instalação por vez, e a etapa longa mostra andamento' {
+        InModuleScope MaisDetect.Protect {
+            $a = Open-MDInstallLock; $a | Should -Not -BeNullOrEmpty
+            Open-MDInstallLock -Segundos 0 | Should -BeNullOrEmpty
+            $a.Dispose(); $b = Open-MDInstallLock -Segundos 0; $b | Should -Not -BeNullOrEmpty; $b.Dispose()
+            $arq = Join-Path (Get-MDDataPath) 'instalacao-etapa.txt'
+            $script:MDEtapaAtual = ''; Step-MDInstallEtapa '1 de 2'; [IO.File]::Exists($arq) | Should -BeFalse
+            Set-MDInstallEtapa 'conferir os IPs bloqueados'; Step-MDInstallEtapa '500 de 9000'; [IO.File]::ReadAllText($arq) | Should -Be 'conferir os IPs bloqueados (500 de 9000)'
+            $script:MDEtapaAtual = ''
+        }
+    }
+    It 'em Observar só avisa' {
+        $a = Join-Path $t 'x.exe'; [IO.File]::WriteAllBytes($a, $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ a = $a; mz = $mz } {
+            [void](Move-MDToQuarantine -Caminho $a -Dias 7); [IO.File]::WriteAllBytes($a, $mz)
+            Mock Get-MDRuleStage { 'Observar' }
+            Invoke-MDReturnMinute -Policy (Import-MDPolicy) -Estado (New-MDRuleState)
+            [IO.File]::Exists($a) | Should -BeTrue; @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }).Count | Should -Be 1
+        }
+    }
+    It 'página corrigida no mesmo caminho não é ameaça que voltou, e a restaurada é esquecida' {
+        $a = Join-Path $t 'default.aspx'; [IO.File]::WriteAllText($a, ('mau ' * 40))
+        InModuleScope MaisDetect.Protect -Parameters @{ a = $a } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            $q = Move-MDToQuarantine -Caminho $a -Dias 7
+            [IO.File]::WriteAllText($a, ('bom ' * 40)); Invoke-MDReturnMinute -Policy $pol -Estado $est
+            [IO.File]::Exists($a) | Should -BeTrue
+            [IO.File]::Delete($a); Restore-MDQuarantine -Dados ([pscustomobject]@{ Arquivo = $a; Copia = $q.Copia; Sha256 = $q.Sha256; Itens = @() })
+            @(Get-MDRemovedItem).Count | Should -Be 0
+            Invoke-MDReturnMinute -Policy $pol -Estado $est; [IO.File]::ReadAllText($a) | Should -Match 'mau'
+            @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }).Count | Should -Be 0
+        }
+    }
+    It 'infecção nova na pasta do pool depois da retirada conta como volta, e diz que é pelo site' {
+        $pool = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; [void][IO.Directory]::CreateDirectory($pool)
+        InModuleScope MaisDetect.Protect -Parameters @{ p = $pool; mz = $mz } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            $x = Join-Path $p 'wa2b4e.exe'; [IO.File]::WriteAllBytes($x, $mz); [void](Move-MDToQuarantine -Caminho $x -Dias 0)
+            $y = Join-Path $p 'wf77b0.exe'; [IO.File]::WriteAllBytes($y, $mz + [byte[]]1); [void](Move-MDToQuarantine -Caminho $y -Dias 0)
+            @(Get-MDRemovedItem | Where-Object { $_.Pendente }).Count | Should -Be 0
+            $l = @(Get-MDRemovedItem); foreach ($i in $l) { $i.Quando = [string]([long]$i.Quando - 6000000000) }; Save-MDRemovedItem $l
+            $z = Join-Path $p 'w53e56.exe'; [IO.File]::WriteAllBytes($z, $mz + [byte[]](1, 2)); [void](Move-MDToQuarantine -Caminho $z -Dias 0)
+            Invoke-MDReturnMinute -Policy $pol -Estado $est
+            $al = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }); $al.Count | Should -Be 1; $al[0].Mensagem | Should -Match 'pelo site do IIS'
+            @(Get-MDRemovedItem | Where-Object { $_.Pendente }).Count | Should -Be 0
+        }
+    }
+    It 'acha quem recria pelo que está dentro do script, e não culpa o site quando outra conta gravou' {
+        $pool = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; [void][IO.Directory]::CreateDirectory($pool)
+        InModuleScope MaisDetect.Protect -Parameters @{ p = $pool; t = $t; mz = $mz } {
+            $script:x = Join-Path $p 'wa2b4e.exe'; $x = $script:x
+            [IO.File]::WriteAllText((Join-Path $t 'repoe.ps1'), "while (1) { Copy-Item C:\md\f.exe '$x'; Start-Sleep 7 }")
+            [IO.File]::WriteAllText((Join-Path $t 'limpa.ps1'), "Remove-Item '$x'")
+            [IO.File]::WriteAllText((Join-Path $t 'copia.ps1'), 'Copy-Item C:\dados\a.txt D:\b.txt')
+            [IO.File]::WriteAllText((Join-Path $t 'sorteia.cmd'), "copy c:\md\f.exe $p\%random%.exe")
+            Mock Get-MDLineScript { return , @([regex]::Matches($Linha, '\S+\.(ps1|cmd)') | ForEach-Object { $_.Value }) }
+            Mock Test-MDOwnEngine { $false }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = "s$ProcessId" } }; Mock Remove-MDPersistItem { @{ Tipo = $Item.Tipo; Nome = $Item.Nome } }
+            $script:l = @(@(601, 'repoe.ps1', -1), @(602, 'limpa.ps1', -1), @(603, 'copia.ps1', -1), @(604, 'sorteia.cmd', -1), @(605, 'repoe.ps1', 1)); $script:dirT = $t
+            Mock Get-CimInstance { foreach ($q in $script:l) { [pscustomobject]@{ ProcessId = $q[0]; ParentProcessId = 1; Name = 'powershell.exe'; ExecutablePath = 'C:\w\powershell.exe'; CommandLine = "powershell.exe -File $(Join-Path $script:dirT $q[1])"; CreationDate = (Get-Date).AddHours($q[2]) } } }
+            Mock Get-MDPersistItem { foreach ($n in 'repoe.ps1', 'limpa.ps1') { [pscustomobject]@{ Tipo = 'Tarefa'; Nome = "T-$n"; Comando = "powershell.exe -File $(Join-Path $script:dirT $n)"; Local = '\'; Pid = 0; Exe = ''; Extra = ''; Desligado = $false } } }
+            $script:dono = 'S-1-5-32-544'; Mock Get-MDFileOwnerSid { $script:dono }
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            [IO.File]::WriteAllBytes($x, $mz); [void](Move-MDToQuarantine -Caminho $x -Dias 0)
+            [IO.File]::WriteAllBytes($x, $mz); [void](Move-MDToQuarantine -Caminho $x -Dias 0)   # a regra 72 tirou antes: só sobra a lista
+            Invoke-MDReturnMinute -Policy $pol -Estado $est
+            Should -Invoke Suspend-MDProcess -Times 2 -Exactly
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 601 }
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 604 }
+            Should -Invoke Remove-MDPersistItem -Times 1 -Exactly -ParameterFilter { $Item.Nome -eq 'T-repoe.ps1' }
+            $al = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 }); $al.Count | Should -Be 1
+            $al[0].Mensagem | Should -Match 'powershell.exe \(601\)'; $al[0].Mensagem | Should -Match 'Gravado pela conta'; $al[0].Mensagem | Should -Not -Match 'pelo site do IIS'
+            $script:dono = 'S-1-5-82-1-2'; $script:l = @(); Mock Get-MDPersistItem { }
+            [IO.File]::WriteAllBytes($x, $mz); Invoke-MDReturnMinute -Policy $pol -Estado $est
+            @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 78 -and $_.Mensagem -match 'pelo site do IIS' }).Count | Should -Be 1
+        }
+    }
+    It 'arquivo recriado que herdou o horário do antigo não esconde quem recria' {
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } {
+            $c = Join-Path $t 'wa2b4e.exe'; $velho = (Get-Date).AddHours(-3)
+            Add-MDRemovedItem -Caminho $c -Sha 'a' -Tamanho 100 -Criado $velho
+            Add-MDRemovedItem -Caminho $c -Sha 'a' -Tamanho 100 -Criado $velho
+            $i = @(Get-MDRemovedItem)[0]; $i.Pendente | Should -BeTrue
+            ((Get-Date).ToUniversalTime().Ticks - [long]$i.Criado) | Should -BeLessThan 600000000
+        }
+    }
+    It 'rastro: tira só o que tem prova, com cópia, e cita o resto' {
+        $a = Join-Path $t 'wa2b4e.exe'; [IO.File]::WriteAllBytes($a, $mz)
+        $o = Join-Path $t 'outra'; [void][IO.Directory]::CreateDirectory($o)
+        [IO.File]::WriteAllBytes((Join-Path $o 'copia.exe'), $mz)
+        [IO.File]::WriteAllText((Join-Path $o 'liga.cmd'), 'start wa2b4e.exe')
+        [IO.File]::WriteAllText((Join-Path $o 'db2024.bat'), 'echo ok')
+        [IO.File]::WriteAllBytes((Join-Path $o 'bkp2024.exe'), $mz + [byte[]]5)
+        [IO.File]::WriteAllBytes((Join-Path $o 'assinado.exe'), $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ a = $a; o = $o } {
+            [void](Move-MDToQuarantine -Caminho $a -Dias 7)
+            Mock Get-MDReleasedHash { }; $est = New-MDRuleState
+            Invoke-MDTrailMinute -Policy (Import-MDPolicy) -Estado $est -Raiz ([pscustomobject]@{ Pasta = $o; Nivel = 1 })
+            (@(Get-ChildItem $o | ForEach-Object Name | Sort-Object) -join ',') | Should -Be 'assinado.exe,bkp2024.exe,db2024.bat'
+            $al = @(Get-MDProtectAlert | Where-Object { $_.Regra -eq 79 }); $al.Count | Should -Be 1; $al[0].Mensagem | Should -Match 'só para conferir: .*bkp2024.exe|só para conferir: .*db2024.bat'
+            @(Get-MDAction | Where-Object { $_.Tipo -eq 'Quarentena' -and $_.Desfazer.Copia }).Count | Should -Be 2
+        }
+    }
+    It 'módulo novo do IIS é avisado; os da primeira vez, não' {
+        $c = Join-Path $t 'applicationHost.config'
+        $m = '<configuration><system.webServer><globalModules><add name="A" image="C:\a.dll" />{0}</globalModules></system.webServer></configuration>'
+        [IO.File]::WriteAllText($c, ($m -f ''))
+        InModuleScope MaisDetect.Protect -Parameters @{ c = $c; m = $m; t = $t } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            Invoke-MDWebModuleCheck -Policy $pol -Estado $est -Config $c -Raiz $t
+            [IO.File]::WriteAllText($c, ($m -f '<add name="B" image="C:\b.dll" />'))
+            [IO.File]::WriteAllText((Join-Path $t 'web.config'), '<configuration><system.webServer><modules><add name="M" type="Ns.Mod, dll" /></modules></system.webServer></configuration>')
+            Invoke-MDWebModuleCheck -Policy $pol -Estado $est -Config $c -Raiz $t; Invoke-MDWebModuleCheck -Policy $pol -Estado $est -Config $c -Raiz $t
+            (@(Get-MDProtectAlert | Where-Object { $_.Regra -eq 75 } | ForEach-Object { ([regex]::Match($_.Mensagem, "'(\w)'")).Groups[1].Value } | Sort-Object) -join ',') | Should -Be 'B,M'
+        }
+    }
+    It 'módulo sem assinatura dentro do inetsrv é apontado, e o do Windows pelo dono não é' {
+        $d = Join-Path $t 'inetsrv'; [void][IO.Directory]::CreateDirectory($d); $f = Join-Path $d 'mau.dll'; [IO.File]::WriteAllBytes($f, $mz)
+        $c = Join-Path $t 'a.config'; [IO.File]::WriteAllText($c, "<configuration><globalModules><add name='x' image='$f' /></globalModules></configuration>")
+        InModuleScope MaisDetect.Protect -Parameters @{ c = $c; t = $t } { @(Get-MDWebWeakness -Config $c -Raiz $t | Where-Object { $_.Chave -like 'modulo|*' }).Count | Should -Be 1 }
+    }
+    It 'família: confirmada vai para a quarentena, dúvida só avisa, assinado fica' {
+        foreach ($n in 'a.exe', 'b.exe', 'assinado.exe') { [IO.File]::WriteAllBytes((Join-Path $t $n), $mz) }
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } {
+            Mock Get-MDFamilyRule { 80 }
+            $s = "Windows_Cryptominer_Teste_00000000 $(Join-Path $t 'a.exe')`r`nWindows_Hacktool_Teste_00000000 $(Join-Path $t 'b.exe')`r`nWin32_Ransomware_LockBit $(Join-Path $t 'assinado.exe')"
+            Invoke-MDFamilyResult -Saida $s -Policy (Import-MDPolicy) -Estado (New-MDRuleState)
+            (@(Get-ChildItem $t | ForEach-Object Name | Sort-Object) -join ',') | Should -Be 'assinado.exe,b.exe'
+            (@(Get-MDProtectAlert | Where-Object { $_.Regra -eq 80 } | ForEach-Object Acao | Sort-Object) -join ',') | Should -Be 'Avisou,Retirou'
+        }
+    }
+    It 'família: ciclo inteiro com o YARA de verdade' -Skip:(-not (Test-Path '/usr/bin/yara')) {
+        $l = Join-Path $t 'limpeza'; foreach ($d in 'bin', 'dados/yara') { [void][IO.Directory]::CreateDirectory((Join-Path $l $d)) }
+        [IO.File]::WriteAllText((Join-Path $l 'bin/yarac64.exe'), "#!/bin/bash`nexec /usr/bin/yarac `"`$@`"`n")
+        [IO.File]::WriteAllText((Join-Path $l 'bin/yara64.exe'), "#!/bin/bash`nl=`"`${@: -1}`"; iconv -f UTF-16LE -t UTF-8 `"`$l`" > `"`$l.u8`"; exec /usr/bin/yara `"`${@:1:`$#-1}`" `"`$l.u8`"`n")
+        chmod +x (Join-Path $l 'bin/yarac64.exe') (Join-Path $l 'bin/yara64.exe')
+        [IO.File]::WriteAllText((Join-Path $l 'dados/yara/arquivos.yar'), 'rule Windows_Cryptominer_Teste_00000000 { strings: $a = "MARCA-DE-TESTE" condition: $a }')
+        $s = Join-Path $t 'site com espaço'; [void][IO.Directory]::CreateDirectory($s)
+        [IO.File]::WriteAllBytes((Join-Path $s 'não.exe'), $mz + [Text.Encoding]::ASCII.GetBytes('MARCA-DE-TESTE')); [IO.File]::WriteAllBytes((Join-Path $s 'bom.exe'), $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ l = $l; s = $s } {
+            $pol = Import-MDPolicy; $est = New-MDRuleState
+            foreach ($i in 1..3) { Invoke-MDFamilyMinute -Policy $pol -Estado $est -Raiz $s -Pasta $l; if ($est.Familias.Exec) { $est.Familias.Exec.P.WaitForExit(20000) | Should -BeTrue } }
+            (@(Get-ChildItem $s | ForEach-Object Name) -join ',') | Should -Be 'bom.exe'
+            $est.Familias.Falhas | Should -Be 0; (Read-MDBase 'familias').Count | Should -Be 2
+        }
+    }
+}
+
+Describe 'Endurecimento contra truques do invasor' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        $script:t = Join-Path $TestDrive ('d' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($script:t)
+        $script:mz = [byte[]](77, 90) + (New-Object byte[] 3000)
+    }
+    It 'nome solto na linha de comando não passa por Mais Detect' {
+        InModuleScope MaisDetect.Protect {
+            $antes = $env:ProgramFiles; $env:ProgramFiles = 'C:\Program Files'
+            try {
+                $ps = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+                Test-MDOwnCommand $ps 'powershell.exe -c "x" # MaisDetect.ps1' | Should -BeFalse
+                Test-MDOwnCommand 'C:\x\mau.exe' 'mau.exe -File "C:\Program Files\MaisDetect\MaisDetect.ps1"' | Should -BeFalse
+                Test-MDOwnCommand $ps 'powershell.exe -File "C:\Program Files\MaisDetect\MaisDetect.ps1.mau.ps1"' | Should -BeFalse
+                Test-MDOwnCommand $ps '"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\limpeza\LimpaMaquina.ps1" -Limpar' | Should -BeTrue
+            } finally { $env:ProgramFiles = $antes }
+        }
+    }
+    It 'pasta temporária do site trocada por atalho: não apaga nem muda permissão no destino' {
+        $alvo = Join-Path $t 'Winthor'; [void][IO.Directory]::CreateDirectory($alvo); [IO.File]::WriteAllBytes((Join-Path $alvo 'wa2b4e.exe'), $mz)
+        $l = Join-Path $t 'Users/DefaultAppPool/AppData/Local'; [void][IO.Directory]::CreateDirectory($l)
+        New-Item -ItemType SymbolicLink -Path (Join-Path $l 'Temp') -Target $alvo | Out-Null
+        InModuleScope MaisDetect.Protect -Parameters @{ p = (Join-Path $l 'Temp'); alvo = $alvo } {
+            Test-MDSwappedPath $p | Should -BeTrue; Test-MDSwappedPath $alvo | Should -BeFalse
+            (Move-MDToQuarantine -Caminho (Join-Path $p 'wa2b4e.exe') -Dias 0).Removido | Should -BeFalse
+            { Set-MDDenyExecute -Pasta $p -Sid 'S-1-1-0' } | Should -Throw '*atalho*'
+            (@(Get-ChildItem $alvo | ForEach-Object Name) -join ',') | Should -Be 'wa2b4e.exe'
+        }
+    }
+    It 'aponta conta comum com acesso, e retira o arquivo mesmo sem conseguir segurar a pasta' {
+        $p = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; [void][IO.Directory]::CreateDirectory($p); $f = Join-Path $p 'wa2b4e.exe'; [IO.File]::WriteAllBytes($f, $mz)
+        InModuleScope MaisDetect.Protect -Parameters @{ f = $f } {
+            $r = { param($s, $k) [pscustomobject]@{ AccessControlType = $k; IdentityReference = [pscustomobject]@{ Value = $s } } }
+            (Get-MDStrangeAccess @((& $r 'S-1-5-18' 'Allow'), (& $r 'S-1-5-32-544' 'Allow'), (& $r 'S-1-5-32-545' 'Allow'), (& $r 'S-1-1-0' 'Deny'))) -join ',' | Should -Be 'S-1-5-32-545'
+            Mock Lock-MDFolder { }
+            (Move-MDToQuarantine -Caminho $f -Dias 0).Removido | Should -BeTrue
+        }
+    }
+    It 'limpa atalho plantado na pasta de dados sem tocar no destino' {
+        $fora = Join-Path $t 'fora'; $dados = Join-Path $t 'dados'; foreach ($d in $fora, $dados) { [void][IO.Directory]::CreateDirectory($d) }
+        [IO.File]::WriteAllText((Join-Path $fora 'a.txt'), 'x'); [IO.File]::WriteAllText((Join-Path $dados 'policy.json'), 'x')
+        New-Item -ItemType SymbolicLink -Path (Join-Path $dados 'link') -Target $fora | Out-Null
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $dados } { Clear-MDPlantedItem $d | Should -Be 1 }
+        [IO.File]::Exists((Join-Path $fora 'a.txt')) | Should -BeTrue; (@(Get-ChildItem $dados | ForEach-Object Name) -join ',') | Should -Be 'policy.json'
+    }
+    It 'assinatura feita em casa não vale na pasta do site, e data forjada não engana' {
+        $p = Join-Path $t 'Users/DefaultAppPool/AppData/Local/Temp'; [void][IO.Directory]::CreateDirectory($p); $f = Join-Path $p 'a.exe'; $o = Join-Path $t 'a.exe'
+        foreach ($x in $f, $o) { [IO.File]::WriteAllBytes($x, $mz) }
+        InModuleScope MaisDetect.Protect -Parameters @{ f = $f; o = $o } {
+            $script:ass = 'Valida'; Mock Get-MDFileSignature { $script:ass }
+            Get-MDQuickSignature $f | Should -Be 'Valida'; $script:ass = 'Duvidosa'; Get-MDQuickSignature $f | Should -Be 'Invalida'
+            Get-MDQuickSignature $o | Should -Be 'Duvidosa'
+        }
+    }
+    It 'vê script inchado e .hta com cara de nota de resgate' {
+        [IO.File]::WriteAllText((Join-Path $t 'grande.cmd'), (('rem ' + ('x' * 96) + "`r`n") * 9000) + 'xmrig.exe -o stratum+tcp://pool.exemplo.com:3333 -u carteira --donate-level 1')
+        [IO.File]::WriteAllText((Join-Path $t 'readme.hta'), '<script>run("xmrig.exe -o stratum+tcp://pool.exemplo.com:3333 -u carteira --donate-level 1")</script>')
+        [IO.File]::WriteAllText((Join-Path $t 'readme.txt'), 'seus arquivos')
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $t } { (@(Get-MDWebInfection -Pasta $t | ForEach-Object { $_.Arquivo.Name } | Sort-Object) -join ',') | Should -Be 'grande.cmd,readme.hta' }
+    }
+    It 'não corta o endereço do SOC, e o bloqueio tem prazo' {
+        InModuleScope MaisDetect.Protect {
+            [IO.File]::WriteAllText((Join-Path (Get-MDDataPath) 'soc-envio.json'), '{"Url":"https://8.8.4.4:9443/"}')
+            Mock New-NetFirewallRule { }; Mock Get-NetTCPConnection { }
+            Block-MDAttackerAddress -Destino 'http://8.8.4.4/x', 'http://9.9.9.10/y' -Policy (Import-MDPolicy)
+            Should -Invoke New-NetFirewallRule -Times 1 -Exactly -ParameterFilter { ($RemoteAddress -join ',') -eq '9.9.9.10' }
+            $a = @(Get-MDAction | Where-Object { $_.Tipo -eq 'BloqueioMineracao' })[0]; ([datetime]$a.ExpiraEm) | Should -BeGreaterThan (Get-Date).AddDays(29)
+        }
+    }
+}
+
+Describe 'Disfarces e reconhecimento (82, 95, 96, 97 e 100)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME); Push-Location -LiteralPath $TestDrive
+    }
+    AfterEach { Pop-Location }
+    It 'reconhece <c> (original "<o>") como <r>, pausar <p>' -ForEach @(
+        @{ c = 'C:\Users\a\Downloads\gmer.exe'; o = ''; r = 82; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Temp\x7k.exe'; o = 'pchunter64'; r = 82; p = $true; s = 'Valida'; l = '' }
+        @{ c = 'C:\Temp\tdsskiller.exe'; o = 'tdsskiller'; r = 82; p = $true; s = 'Valida'; l = 'tdsskiller.exe -dcsvc MBAMService' }
+        @{ c = 'C:\Temp\tdsskiller.exe'; o = 'tdsskiller'; r = 0; p = $false; s = 'Valida'; l = 'tdsskiller.exe' }
+        @{ c = 'C:\Tools\ProcessHacker.exe'; o = 'processhacker'; r = 82; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\Temp\wf77.exe'; o = 'powershell'; r = 95; p = $true; s = 'Valida'; l = '' }
+        @{ c = 'C:\Windows\System32\cmd.exe'; o = 'cmd'; r = 0; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\Tools\PsExec64.exe'; o = 'psexec'; r = 0; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\Windows\System32\sethc.exe'; o = 'cmd'; r = 0; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\ProgramData\svchost.exe'; o = ''; r = 96; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\ProgramData\svchost.exe'; o = 'powershell'; r = 96; p = $true; s = 'Valida'; l = '' }
+        @{ c = 'C:\Backup\explorer.exe'; o = 'explorer'; r = 96; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\Windows\System32\svch0st.exe'; o = ''; r = 96; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Users\a\boleto.pdf.exe'; o = ''; r = 97; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Users\a\nota.xml   .exe'; o = ''; r = 97; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\inetpub\wwwroot\up\foto.jpg'; o = ''; r = 97; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Program Files\App\motor.dat'; o = ''; r = 97; p = $false; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Program Files\App\motor.dat'; o = ''; r = 0; p = $false; s = 'Valida'; l = '' }
+        @{ c = 'C:\Winthor\PROD\MOD-032\PCSIS3301.exe'; o = 'pcsis3301'; r = 0; p = $false; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Temp\af.exe'; o = 'adfind'; r = 100; p = $true; s = 'Invalida'; l = '' }
+        @{ c = 'C:\Temp\q.exe'; o = ''; r = 100; p = $true; s = 'Invalida'; l = 'q.exe -f (objectcategory=computer)' }
+        @{ c = 'C:\Tools\Advanced_IP_Scanner.exe'; o = 'advanced_ip_scanner'; r = 100; p = $false; s = 'Valida'; l = '' }
+    ) {
+        $x = $_
+        InModuleScope MaisDetect.Protect -Parameters @{ x = $x } {
+            $script:x = $x; Mock Get-MDQuickSignature { $script:x.s }; Mock Get-MDExeInfoVista { @{ Original = $script:x.o; Empresa = 'Microsoft Corporation' } }
+            # No Linux o arquivo não existe com caminho do Windows: cria um com o mesmo nome.
+            $cam = $x.c; [IO.File]::WriteAllText($cam, 'x')
+            try { $h = Test-MDDisguise -Original $x.o -Processo ([pscustomobject]@{ Nome = ($cam -split '\\')[-1]; Caminho = $cam; Linha = $x.l; Pai = ''; PaiPid = 0; Pid = 50; Usuario = 'EMP\a' }) }
+            finally { [IO.File]::Delete($cam) }
+            if ($x.r -eq 0) { $h | Should -BeNullOrEmpty } else { $h.Regra | Should -Be $x.r; [bool]$h.Pausar | Should -Be $x.p }
+        }
+    }
+    It '16: pega a ferramenta de senha só pelo nome do arquivo' {
+        InModuleScope MaisDetect.Protect {
+            foreach ($n in (('mimi' + 'katz') + '64.exe'), (('ru' + 'beus') + '.exe'), (('nano' + 'dump') + '.x64.exe')) { (Test-MDProcessRule -Processo ([pscustomobject]@{ Nome = $n; Caminho = "C:\T\$n"; Linha = ''; Pai = ''; Usuario = '' })).Regra | Should -Be 16 }
+        }
+    }
+    It '96: svchost aberto pelo programa errado culpa quem abriu; o Windows e o antivírus passam' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDQuickSignature { 'Valida' }
+            $p = { param($pai) [pscustomobject]@{ Nome = 'svchost.exe'; Caminho = 'C:\Windows\System32\svchost.exe'; Linha = 'svchost.exe -k netsvcs'; Pai = $pai; PaiPid = 9; Pid = 50; Usuario = '' } }
+            Test-MDDisguise -Processo (& $p 'C:\Windows\System32\services.exe') -Original 'svchost' | Should -BeNullOrEmpty
+            Test-MDDisguise -Processo (& $p 'C:\ProgramData\Microsoft\Windows Defender\Platform\4\MsMpEng.exe') -Original 'svchost' | Should -BeNullOrEmpty
+            Test-MDDisguise -Processo (& $p '') -Original 'svchost' | Should -BeNullOrEmpty
+            $h = Test-MDDisguise -Processo (& $p 'C:\Windows\System32\cmd.exe') -Original 'svchost'
+            $h.Regra | Should -Be 96; $h.Pausar | Should -BeTrue; $h['PausarPai'] | Should -BeTrue
+            (Test-MDDisguise -Processo (& $p 'C:\App\bom.exe') -Original 'svchost').Pausar | Should -BeFalse
+        }
+    }
+    It '97: instalador só fica no registro' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDQuickSignature { 'Invalida' }
+            $c = 'C:\Users\a\AppData\Local\Temp\is-AB12C.tmp\setup.tmp'; [IO.File]::WriteAllText($c, 'x')
+            try { $h = Test-MDDisguise -Processo ([pscustomobject]@{ Nome = 'setup.tmp'; Caminho = $c; Linha = ''; Pai = '' }) } finally { [IO.File]::Delete($c) }
+            $h.Regra | Should -Be 97; $h.SoRegistro | Should -BeTrue; $h.Pausar | Should -BeFalse
+        }
+    }
+    It '100: cinco comandos diferentes em 10 minutos avisam uma vez; repetidos, antigos e do próprio Mais Detect não' {
+        InModuleScope MaisDetect.Protect {
+            $script:nosso = $false; Mock Test-MDOwnEngine { $script:nosso }
+            $e = @{}; $r = { param($n, $l, $q, $u = 'EMP\ana') Add-MDReconCommand -Estado $e -Agora $q -Processo ([pscustomobject]@{ Nome = "$n.exe"; Linha = $l; PaiPid = 99; Usuario = $u }) }
+            $t = Get-Date
+            foreach ($i in 1..6) { & $r 'whoami' 'whoami /all' $t | Should -BeNullOrEmpty }
+            & $r 'net' 'net user' $t | Should -BeNullOrEmpty; & $r 'net1' 'C:\Windows\system32\net1 user' $t | Should -BeNullOrEmpty
+            & $r 'net' 'net user joao /add' $t | Should -BeNullOrEmpty
+            & $r 'nltest' 'nltest /dclist:' $t | Should -BeNullOrEmpty; & $r 'net' 'net group "domain admins" /domain' $t | Should -BeNullOrEmpty
+            $script:nosso = $true; & $r 'systeminfo' 'systeminfo' $t | Should -BeNullOrEmpty; $script:nosso = $false
+            & $r 'ipconfig' 'ipconfig' $t | Should -BeNullOrEmpty
+            & $r 'systeminfo' 'systeminfo' $t.AddMinutes(20) | Should -BeNullOrEmpty
+            foreach ($c in 'whoami', 'nltest', 'quser') { & $r $c $c $t.AddMinutes(21) | Should -BeNullOrEmpty }
+            (& $r 'net' 'net view' $t.AddMinutes(22)).Tipos.Count | Should -Be 5
+            & $r 'net' 'net view' $t.AddMinutes(22) | Should -BeNullOrEmpty
+        }
+    }
+    It 'pausa o programa do 4688 e respeita Observar' {
+        InModuleScope MaisDetect.Protect {
+            Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'a1' } }; Mock Write-MDAlert { }; Mock Find-MDLogonOrigin { '' }; Mock Get-MDExeInfoVista { @{ Original = 'powershell'; Empresa = 'Microsoft' } }; Mock Get-MDHitTarget { '' }
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            $p = [pscustomobject]@{ Nome = 'wf77.exe'; Caminho = 'C:\Temp\wf77.exe'; Linha = 'wf77.exe -nop'; Pai = ''; PaiPid = 0; Pid = 777; Usuario = 'EMP\a'; UsuarioAlvo = ''; LogonId = '' }
+            Invoke-MDProcessRule -Processo $p -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 777 }
+            Mock Get-MDRuleStage { if ($Id -eq 95) { 'Observar' } else { 'Ativado' } }
+            Invoke-MDProcessRule -Processo $p -Policy $pol -Estado (New-MDRuleState) | Should -Be 'Só observou'
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+        }
+    }
+}
+
+Describe 'Drivers, tarefa invisível e esconderijos (81, 98 e 99)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        $script:t = Join-Path $TestDrive ('d' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory("$($script:t)/dados")
+        InModuleScope MaisDetect.Protect -Parameters @{ t = $script:t } {
+            $script:t = $t; Mock Write-MDAlert { }
+            [IO.File]::WriteAllText("$t/mau.sys", 'mau'); [IO.File]::WriteAllText("$t/fraco.sys", 'fraco'); [IO.File]::WriteAllText("$t/bom.sys", 'bom')
+            [IO.File]::WriteAllText("$t/dados/drivers-maliciosos.txt", (Get-MDSha256 "$t/mau.sys")); [IO.File]::WriteAllText("$t/dados/drivers-vulneraveis.txt", (Get-MDSha256 "$t/fraco.sys").ToLower() + "`r`n")
+            Mock Get-MDFamilyFolder { $script:t }
+        }
+    }
+    It '81: resolve o caminho do driver' {
+        InModuleScope MaisDetect.Protect {
+            $a = $env:windir; $env:windir = 'C:\Windows'
+            try {
+                Resolve-MDDriverPath '\??\C:\x\y.sys' | Should -Be 'C:\x\y.sys'; Resolve-MDDriverPath '\SystemRoot\System32\drivers\a.sys' | Should -Be 'C:\Windows\System32\drivers\a.sys'
+                Resolve-MDDriverPath 'system32\DRIVERS\a.sys' | Should -Be 'C:\Windows\system32\DRIVERS\a.sys'; Resolve-MDDriverPath '"C:\p q\a.sys"' | Should -Be 'C:\p q\a.sys'
+            } finally { $env:windir = $a }
+        }
+    }
+    It '81: desliga o malicioso, só avisa do vulnerável, ignora o resto, e respeita o Desfazer' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            Mock Get-MDDriver { foreach ($n in 'mau', 'fraco', 'bom') { [pscustomobject]@{ Nome = $n; Caminho = "$($script:t)/$n.sys"; Rodando = $true; Inicio = 'Manual' } }; [pscustomobject]@{ Nome = 'parado'; Caminho = "$($script:t)/mau.sys"; Rodando = $false; Inicio = 'Disabled' } }
+            Mock Get-MDRegistryValue { [pscustomobject]@{ Existe = $true; Valor = 1 } } -ParameterFilter { $Name -eq 'Start' }; Mock Set-MDRegistryValue { }; Mock Get-MDQuickSignature { 'Valida' }
+            function sc.exe { $global:LASTEXITCODE = 0 }
+            Invoke-MDDriverMinute -Policy $pol -Estado $e
+            Should -Invoke Set-MDRegistryValue -Times 1 -Exactly -ParameterFilter { $Path -like '*\Services\mau' -and $Value -eq 4 }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 81 -and $Acao -eq 'Desligou' }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 81 -and $Acao -eq 'Avisou' -and $Mensagem -match 'fraco' }
+            $a = @(Get-MDAction | Where-Object { $_.Tipo -eq 'ItemInicializacao' })[0]; $a.Desfazer.Inicio | Should -Be 'system'
+            Restore-MDStartItem $a.Desfazer
+            $e.Drivers.Prox = [datetime]::MinValue; $e.Avisos = @{}
+            Invoke-MDDriverMinute -Policy $pol -Estado $e
+            Should -Invoke Set-MDRegistryValue -Times 1 -Exactly
+        }
+    }
+    It '81: confere na hora o driver instalado (evento 7045)' {
+        InModuleScope MaisDetect.Protect {
+            Mock Invoke-MDDriverFinding { "$Tipo $Agora" }; $pol = Import-MDPolicy
+            Invoke-MDDriverEvent -Nome 'x' -Caminho "$($script:t)/mau.sys" -Policy $pol -Estado @{} | Should -Be 'Mau True'
+            Invoke-MDDriverEvent -Nome 'x' -Caminho "$($script:t)/bom.sys" -Policy $pol -Estado @{} | Should -Be ''
+            Invoke-MDDriverEvent -Nome 'x' -Caminho 'C:\Windows\svc.exe' -Policy $pol -Estado @{} | Should -Be ''
+        }
+    }
+    It '98: só a tarefa sem permissão, conferida duas vezes' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            Mock Start-Sleep { }; Mock Get-MDTaskTree { foreach ($n in 'Boa', 'Ruim', 'Nova') { [pscustomobject]@{ Nome = "\$n"; Chave = "HKLM:\x\$n"; Id = 'i'; TemPermissao = ($n -eq 'Boa') } } }
+            Mock Get-MDRegValue { if ($Chave -like '*Nova') { @{ Id = 'i'; SD = [byte[]](1..40) } } else { @{ Id = 'i' } } }
+            Mock Get-MDTaskFileCommand { 'C:\x\a.exe' }; Mock Show-MDHiddenTask { [pscustomobject]@{ Id = 'z' } }
+            Invoke-MDHiddenTaskMinute -Policy $pol -Estado $e
+            Should -Invoke Show-MDHiddenTask -Times 1 -Exactly -ParameterFilter { $Tarefa.Nome -eq '\Ruim' }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 98 -and $Acao -eq 'Mostrou e desligou' }
+        }
+    }
+    It '99: julga o item pelo arquivo e pelo alvo' {
+        InModuleScope MaisDetect.Protect {
+            [IO.File]::WriteAllText("$($script:t)/x.dll", 'x'); $script:as = 'Invalida'; Mock Get-MDQuickSignature { $script:as }
+            $i = { param($t, $a, $q = 'app.exe') [pscustomobject]@{ Tipo = $t; Local = 'k'; Nome = 'n'; Valor = 'v'; Arquivos = @($a); Quem = $q } }
+            Test-MDHideoutItem (& $i 'Pacote de senha' "$($script:t)/x.dll") | Should -Match 'sem assinatura'
+            Test-MDHideoutItem (& $i 'Pacote de senha' "$($script:t)/x.dll") -JaExistia | Should -Be ''
+            Test-MDHideoutItem (& $i 'Pacote de senha' 'C:\nao\existe.dll') | Should -Be ''
+            $script:as = 'Valida'; Test-MDHideoutItem (& $i 'AppInit' "$($script:t)/x.dll") | Should -Be ''
+            Test-MDHideoutItem (& $i 'Depurador' 'C:\Windows\System32\cmd.exe') | Should -Match 'abre o cmd'
+            Test-MDHideoutItem (& $i 'Depurador' 'C:\Windows\System32\systray.exe' 'MsMpEng.exe') | Should -Match 'impede'
+            Test-MDHideoutItem (& $i 'Depurador' 'C:\T\procexp64.exe' 'taskmgr.exe') | Should -Be ''
+            Test-MDHideoutItem (& $i 'Depurador' 'C:\VS\vsjitdebugger.exe') | Should -Be ''
+        }
+    }
+    It '99: o que já existia vira referência; o novo dispara e, em Observar, não retira' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Remove-MDHideoutItem { [pscustomobject]@{ Id = 'z' } }; Mock Get-MDQuickSignature { 'Invalida' }
+            [IO.File]::WriteAllText("$($script:t)/x.dll", 'x'); $script:vals = @('velha')
+            Mock Get-MDHideoutItem { foreach ($v in $script:vals) { [pscustomobject]@{ Tipo = 'Pacote de senha'; Local = 'k'; Nome = 'n'; Valor = $v; Arquivos = @("$($script:t)/x.dll"); Quem = 'q' } } }
+            Invoke-MDHideoutMinute -Policy $pol -Estado $e; Should -Invoke Write-MDAlert -Times 0 -Exactly
+            $script:vals = @('velha', 'nova'); $e.ProxEsconde = $null
+            Invoke-MDHideoutMinute -Policy $pol -Estado $e
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 99 -and $Acao -eq 'Só observou' }; Should -Invoke Remove-MDHideoutItem -Times 0 -Exactly
+            Mock Get-MDRuleStage { 'Ativado' }; $e.ProxEsconde = $null; $e.Avisos = @{}
+            Invoke-MDHideoutMinute -Policy $pol -Estado $e; Should -Invoke Remove-MDHideoutItem -Times 1 -Exactly -ParameterFilter { $Item.Valor -eq 'nova' }
+        }
+    }
+}
+
+Describe 'Banco mexido e minerador escondido (83, 90 e 91)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect { Mock Write-MDAlert { }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'p' } }; Mock Test-MDOwnEngine { $false }; Mock Get-MDFileIdentity { 'sha:1' } }
+    }
+    It '83: aprende por 7 dias, ignora o banco e o backup, e não aprende programa sem assinatura em pasta de usuário' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDRuleStage { 'Ativado' }; $pol = Import-MDPolicy; $e = New-MDRuleState
+            $script:quem = @(); Mock Get-MDFileHolder { $script:quem }; Mock Get-MDQuickSignature { if ($Caminho -match 'bom') { 'Valida' } else { 'Invalida' } }
+            $ev = { param($c, $a = '') $e['Banco'] = $null; $t = 'Changed'; if ($a) { $t = 'Renamed' }; Add-MDDatabaseEvent -Evento $t, $c, $a, '1' -Estado $e; $e.Avisos = @{}; Step-MDDatabaseFile -Policy $pol -Estado $e }
+            $p = { param($n, $c) [pscustomobject]@{ Pid = 77; Nome = $n; Caminho = $c } }
+            $script:quem = @(& $p 'oracle' 'C:\oracle\bin\oracle.exe'); & $ev 'D:\oradata\users01.dbf' | Should -Be ''
+            $script:quem = @(& $p 'rotina' 'C:\Sistema\rotina.exe'); & $ev 'D:\oradata\users01.dbf' | Should -Be ''   # aprendendo
+            $script:quem = @(& $p 'x' 'C:\Users\Public\x.exe'); & $ev 'D:\oradata\users01.dbf' | Should -Be 'Pausou o programa'
+            $script:quem = @(& $p 'oracle' 'C:\Users\Public\oracle.exe'); & $ev 'D:\oradata\users01.dbf' | Should -Be 'Pausou o programa'
+            $b = Read-MDBase 'banco-uso'; foreach ($k in @($b.Keys)) { if ($k -like '#inicio*') { $b.Remove($k) } }; $b["#inicio|$((Get-Date).AddDays(-8).ToString('yyyy-MM-dd'))"] = $true; Save-MDBase 'banco-uso' $b
+            $script:quem = @(& $p 'rotina' 'C:\Sistema\rotina.exe'); & $ev 'D:\oradata\users01.dbf' | Should -Be ''
+            $script:quem = @(& $p 'bom' 'C:\App\bom.exe'); & $ev 'D:\sql\base.mdf' | Should -Be 'Avisou'
+            $script:quem = @(& $p 'novo' 'C:\App\novo.exe'); & $ev 'D:\sql\base.mdf' | Should -Be 'Pausou o programa'
+            $script:quem = @(); & $ev 'D:\sql\base.mdf.a8k3' 'D:\sql\base.mdf' | Should -Be 'Avisou'
+            & $ev 'D:\sql\base.bak.zip' 'D:\sql\base.bak' | Should -Be ''
+        }
+    }
+    It '90: pausa o comando escondido, avisa o aberto, e exige CPU e conexão' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            $m = @{ Cpu = @{}; Externas = @{ 10 = 1; 11 = 1; 13 = 1 }; Tabela = @(
+                    [pscustomobject]@{ ProcessId = 10; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = "powershell -nop -w hidden -enc $('QQBB' * 20)" }
+                    [pscustomobject]@{ ProcessId = 11; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = 'powershell -File D:\Rotinas\envio.ps1' }
+                    [pscustomobject]@{ ProcessId = 12; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = 'powershell -File D:\Rotinas\calculo.ps1' }
+                    [pscustomobject]@{ ProcessId = 13; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = 'powershell -File D:\Rotinas\leve.ps1' }) }
+            foreach ($i in 10, 11, 12) { $m.Cpu[$i] = @{ Pct = 40.0 } }; $m.Cpu[13] = @{ Pct = 0.5 / [Environment]::ProcessorCount }
+            foreach ($i in 1..9) { Invoke-MDHostMiner -Mineracao $m -Policy $pol -Estado $e | Should -Be '' }
+            [void](Invoke-MDHostMiner -Mineracao $m -Policy $pol -Estado $e); [void](Invoke-MDHostMiner -Mineracao $m -Policy $pol -Estado $e)
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 10 }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Acao -eq 'Avisou' -and $Regra -eq 90 -and $Mensagem -match 'envio' }
+            Should -Invoke Write-MDAlert -Times 2 -Exactly
+            Get-MDHiddenCommand 'powershell -WindowStyle Hidden -File D:\Rotinas\a.ps1' | Should -Be ''; Get-MDHiddenCommand 'powershell -w hidden -c calc' | Should -Not -Be ''
+        }
+    }
+    It '91: some duas vezes e volta: confirma; programa que só oscila uma vez não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            $m = @{ Ultima = (Get-Date); Conteudo = @{}; Cpu = @{ 20 = @{ Pct = 50.0; Medios = 5 }; 21 = @{ Pct = 60.0; Medios = 5 } }; Tabela = @([pscustomobject]@{ ProcessId = 20; Name = 'wf.exe'; ExecutablePath = 'C:\ProgramData\wf.exe' }, [pscustomobject]@{ ProcessId = 21; Name = 'firme.exe'; ExecutablePath = 'C:\App\firme.exe' }) }
+            $e['Mineracao'] = $m; $script:cpu = @{ 20 = 100.0; 21 = 100.0 }; Mock Get-MDCpuSeconds { $script:cpu[$ProcessId] }
+            Mock Get-MDFileMark { @{ Marcas = 'a, b, c'; Quantas = 3; Assinatura = 'Invalida' } }; Mock Move-MDThreatWithCopy { [pscustomobject]@{ Id = 'q' } }
+            $tm = [pscustomobject]@{ Nome = 'Taskmgr.exe' }
+            foreach ($v in 1, 2) {
+                Start-MDWatchTrap -Processo $tm -Estado $e -Policy $pol; $q = $e.Olhar.Quando
+                Step-MDWatchTrap -Estado $e -Agora $q.AddSeconds(1); $e.Olhar.Itens[0].Em | Should -BeNullOrEmpty
+                Step-MDWatchTrap -Estado $e -Agora $q.AddSeconds(4); $script:cpu[21] += 10 * [Environment]::ProcessorCount * 0.6
+                Step-MDWatchTrap -Estado $e -Agora $q.AddSeconds(15); $e.Olhar | Should -BeNullOrEmpty
+                $r = Invoke-MDWatchTrapMinute -Mineracao $m -Policy $pol -Estado $e
+                if ($v -eq 1) { $r | Should -Be ''; $e.Some.Count | Should -Be 1 } else { $r | Should -Be 'Retirou' }
+            }
+            Should -Invoke Move-MDThreatWithCopy -Times 1 -Exactly -ParameterFilter { $Caminho -eq 'C:\ProgramData\wf.exe' }
+        }
+    }
+}
+
+Describe 'Modo reforçado e pontuação de sinais (108)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Mock Write-MDAlert { } -ModuleName MaisDetect.Protect
+        Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'a1' } } -ModuleName MaisDetect.Protect
+        Mock Get-MDPersistItem { } -ModuleName MaisDetect.Protect
+        Mock Get-MDFileMark { @{ Marcas = ''; Quantas = 0; Assinatura = '' } } -ModuleName MaisDetect.Protect
+        Mock Get-MDQuickSignature { 'Invalida' } -ModuleName MaisDetect.Protect
+    }
+    AfterAll { $env:MAISDETECT_HOME = $null }
+    It 'Observar age como Ativada enquanto está ligado; Desligado continua desligado e a 22 fica de fora' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; foreach ($x in @(@(83, 'Observar'), @(22, 'Observar'), @(81, 'Desligado'))) { $pol.Regras.Estagios | Add-Member -NotePropertyName "$($x[0])" -NotePropertyValue $x[1] -Force }
+            Get-MDRuleStage -Id 83 -Policy $pol | Should -Be 'Observar'
+            Set-MDReinforced -Ligar -Horas 2 -Usuario 'eu'
+            Get-MDRuleStage -Id 83 -Policy $pol | Should -Be 'Ativado'; Get-MDRuleBaseStage -Id 83 -Policy $pol | Should -Be 'Observar'
+            Get-MDRuleStage -Id 22 -Policy $pol | Should -Be 'Observar'; Get-MDRuleStage -Id 81 -Policy $pol | Should -Be 'Desligado'
+            Test-MDRuleLowering -Estagios @{ 83 = 'Observar' } -Policy $pol | Should -BeFalse
+            $r = @(Get-MDRule -Policy $pol -SemContagem | Where-Object { $_.Id -eq 83 })[0]; $r.Estagio | Should -Be 'Observar'; $r.Nota | Should -Match 'Modo reforçado ligado'
+            $g = Get-MDReinforced; $g.Ligado | Should -BeTrue; $g.Quem | Should -Be 'eu'; ([datetime]$g.Ate - (Get-Date)).TotalMinutes | Should -BeGreaterThan 115
+            Set-MDReinforced -Usuario 'eu'
+            Get-MDRuleStage -Id 83 -Policy $pol | Should -Be 'Observar'; (Get-MDReinforced).Ligado | Should -BeFalse
+            Start-MDReinforcedAuto -Motivo 'x'; (Get-MDReinforced).Ligado | Should -BeFalse
+        }
+    }
+    It 'liga sozinho quando uma infecção foi retirada, não encurta o que já valia, e avisa quando termina' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            [void](Invoke-MDRuleHit -Regra 81 -Policy $pol -Estado $e -Texto 'teste' -Chave 'a'); (Get-MDReinforced).Ligado | Should -BeFalse
+            [void](Invoke-MDRuleHit -Regra 81 -Policy $pol -Estado $e -Texto 'teste' -Chave 'b' -Fazer { $true } -Rotulo 'Desligou')
+            $g = Get-MDReinforced; $g.Ligado | Should -BeTrue; $g.Sozinho | Should -BeTrue; $g.Motivo | Should -Match '81'
+            Set-MDReinforced -Ligar -Horas 1; ([datetime](Get-MDReinforced).Ate - (Get-Date)).TotalHours | Should -BeGreaterThan 23
+            $d = Read-MDReinforced; $d.Ate = (Get-Date).ToUniversalTime().AddMinutes(-1).Ticks; Save-MDReinforced $d
+            Mock Write-MDRegistro { }; Invoke-MDReinforcedMinute; Invoke-MDReinforcedMinute
+            Should -Invoke Write-MDRegistro -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'terminou' }
+        }
+    }
+    It '108: soma cada sinal uma vez, esquece depois de 24 horas' {
+        InModuleScope MaisDetect.Protect {
+            $e = New-MDRuleState
+            foreach ($i in 1..3) { Add-MDSignal -Estado $e -Chave 'C:\X\a.exe' -Tipo 'rede' -Peso 1 -Texto 'r' }
+            Add-MDSignal -Estado $e -Chave 'c:\x\A.exe' -Tipo 'pai' -Peso 2 -Texto 'p'
+            $e.Sinais.Count | Should -Be 1; $p = Get-MDSignalScore $e.Sinais['c:\x\a.exe']; $p.Pontos | Should -Be 3; $p.Forte | Should -BeTrue
+            $e.Sinais['c:\x\a.exe'].Itens['pai'].Em = (Get-Date).AddHours(-25); (Get-MDSignalScore $e.Sinais['c:\x\a.exe']).Pontos | Should -Be 1
+        }
+    }
+    It '108: nos primeiros 7 dias só registra; depois pausa o programa novo e só avisa o que já conhecia' {
+        $d = Join-Path $TestDrive 'temp'; [void](New-Item -ItemType Directory $d -Force)
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            foreach ($n in 'velho.exe', 'novo.exe', 'assinado.exe') { [IO.File]::WriteAllText("$d/$n", 'x') }
+            Mock Get-MDQuickSignature { if ($Caminho -like '*assinado*') { 'Valida' } else { 'Invalida' } }
+            Mock Test-MDUserWritablePath { $true }
+            Mock Get-MDPersistItem { foreach ($n in 'velho.exe', 'novo.exe', 'assinado.exe') { [pscustomobject]@{ Comando = "`"$d/$n`" -k"; Desligado = $false } } }
+            $m = @{ Cpu = @{}; Externas = @{}; Conteudo = @{}; Tabela = @() }
+            $por = { param($i, $n) $m.Tabela += [pscustomobject]@{ ProcessId = $i; Name = $n; ExecutablePath = "$d/$n"; CommandLine = "$d/$n" }; $m.Cpu[$i] = @{ Medios = 6; Pct = 40.0 }; $m.Externas[$i] = 1 }
+            . $por 1000010 'velho.exe'; . $por 1000012 'assinado.exe'
+            Invoke-MDSignalMinute -Mineracao $m -Policy $pol -Estado $e | Should -Be ''
+            Should -Invoke Write-MDAlert -Times 0 -Exactly
+            Get-MDSignalNote | Should -Match 'por mais 7 dias.*velho.exe com 7'
+            $b = Read-MDBase 'sinais'; $b.Count | Should -Be 2
+            foreach ($k in @($b.Keys)) { if ($k -like '#inicio*') { $b.Remove($k) } }; $b["#inicio|$((Get-Date).AddDays(-8).ToString('yyyy-MM-dd'))"] = $true; Save-MDBase 'sinais' $b
+            . $por 1000011 'novo.exe'
+            [void](Invoke-MDSignalMinute -Mineracao $m -Policy $pol -Estado $e); [void](Invoke-MDSignalMinute -Mineracao $m -Policy $pol -Estado $e)
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 1000011 }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 108 -and $Acao -eq 'Pausou o programa' -and $Mensagem -match 'liga sozinho' }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 108 -and $Acao -eq 'Avisou' -and $Mensagem -match 'velho.exe' }
+            Should -Invoke Write-MDAlert -Times 2 -Exactly
+        }
+    }
+    It '108: interpretador só soma quando abriu de um jeito estranho' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            $l = "powershell -nop -w hidden -enc $('QQBB' * 20)"
+            Add-MDProcessSignal -Processo ([pscustomobject]@{ Pid = 1000020; Nome = 'powershell.exe'; Caminho = 'C:\W\powershell.exe'; Pai = 'explorer.exe'; Linha = 'powershell -File D:\Rotinas\a.ps1' }) -Estado $e -Policy $pol
+            $e['Sinais'] | Should -BeNullOrEmpty
+            Add-MDProcessSignal -Processo ([pscustomobject]@{ Pid = 1000021; Nome = 'powershell.exe'; Caminho = 'C:\W\powershell.exe'; Pai = 'C:\W\w3wp.exe'; Linha = $l }) -Estado $e -Policy $pol
+            (Get-MDSignalScore $e.Sinais['pid:1000021']).Pontos | Should -Be 4
+            $m = @{ Cpu = @{ 1000020 = @{ Medios = 9 }; 1000021 = @{ Medios = 9 } }; Externas = @{ 1000020 = 1; 1000021 = 1 }; Conteudo = @{}; Tabela = @(
+                    [pscustomobject]@{ ProcessId = 1000020; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = 'powershell -File D:\Rotinas\a.ps1' }
+                    [pscustomobject]@{ ProcessId = 1000021; Name = 'powershell.exe'; ExecutablePath = 'C:\W\powershell.exe'; CommandLine = $l }) }
+            $b = @{ "#inicio|$((Get-Date).AddDays(-8).ToString('yyyy-MM-dd'))" = $true }; Save-MDBase 'sinais' $b
+            Invoke-MDSignalMinute -Mineracao $m -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+            # Fechou e o número foi reaproveitado por outro comando: recomeça do zero
+            $m.Tabela[1].CommandLine = 'powershell -File D:\Rotinas\b.ps1'; [void](Invoke-MDSignalMinute -Mineracao $m -Policy $pol -Estado $e); $e.Sinais.Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Recursos novos (109 a 113)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Mock Write-MDAlert { } -ModuleName MaisDetect.Protect
+        Mock Write-MDRegistro { } -ModuleName MaisDetect.Protect
+    }
+    AfterAll { $env:MAISDETECT_HOME = $null }
+    It '109: cria escondidas, repõe a apagada só avisando, e responde quando o conteúdo muda ou o nome ganha uma extensão' {
+        $d = Join-Path $TestDrive 'discoA'; $d2 = Join-Path $TestDrive 'discoB'; foreach ($x in $d, $d2) { [void](New-Item -ItemType Directory $x -Force) }
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d; d2 = $d2 } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            Mock Get-MDExtraCanaryFolder { $d, $d2 }; Mock Invoke-MDRansomwareResponse { }
+            Invoke-MDExtraCanary -Policy $pol -Estado $e | Should -Be ''
+            (Get-MDExtraCanary).Count | Should -Be 4; (Get-MDResourceNote)[109] | Should -Match '4 arquivos-isca em 2'
+            $a = Join-Path $d '!maisdetect-nao-apagar.docx'; $z = Join-Path $d2 'zzz-maisdetect-nao-apagar.xlsx'
+            Remove-Item -LiteralPath $a -Force
+            Invoke-MDExtraCanary -Policy $pol -Estado $e | Should -Be 'Avisou'
+            [IO.File]::Exists($a) | Should -BeTrue; Should -Invoke Invoke-MDRansomwareResponse -Times 0 -Exactly
+            Invoke-MDExtraCanary -Policy $pol -Estado $e | Should -Be ''
+            [IO.File]::Move($z, "$z.lockbit")
+            Invoke-MDExtraCanary -Policy $pol -Estado $e | Should -Be 'respondeu'
+            Should -Invoke Invoke-MDRansomwareResponse -Times 1 -Exactly -ParameterFilter { $Regra -eq 109 -and $Motivo -match 'zzz-' }
+            $e.Avisos.Clear(); [IO.File]::WriteAllText($a, 'cifrado')
+            Invoke-MDExtraCanary -Policy $pol -Estado $e | Should -Be 'respondeu'
+            Should -Invoke Invoke-MDRansomwareResponse -Times 2 -Exactly
+            Invoke-MDExtraCanary -Policy $pol -Estado $e -Remover | Out-Null
+            (Get-MDExtraCanary).Count | Should -Be 0
+            [IO.File]::Exists((Join-Path $d 'zzz-maisdetect-nao-apagar.xlsx')) | Should -BeFalse; [IO.File]::ReadAllText($a) | Should -Be 'cifrado'
+        }
+    }
+    It '109: a vigia de arquivos ignora a criação da isca e age na troca de nome' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $c = 'D:\!maisdetect-nao-apagar.docx'
+            Save-MDExtraCanary @{ $c.ToLower() = @{ Caminho = $c; Hash = 'x' } }
+            Mock Test-MDExtraCanary { $script:rIsca }; Mock Invoke-MDRansomwareResponse { }; Mock Get-MDExtraCanaryFolder { }
+            $script:rIsca = ''
+            Add-MDExtraCanaryEvent -Evento @('Created', $c, '', '0') -Estado $e -Policy $pol | Should -BeTrue
+            Add-MDExtraCanaryEvent -Evento @('Changed', $c, '', '0') -Estado $e -Policy $pol | Should -BeTrue
+            Add-MDExtraCanaryEvent -Evento @('Changed', 'D:\a.docx', '', '0') -Estado $e -Policy $pol | Should -BeFalse
+            Should -Invoke Invoke-MDRansomwareResponse -Times 0 -Exactly
+            $script:rIsca = 'Sumiu'
+            Add-MDExtraCanaryEvent -Evento @('Renamed', 'D:\Xk2f.9aBz', $c, '0') -Estado $e -Policy $pol | Should -BeTrue
+            Should -Invoke Invoke-MDRansomwareResponse -Times 1 -Exactly
+        }
+    }
+    It '110: põe na fila só programa recente das pastas comuns; família certa vai à quarentena com o número 110, Winthor só avisa' {
+        $d = Join-Path $TestDrive 'comuns'; [void](New-Item -ItemType Directory "$d/sub" -Force)
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            foreach ($n in 'a.exe', 'sub/b.dll', 'c.txt', 'velho.exe') { [IO.File]::WriteAllBytes("$d/$n", (New-Object byte[] 2048)) }
+            $f = @{ Fila = (New-Object System.Collections.Generic.Queue[string]); Vistos = @{} }; $e['Familias'] = $f
+            Add-MDNewProgram -F $f -Raiz $d; $f.Fila.Count | Should -Be 3
+            Add-MDNewProgram -F $f -Raiz $d; $f.Fila.Count | Should -Be 3
+            [IO.File]::WriteAllBytes("$d/novo.exe", (New-Object byte[] 4096))
+            Add-MDOpenedProgram -Caminho "$d/novo.exe" -Estado $e -Policy $pol; Add-MDOpenedProgram -Caminho "$d/novo.exe" -Estado $e -Policy $pol; $f.Fila.Count | Should -Be 4
+            Mock Get-MDWebRoot { "$d/sub".Replace('/', '\') }; Mock Get-MDWebTempRoot { }
+            Get-MDFamilyRule ("$d/sub".Replace('/', '\') + '\b.dll') | Should -Be 80; Get-MDFamilyRule 'C:\X\a.exe' | Should -Be 110
+            Mock Get-MDQuickSignature { 'Invalida' }; Mock Move-MDThreatWithCopy { [pscustomobject]@{ Id = 'q' } }
+            [IO.File]::WriteAllText("$d/winthor.exe", 'y')
+            Invoke-MDFamilyResult -Saida "Win32_Ransomware_X $d/a.exe`nWin32_Ransomware_X $d/winthor.exe" -Policy $pol -Estado $e
+            Should -Invoke Move-MDThreatWithCopy -Times 1 -Exactly -ParameterFilter { $Caminho -eq "$d/a.exe" }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 110 -and $Acao -eq 'Retirou' }
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 110 -and $Acao -eq 'Avisou' }
+        }
+    }
+    It '111: tira a permissão só onde não há programa, conta quem ficou de fora e devolve ao desligar' {
+        $d = Join-Path $TestDrive 'negar'; foreach ($x in 'docs', 'ferramentas', 'bin') { [void](New-Item -ItemType Directory "$d/$x" -Force) }; [IO.File]::WriteAllText("$d/ferramentas/x.exe", 'x')
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $script:chamou = @(); Mock Set-MDDenyExecute { $script:chamou += "$([bool]$Remover)|$Pasta" }
+            Invoke-MDDenyFolder -Policy $pol -Estado $e -Pasta "$d/docs", "$d/ferramentas"
+            $script:chamou | Should -Be @("False|$d/docs"); (Get-MDResourceNote)[111] | Should -Match 'Vale em 1 pasta.*ferramentas'
+            $e['ProxNegar'] = $null; Invoke-MDDenyFolder -Policy $pol -Estado $e -Pasta "$d/docs"; $script:chamou.Count | Should -Be 1
+            $pol.Regras.Estagios | Add-Member -NotePropertyName '111' -NotePropertyValue 'Desligado' -Force
+            Invoke-MDDenyFolder -Policy $pol -Estado $e; $script:chamou[-1] | Should -Be "True|$d/docs"; (Read-MDBase 'travadas-mais').Count | Should -Be 0
+            Test-MDTrashProgram 'D:\$Recycle.Bin\S-1-5-21-1\$RA.exe' | Should -BeTrue; Test-MDTrashProgram 'D:\x\$Recycle.Bin\a.exe' | Should -BeFalse
+            @(Get-MDUploadFolder -Raiz $d).Count | Should -Be 1
+        }
+    }
+    It '112: bloqueia os endereços, avisa quem procurou e tira tudo ao desligar' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $script:nr = @{}
+            function Get-DnsClientNrptRule { foreach ($k in @($script:nr.Keys)) { [pscustomobject]@{ Name = $k; Namespace = @($script:nr[$k]); Comment = 'Mais Detect: mineração' } }; [pscustomobject]@{ Name = 'dele'; Namespace = @('.empresa.local'); Comment = '' } }
+            function Add-DnsClientNrptRule { param($Namespace, $NameServers, $Comment) $script:nr["r$($script:nr.Count)$Namespace"] = $Namespace; $null = $NameServers, $Comment }
+            function Remove-DnsClientNrptRule { param($Name, [switch]$Force) if ($Name -eq 'dele') { throw 'não é nossa' }; $script:nr.Remove($Name); $null = $Force }
+            Mock Test-MDCommand { $true }; Mock Get-MDPoolNameList { 'nanopool.org', 'c3pool.com' }
+            Invoke-MDPoolNameBlock -Policy $pol -Estado $e; $script:nr.Count | Should -Be 2
+            $e['ProxNomes'] = $null; Invoke-MDPoolNameBlock -Policy $pol -Estado $e; $script:nr.Count | Should -Be 2
+            $ev = @('xmr-eu1.nanopool.org', 'www.empresa.com.br', 'fakenanopool.org') | ForEach-Object { [pscustomobject]@{ Properties = @([pscustomobject]@{ Value = $_ }) } }
+            Read-MDPoolAttempt -Policy $pol -Estado $e -Evento $ev | Should -Be 'Avisou'
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 112 -and $Mensagem -match 'xmr-eu1.nanopool.org' }
+            Invoke-MDPoolNameBlock -Policy $pol -Estado $e -Remover; $script:nr.Count | Should -Be 0
+        }
+    }
+    It '113: escolhe os discos certos, limpa só as próprias e sabe quando a queda foi rotina' {
+        InModuleScope MaisDetect.Protect {
+            $a = Get-Date
+            $v = @([pscustomobject]@{ Letra = 'C:\'; Id = 'vc'; Tamanho = 100GB; Livre = 50GB }, [pscustomobject]@{ Letra = 'D:\'; Id = 'vd'; Tamanho = 100GB; Livre = 5GB }, [pscustomobject]@{ Letra = 'E:\'; Id = 've'; Tamanho = 100GB; Livre = 40GB })
+            $c = @([pscustomobject]@{ Id = 'x1'; Volume = 've'; Em = $a.AddHours(-1) }); $n = @()
+            foreach ($i in 1..14) { $c += [pscustomobject]@{ Id = "n$i"; Volume = 'vc'; Em = $a.AddHours(-4 * $i - 1) }; $n += [pscustomobject]@{ Id = "n$i" } }
+            $c += [pscustomobject]@{ Id = 'dele'; Volume = 'vc'; Em = $a.AddDays(-90) }
+            $p = Get-MDShadowPlan -Volume $v -Copia $c -Nossas $n -Agora $a
+            @($p.Criar | ForEach-Object { $_.Letra }) | Should -Be @('C:\'); $p.Cheios | Should -Be @('D:\'); @($p.Tirar | ForEach-Object { $_.Id }) | Should -Be @('n14', 'n13')
+            Mock Get-WinEvent { }
+            $script:MDSombraTirei = 2; Test-MDShadowDropOk 14 12 | Should -BeTrue; Test-MDShadowDropOk 14 12 | Should -BeFalse
+            $script:MDSombraTirei = 5; Test-MDShadowDropOk 5 0 | Should -BeFalse
+            $pol = Import-MDPolicy; $e = New-MDRuleState
+            Mock Get-MDShadowInfo { @{ Volumes = $v; Copias = $c } }; Mock Start-MDShadowCopy { @{ Volume = $Volume } }; Mock Remove-MDShadowCopy { }; Save-MDShadowList $n
+            Mock Complete-MDShadowCopy { @{ Codigo = 0; Id = 'novo'; Erro = '' } }
+            Invoke-MDShadowMinute -Policy $pol -Estado $e
+            Should -Invoke Remove-MDShadowCopy -Times 2 -Exactly; Should -Invoke Start-MDShadowCopy -Times 1 -Exactly
+            Invoke-MDShadowMinute -Policy $pol -Estado $e; $e['ProxSombra'] | Should -Not -BeNullOrEmpty
+            (Get-MDResourceNote)[113] | Should -Match 'menos de 15% livre: D'
+        }
+    }
+}
+
+Describe 'Ataque de mentira das regras novas' {
+    BeforeEach { $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
+    AfterAll { $env:MAISDETECT_HOME = $null }
+    It 'cada decisão reconhece o ataque inventado, sem alerta, sem pausar e sem deixar arquivo' {
+        InModuleScope MaisDetect.Protect {
+            Mock Write-MDAlert { }; Mock Suspend-MDProcess { }; Mock Get-MDQuickSignature { 'Invalida' }; Mock Get-MDExeInfoVista { @{ Original = ''; Empresa = '' } }
+            $s = Test-MDNewRuleSimulation
+            foreach ($k in $s.Keys) { $s[$k] | Should -BeTrue -Because "regra $k" }
+            $s.Count | Should -Be 18; Should -Invoke Write-MDAlert -Times 0 -Exactly; Should -Invoke Suspend-MDProcess -Times 0 -Exactly
+            @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'MaisDetect-simulacao-*').Count | Should -Be 0
+        }
+    }
+    It 'os recursos desligados não aparecem como falha' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDTaskTree { 1, 2 }
+            $pol = Import-MDPolicy; $r = @(Test-MDResourceReady -Policy $pol); @($r | Where-Object { $_.Id -eq 98 })[0].Ok | Should -BeTrue; @($r | Where-Object { $_.Id -eq 109 })[0].Ok | Should -BeFalse
+            $pol.Regras.Estagios | Add-Member -NotePropertyName '109' -NotePropertyValue 'Desligado' -Force
+            @(Test-MDResourceReady -Policy $pol | Where-Object { $_.Id -eq 109 })[0].Pular | Should -BeTrue
+        }
+    }
+}
+
+Describe 'Segunda leva: ransomware e mineração (84 a 89, 92 a 94)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect { Mock Write-MDAlert { }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'p' } }; Mock Get-MDRuleStage { 'Ativado' }; Mock Get-MDFileIdentity { 'sha:1' }; Mock Test-MDWinthorFile { $false }; Mock Get-MDQuickSignature { if ($Caminho -match 'bom') { 'Valida' } else { 'Invalida' } } }
+    }
+    It '84: pausa quem lê e grava igual por dois minutos com muitas pastas mudando; cópia, assinado e Winthor não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $script:v = 0
+            Mock Get-CimInstance { $script:v++; $n = 200MB * $script:v
+                foreach ($x in @(@(50, 'C:\Dados\x.exe', $n, $n), @(51, 'C:\Dados\bom.exe', $n, $n), @(52, 'C:\Dados\copia.exe', 1000, $n), @(53, 'C:\WinThor\PCSIS1.exe', $n, $n))) { [pscustomobject]@{ ProcessId = $x[0]; Name = $x[1].Split('\')[-1]; ExecutablePath = $x[1]; CommandLine = ''; ReadTransferCount = [long]$x[2]; WriteTransferCount = [long]$x[3]; CreationDate = 'a' } } }
+            foreach ($i in 1..4) {
+                foreach ($k in 1..12) { Add-MDFolderChange -Evento 'Changed', "D:\Dep\p$k\a.docx", '', '1' -Estado $e }
+                Add-MDFolderChange -Evento 'Changed', 'C:\Users\a\AppData\Local\x.txt', '', '1' -Estado $e; $e.PastasMudadas.Count | Should -Be 12
+                Invoke-MDRewriteMinute -Policy $pol -Estado $e
+                if ($i -eq 2) { Should -Invoke Suspend-MDProcess -Times 0 }
+            }
+            Should -Invoke Suspend-MDProcess -ParameterFilter { $ProcessId -eq 50 }; Should -Invoke Suspend-MDProcess -Times 0 -ParameterFilter { $ProcessId -ne 50 }
+            $e = New-MDRuleState; foreach ($i in 1..4) { Add-MDFolderChange -Evento 'Changed', 'D:\Dep\a.docx', '', '1' -Estado $e; Invoke-MDRewriteMinute -Policy $pol -Estado $e }; $e.Regrava.Count | Should -Be 0
+        }
+    }
+    It '85: acha começo embaralhado, meio embaralhado e arquivo renomeado; edição normal não' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $r = Join-Path $env:MAISDETECT_HOME 'docs'; $rnd = New-Object Random 7
+            foreach ($i in 1..30) { [void][IO.Directory]::CreateDirectory("$r/p$i"); [IO.File]::WriteAllText("$r/p$i/nota.txt", ("linha de texto comum $i`n" * 2000)) }
+            Mock Get-MDTopWriterProcess { }
+            Invoke-MDSampleMinute -Policy $pol -Estado $e -Raiz $r; $e.Amostra.Itens.Count | Should -Be 30
+            $volta = { $e.Amostra.Prox = [datetime]::MinValue; Invoke-MDSampleMinute -Policy $pol -Estado $e -Raiz $r }
+            foreach ($i in 10..20) { [IO.File]::WriteAllText("$r/p$i/nota.txt", ("texto editado $i`n" * 3000)) }; & $volta; Should -Invoke Write-MDAlert -Times 0
+            $b = New-Object byte[] 40000; $rnd.NextBytes($b); [IO.File]::WriteAllBytes("$r/p1/nota.txt", $b)
+            $t = [IO.File]::ReadAllBytes("$r/p2/nota.txt"); [Array]::Copy($b, 0, $t, 12000, 25000); [IO.File]::WriteAllBytes("$r/p2/nota.txt", $t); & $volta; Should -Invoke Write-MDAlert -Times 0
+            $e = New-MDRuleState; Remove-Item (Join-Path (Get-MDRegistroFolder) 'amostra.json') -Force
+            foreach ($i in 1, 2) { [IO.File]::WriteAllText("$r/p$i/nota.txt", ("linha`n" * 6000)) }; Invoke-MDSampleMinute -Policy $pol -Estado $e -Raiz $r
+            [IO.File]::WriteAllBytes("$r/p1/nota.txt", $b); [IO.File]::WriteAllBytes("$r/p2/nota.txt", $t); Remove-Item "$r/p3/nota.txt"; [IO.File]::WriteAllBytes("$r/p3/nota.txt.akx", $b); & $volta
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 85 -and $Mensagem -match '^3 documentos' -and $Mensagem -match 'meio' }
+            $e.Amostra.Itens.Count | Should -Be 27
+            $e2 = New-MDRuleState; Invoke-MDSampleMinute -Policy $pol -Estado $e2 -Raiz $r; $e2.Amostra.Itens.Count | Should -Be 27
+        }
+    }
+    It '86: reconhece a regra do Firewall e o filtro escondido que cortam o antivírus' {
+        InModuleScope MaisDetect.Protect {
+            Test-MDAvBlockRule 'v2.30|Action=Block|Active=TRUE|Dir=Out|App=C:\Program Files\McAfee\mcshield.exe|Name=x|' | Should -Be 'mcshield'
+            Test-MDAvBlockRule 'v2.30|Action=Allow|Active=TRUE|Dir=Out|App=C:\Program Files\McAfee\mcshield.exe|Name=x|' | Should -Be ''
+            Test-MDAvBlockRule 'v2.30|Action=Block|Active=FALSE|Dir=Out|App=C:\P\mcshield.exe|Name=x|' | Should -Be ''
+            Test-MDAvBlockRule 'v2.30|Action=Block|Active=TRUE|Dir=Out|App=C:\P\jogo.exe|Name=x|' | Should -Be ''
+            $hx = { param($t) -join ([Text.Encoding]::Unicode.GetBytes("$t`0") | ForEach-Object { $_.ToString('x2') }) }
+            $f = { param($id, $prog, $ac) "<item><filterKey>{a}</filterKey><displayData><name>Custom</name></displayData><filterCondition><item><fieldKey>FWPM_CONDITION_ALE_APP_ID</fieldKey><conditionValue><byteBlob><data>$(& $hx $prog)</data></byteBlob></conditionValue></item></filterCondition><action><type>$ac</type></action><filterId>$id</filterId></item>" }
+            $x = "<filters>$(& $f 11 '\device\harddiskvolume3\defender\msmpeng.exe' 'FWP_ACTION_BLOCK')$(& $f 12 '\device\harddiskvolume3\defender\msmpeng.exe' 'FWP_ACTION_PERMIT')$(& $f 13 '\device\harddiskvolume3\x\outro.exe' 'FWP_ACTION_BLOCK')</filters>"
+            $l = @(Read-MDWfpBlock $x); $l.Count | Should -Be 1; $l[0].Id | Should -Be '11'; $l[0].Quem | Should -Be 'msmpeng'
+        }
+    }
+    It '87: arquivo novo no domínio avisa; na pasta do Windows só se alguém entrou pela rede' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $dm = Join-Path $env:MAISDETECT_HOME 'sysvol'; $w = Join-Path $env:MAISDETECT_HOME 'win'; foreach ($p in $dm, $w) { [void][IO.Directory]::CreateDirectory($p) }
+            [IO.File]::WriteAllText("$dm/entrada.bat", 'a'); Mock Find-MDLogonOrigin { $script:orig }; $script:orig = ''; Mock Write-MDRegistro { }
+            Invoke-MDSharedRunMinute -Policy $pol -Estado $e -Dominio $dm -Windows $w; Should -Invoke Write-MDAlert -Times 0
+            [IO.File]::WriteAllText("$dm/novo.exe", 'a'); [IO.File]::WriteAllText("$dm/leia.txt", 'a'); [IO.File]::WriteAllText("$w/a.exe", 'a')
+            Invoke-MDSharedRunMinute -Policy $pol -Estado $e -Dominio $dm -Windows $w; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'novo\.exe' }; Should -Invoke Write-MDAlert -Times 1 -Exactly
+            $script:orig = '10.1.1.9'; [IO.File]::WriteAllText("$w/b.exe", 'a'); [IO.File]::WriteAllText("$w/bom.exe", 'a'); Invoke-MDSharedRunMinute -Policy $pol -Estado $e -Dominio $dm -Windows $w
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'b\.exe' -and $Origem -eq '10.1.1.9' }; Should -Invoke Write-MDAlert -Times 2 -Exactly
+        }
+    }
+    It '88: compactar com senha avisa depois de aprender, sem mostrar a senha' {
+        InModuleScope MaisDetect.Protect {
+            foreach ($l in '7z.exe a -pSegredo -mhe=on d.7z D:\Dados', '"C:\Program Files\WinRAR\rar.exe" a -hpSegredo -r x.rar D:\Dados', 'zip -r -P Segredo d.zip pasta') { Get-MDArchivePassword -Nome ($l.Trim('"').Split('\')[-1].Split(' ')[0].Trim('"')) -Linha $l | Should -Not -Be '' -Because $l }
+            foreach ($l in '7z.exe x -pSegredo d.7z', '7z.exe a d.7z D:\Dados', 'rar.exe a -r x.rar D:\Dados', 'notepad.exe a -p.txt') { Get-MDArchivePassword -Nome $l.Split(' ')[0] -Linha $l | Should -Be '' -Because $l }
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $p = [pscustomobject]@{ Nome = '7z.exe'; Linha = '7z.exe a -pSegredo rotina.7z D:\Dados'; Usuario = 'X\a' }
+            Invoke-MDArchiveProcess -Processo $p -Policy $pol -Estado $e | Should -Be ''
+            $b = Read-MDBase 'compactado'; foreach ($k in @($b.Keys)) { if ($k -like '#inicio*') { $b.Remove($k) } }; $b["#inicio|$((Get-Date).AddDays(-8).ToString('yyyy-MM-dd'))"] = $true; Save-MDBase 'compactado' $b
+            Invoke-MDArchiveProcess -Processo $p -Policy $pol -Estado $e | Should -Be ''
+            $p.Linha = '7z.exe a -pSegredo roubo.7z E:\Tudo'; Invoke-MDArchiveProcess -Processo $p -Policy $pol -Estado $e | Should -Be 'Avisou'
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -notmatch 'Segredo' -and $Mensagem -match 'roubo' }
+        }
+    }
+    It '89 e 92: três máquinas virtuais, e três serviços de atualização que estavam ligados' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Get-MDVmStop { foreach ($n in $script:vm) { [pscustomobject]@{ Nome = $n; Quando = (Get-Date) } } }
+            $script:vm = 'A', 'B', 'B'; Invoke-MDVmMinute -Policy $pol -Estado $e; Should -Invoke Write-MDAlert -Times 0; $script:vm = 'A', 'B', 'C'; Invoke-MDVmMinute -Policy $pol -Estado $e; Should -Invoke Write-MDAlert -Times 1 -Exactly
+            $script:st = @{ wuauserv = 3; UsoSvc = 2; BITS = 3; DoSvc = 4 }; Mock Get-MDUpdateStart { $script:st.Clone() }; Mock Set-MDRegistryValue { $script:st[$Path.Split('\')[-1]] = $Value }; if (-not (Get-Command sc.exe -ErrorAction SilentlyContinue)) { function global:sc.exe { } }
+            Invoke-MDUpdateServiceMinute -Policy $pol -Estado $e; $script:st.wuauserv = 4; $script:st.UsoSvc = 4; Invoke-MDUpdateServiceMinute -Policy $pol -Estado $e; Should -Invoke Write-MDAlert -Times 1 -Exactly
+            $script:st.BITS = 4; Invoke-MDUpdateServiceMinute -Policy $pol -Estado $e; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 92 -and $Acao -eq 'Religou' }
+            $script:st.UsoSvc | Should -Be 2; $script:st.DoSvc | Should -Be 4
+        }
+    }
+    It '93 e 94: CPU firme com o mesmo endereço por uma hora, e placa de vídeo por 10 minutos' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Add-MDFamilyFile { }; Mock Get-MDFileMark { if ($Caminho -match 'mina') { @{ Marcas = 'a, b, c'; Quantas = 3; Assinatura = 'Invalida' } } else { @{ Marcas = ''; Quantas = 0; Assinatura = '' } } }
+            $m = @{ Conteudo = @{}; Cpu = @{}; Destinos = @{}; Tabela = @() }
+            foreach ($x in @(@(30, 'mina.exe'), @(31, 'sistema.exe'), @(32, 'oracle.exe'), @(33, 'troca.exe'), @(34, 'bom.exe'))) { $m.Tabela += [pscustomobject]@{ ProcessId = $x[0]; Name = $x[1]; ExecutablePath = "C:\App\$($x[1])" }; $m.Cpu[$x[0]] = @{ Pct = 60.0 }; $m.Destinos[$x[0]] = @('8.8.8.8:443') }
+            foreach ($i in 1..61) { $m.Destinos[33] = @("9.9.9.$i`:443"); $m.Cpu[30].Pct = 58.0 + ($i % 4); [void](Invoke-MDSteadyMinute -Mineracao $m -Policy $pol -Estado $e) }
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 30 }; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'sistema\.exe' -and $Acao -eq 'Avisou' }; Should -Invoke Write-MDAlert -Times 2 -Exactly
+            Mock Get-MDGpuUse { @{ 30 = 90.0; 34 = 90.0; 31 = 5.0 } }; Mock Set-MDResourceNote { }
+            foreach ($i in 1..12) { [void](Invoke-MDGpuMinute -Mineracao $m -Policy $pol -Estado $e) }; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Regra -eq 94 }
+            Mock Get-MDGpuUse { $null }; [void](Invoke-MDGpuMinute -Mineracao $m -Policy $pol -Estado $e); $e.SemGpu | Should -BeTrue
+        }
+    }
+}
+
+Describe 'Segunda leva: vírus e invasão (101 a 107)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect { Mock Write-MDAlert { }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'p' } }; Mock Get-MDRuleStage { 'Ativado' }; Mock Get-MDFileIdentity { 'sha:1' }; Mock Test-MDOwnEngine { $false }; Mock Test-MDWinthorFile { $false }; Mock Get-MDQuickSignature { if ($Caminho -match 'bom') { 'Valida' } else { 'Invalida' } } }
+    }
+    It '101: volta o programa anterior, só avisa no Winthor e respeita o Desfazer' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $p = Join-Path $env:MAISDETECT_HOME 'bin'; [void][IO.Directory]::CreateDirectory($p); foreach ($n in 'velho.exe', 'novo.exe', 'bom.exe') { [IO.File]::WriteAllText("$p/$n", $n) }
+            $script:sv = @{ Coletor = "$p/velho.exe"; PCSIS = "$p/velho.exe"; Atual = "$p/velho.exe" }
+            Mock Get-MDServiceImage { foreach ($n in @($script:sv.Keys)) { [pscustomobject]@{ Nome = $n; Valor = 'ImagePath'; Comando = $script:sv[$n]; Local = "HKLM:\x\$n" } } }; Mock Get-MDServiceFile { $Comando }; Mock New-ItemProperty { $script:sv[$LiteralPath.Split('\')[-1]] = $Value }
+            $vai = { $e['ProxTrocaServico'] = $null; Invoke-MDServiceSwapMinute -Policy $pol -Estado $e }
+            & $vai; & $vai; Should -Invoke Write-MDAlert -Times 0
+            $script:sv.Coletor = "$p/novo.exe"; $script:sv.PCSIS = "$p/novo.exe"; $script:sv.Atual = "$p/bom.exe"; & $vai
+            $script:sv.Coletor | Should -Be "$p/velho.exe"; $script:sv.PCSIS | Should -Be "$p/novo.exe"
+            Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Acao -eq 'Desfez a troca' }; Should -Invoke Write-MDAlert -Times 2 -Exactly
+            $a = @(Get-MDAction -Status Ativa); $a.Count | Should -Be 1; Undo-MDAction -Id $a[0].Id -Confirm:$false; $script:sv.Coletor | Should -Be "$p/novo.exe"
+            $e.Avisos = @{}; & $vai; $script:sv.Coletor | Should -Be "$p/novo.exe"
+        }
+    }
+    It '102: reconhece programa e script no registro; configuração grande não' {
+        InModuleScope MaisDetect.Protect {
+            $pe = New-Object byte[] 8000; $pe[0] = 0x4D; $pe[1] = 0x5A; $pe[60] = 128; $pe[128] = 0x50; $pe[129] = 0x45
+            Test-MDRegistryCode $pe | Should -Match 'programa inteiro'; Test-MDRegistryCode ('TVqQAA' + ('A' * 5000)) | Should -Match 'Base64'; Test-MDRegistryCode ('4D5A' + ('90' * 5000)) | Should -Match 'hexa'
+            $sc = '$b=[Convert]::' + 'FromBase' + '64String($x);' + 'I' + 'EX ([Text.Encoding]::UTF8.GetString($b));' + ('#' * 200); Test-MDRegistryCode $sc | Should -Match 'PowerShell'
+            foreach ($n in ('{"a":1}' * 3000), 'curto', 12, (New-Object byte[] 9000), ('abc ' * 500)) { Test-MDRegistryCode $n | Should -Be '' }
+            $i = @([pscustomobject]@{ Tipo = 'Tarefa'; Nome = 'x'; Comando = 'powershell -c "(gp HKCU:\Software\Abc).v"' })
+            (Test-MDRegistryUsed -Local 'Registry::HKEY_USERS\S-1-5-21-1\SOFTWARE\Abc' -Itens $i).Nome | Should -Be 'x'; Test-MDRegistryUsed -Local 'HKLM:\SOFTWARE\Outro' -Itens $i | Should -BeNullOrEmpty
+        }
+    }
+    It '103: DLL falsa ao lado de programa assinado em pasta aberta' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Get-MDFakeDll { 'D:\Baixado\version.dll' }; Mock Add-MDFamilyFile { }
+            $p = { param($c) [pscustomobject]@{ Nome = $c.Split('\')[-1]; Caminho = $c; Usuario = 'a' } }
+            Invoke-MDSideloadProcess -Processo (& $p 'D:\Baixado\bom.exe') -Policy $pol -Estado $e | Should -Be 'Avisou'
+            Invoke-MDSideloadProcess -Processo (& $p 'D:\Baixado2\ruim.exe') -Policy $pol -Estado $e | Should -Be ''; Invoke-MDSideloadProcess -Processo (& $p 'C:\Program Files\App\bom.exe') -Policy $pol -Estado $e | Should -Be ''
+        }
+    }
+    It '104: separa certeza de aviso, ignora o próprio Mais Detect e script comum' {
+        InModuleScope MaisDetect.Protect {
+            $am = 'am' + 'si'
+            (Test-MDScriptBlock "[Ref].Assembly.GetType('x').GetField('${am}Init'+'Failed','NonPublic,Static').SetValue(`$null,`$true)").Certo | Should -BeTrue
+            (Test-MDScriptBlock ('[Reflection.Assembly]::Load([Convert]::' + 'FromBase' + '64String($a))')).Certo | Should -BeTrue
+            (Test-MDScriptBlock ('Add-Mp' + 'Preference -ExclusionPath C:\x')).Certo | Should -BeFalse
+            foreach ($t in 'Get-ChildItem C:\ | Out-File a.txt', '[Reflection.Assembly]::LoadWithPartialName("System.Web")', 'Get-MpPreference', '(New-Object Net.WebClient).DownloadFile("a","b")') { Test-MDScriptBlock $t | Should -BeNullOrEmpty }
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $x = { param($t, $c) "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>4104</EventID><Execution ProcessID='777' ThreadID='1'/></System><EventData><Data Name='ScriptBlockText'>$([Security.SecurityElement]::Escape($t))</Data><Data Name='Path'>$c</Data></EventData></Event>" }
+            $mal = '[Reflection.Assembly]::Load([Convert]::' + 'FromBase' + '64String($a))'
+            Invoke-MDScriptBlockEvent -XmlTexto (& $x $mal '') -Policy $pol -Estado $e | Should -Be 'Pausou o programa'; Should -Invoke Suspend-MDProcess -Times 1 -Exactly -ParameterFilter { $ProcessId -eq 777 }
+            Invoke-MDScriptBlockEvent -XmlTexto (& $x $mal 'C:\M\bom.psm1') -Policy $pol -Estado $e | Should -Be ''; Invoke-MDScriptBlockEvent -XmlTexto (& $x $mal 'C:\Baixado\MaisDetect.Protect.psm1') -Policy $pol -Estado $e | Out-Null
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly; Should -Invoke Write-MDAlert -Times 1 -Exactly
+        }
+    }
+    It '104: lê o -enc e o .ps1 na abertura, porque o Windows não grava sozinho o carregador em Base64' {
+        $d = Join-Path $TestDrive 'ps'; [void](New-Item -ItemType Directory $d -Force)
+        InModuleScope MaisDetect.Protect -Parameters @{ d = $d } {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $mal = '[Reflection.Assembly]::Load([Convert]::' + 'FromBase' + '64String($a))'
+            [IO.File]::WriteAllText("$d/mau.ps1", $mal); [IO.File]::WriteAllText("$d/bom.ps1", 'Get-Date'); $script:lido = "$d/mau.ps1"; Mock Get-MDLineScript { , @($script:lido) }; Mock Get-MDQuickSignature { 'Invalida' }
+            $p = { param($n, $l, $i) [pscustomobject]@{ Nome = $n; Caminho = 'C:\Windows\powershell.exe'; Linha = $l; Pid = $i; Usuario = 'X\y' } }
+            Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File mau.ps1' 801) -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Invoke-MDScriptCommand -Processo (& $p 'notepad.exe' 'notepad mau.ps1' 802) -Policy $pol -Estado $e | Should -Be ''
+            $script:lido = "$d/bom.ps1"; Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File bom.ps1' 803) -Policy $pol -Estado $e | Should -Be ''
+            $b = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($mal)); Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' "powershell -enc $b" 804) -Policy $pol -Estado $e | Should -Be 'Pausou o programa'
+            Mock Get-MDQuickSignature { 'Valida' }; $script:lido = "$d/mau.ps1"; Invoke-MDScriptCommand -Processo (& $p 'powershell.exe' 'powershell -File mau.ps1' 805) -Policy $pol -Estado $e | Should -Be ''
+            Should -Invoke Suspend-MDProcess -Times 2 -Exactly
+        }
+    }
+    It 'todo comando que o painel usa está liberado nos dois arquivos do módulo' {
+        $m = Get-Module MaisDetect.Protect; $psd = Import-PowerShellDataFile (Join-Path $PSScriptRoot '../MaisDetect.Protect.psd1')
+        foreach ($n in $psd.FunctionsToExport) { $m.ExportedFunctions.ContainsKey($n) | Should -BeTrue -Because $n }
+    }
+    It 'programa já pausado não é pausado de novo; se alguém religou, é' {
+        InModuleScope MaisDetect.Protect {
+            $h = [datetime]'2027-01-01'; $f = { param($r) [pscustomobject]@{ StartTime = $h; Threads = @([pscustomobject]@{ ThreadState = 'Wait'; WaitReason = 'Suspended' }, [pscustomobject]@{ ThreadState = 'Wait'; WaitReason = $r }) } }
+            Mock Get-MDAction { [pscustomobject]@{ Tipo = 'ProcessoSuspenso'; Desfazer = [pscustomobject]@{ Pid = 55; InicioTicks = $h.Ticks } } }
+            Test-MDAlreadyPaused 55 (& $f 'Suspended') | Should -BeTrue; Test-MDAlreadyPaused 55 (& $f 'UserRequest') | Should -BeFalse; Test-MDAlreadyPaused 56 (& $f 'Suspended') | Should -BeFalse
+        }
+    }
+    It '46: o caminho de 32 bits é o mesmo lugar, conta uma vez só' {
+        InModuleScope MaisDetect.Protect {
+            Mock Get-MDRegValue { if ($Chave -match 'sethc') { @{ Debugger = 'C:\x\cmd.exe' } } else { @{} } }
+            @(Test-MDLoginScreen -Estado (New-MDRuleState) | Where-Object { $_ -and $_.Jeito -eq 'Debugger' }).Count | Should -Be 1
+        }
+    }
+    It '105: avisa quando abre mais, desfaz só se veio de comando escondido' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $script:r = @{ Recusa = '1'; Uma = '1'; Porta = '3389'; Sombra = ''; SombraRdp = ''; Dll = 'c:\windows\system32\termsrv.dll' }; Mock Get-MDRemoteDesktopState { $script:r.Clone() }; Mock Restore-MDRemoteDesktop { $script:r[$Campo] = $Antes[$Campo]; [pscustomobject]@{ Id = 'd' } }
+            $vai = { Invoke-MDRemoteDesktopMinute -Policy $pol -Estado $e }; & $vai; & $vai; Should -Invoke Write-MDAlert -Times 0
+            $script:r.Recusa = '0'; & $vai; & $vai; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Acao -eq 'Avisou' }; $script:r.Recusa | Should -Be '0'
+            $e['RemotoCmd'] = @{ Quando = (Get-Date); Usuario = 'x'; Linha = 'powershell -w hidden ...'; Oculto = $true }; $script:r.Porta = '4455'; & $vai; $script:r.Porta | Should -Be '3389'; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Acao -eq 'Desfez a troca' }
+            $script:r.Recusa = '1'; & $vai; Should -Invoke Write-MDAlert -Times 2 -Exactly
+            $e2 = New-MDRuleState; $script:r.Dll = 'c:\x\rdpwrap.dll'; Invoke-MDRemoteDesktopMinute -Policy $pol -Estado $e2; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'rdpwrap' }
+        }
+    }
+    It '106: conta nova de administrador: criada pelo site é desligada; pela equipe, só avisa' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Find-MDLogonOrigin { '' }; Mock Set-MDGuestEnabled { }; Mock Test-MDDomainController { $false }
+            $x = { param($id, $h) "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>$id</EventID></System><EventData>$(foreach ($k in $h.Keys) { "<Data Name='$k'>$($h[$k])</Data>" })</EventData></Event>" }
+            $cria = { param($sid, $q, $n) [void](Invoke-MDAccountEvent -XmlTexto (& $x 4720 @{ TargetSid = $sid; TargetUserName = 'novo'; SubjectUserSid = $q; SubjectDomainName = 'D'; SubjectUserName = $n; SubjectLogonId = '0x9' }) -Policy $pol -Estado $e); Invoke-MDAccountEvent -XmlTexto (& $x 4732 @{ TargetSid = 'S-1-5-32-544'; MemberSid = $sid }) -Policy $pol -Estado $e }
+            & $cria 'S-1-5-21-1-1' 'S-1-5-82-1' 'DefaultAppPool' | Should -Be 'Desligou'; Should -Invoke Set-MDGuestEnabled -Times 1 -Exactly -ParameterFilter { $Sid -eq 'S-1-5-21-1-1' -and -not $Ligado }
+            & $cria 'S-1-5-21-1-2' 'S-1-5-21-1-500' 'Administrador' | Should -Be 'Avisou'
+            Invoke-MDAccountEvent -XmlTexto (& $x 4732 @{ TargetSid = 'S-1-5-32-544'; MemberSid = 'S-1-5-21-1-9' }) -Policy $pol -Estado $e | Should -Be ''
+            [void](Invoke-MDAccountEvent -XmlTexto (& $x 4720 @{ TargetSid = 'S-1-5-21-1-3'; TargetUserName = 'c' }) -Policy $pol -Estado $e); Invoke-MDAccountEvent -XmlTexto (& $x 4732 @{ TargetSid = 'S-1-5-32-545'; MemberSid = 'S-1-5-21-1-3' }) -Policy $pol -Estado $e | Should -Be ''
+        }
+    }
+    It '107: aprende 14 dias e depois avisa uma vez, menos na atualização do Winthor' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Add-MDFamilyFile { }; Mock Get-MDWinthorConfig { [pscustomobject]@{ Pastas = @(); De = 22; Ate = 23; Achadas = @() } }
+            $r = { param($c, $h = 10) Invoke-MDFirstRunProcess -Processo ([pscustomobject]@{ Nome = $c.Split('\')[-1]; Caminho = $c; Linha = ''; Pai = ''; Usuario = 'a' }) -Policy $pol -Estado $e -Agora ([datetime]"2027-01-05 ${h}:30") }
+            & $r 'D:\App\a.exe' | Should -Be ''; Save-MDFirstRun -Policy $pol -Estado $e; (Get-MDResourceNote)[107] | Should -Match '14 dias'
+            $b = $e.ProgVistos; foreach ($k in @($b.Keys)) { if ($k -like '#inicio*') { $b.Remove($k) } }; $b["#inicio|$((Get-Date).AddDays(-15).ToString('yyyy-MM-dd'))"] = $true
+            & $r 'D:\App\a.exe' | Should -Be ''; & $r 'D:\App\b.exe' | Should -Be 'Avisou'; & $r 'D:\App\b.exe' | Should -Be ''; & $r 'D:\App\bom.exe' | Should -Be ''; & $r 'C:\WinThor\PCSIS77.exe' 22 | Should -Be ''; & $r 'C:\WinThor\PCADM.exe' 10 | Should -Be 'Avisou'
+        }
+    }
+}
+
+Describe 'Segunda leva: recursos (114 a 117)' {
+    BeforeEach {
+        $env:MAISDETECT_HOME = Join-Path $TestDrive ([guid]::NewGuid()); [void][IO.Directory]::CreateDirectory($env:MAISDETECT_HOME)
+        InModuleScope MaisDetect.Protect { $script:MDVacinas = $null; Mock Write-MDAlert { }; Mock Suspend-MDProcess { [pscustomobject]@{ Id = 'p' } }; Mock Get-MDRuleStage { 'Ativado' }; Mock Get-MDFileIdentity { 'sha:1' }; Mock Test-MDOwnEngine { $false }; Mock Get-MDQuickSignature { if ($Caminho -match 'bom') { 'Valida' } else { 'Invalida' } } }
+    }
+    It '114: pausa só família certa sem assinatura; assinado avisa; número reaproveitado é ignorado' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Get-MDFamilyWeight { if ($Regra -eq "certa") { 'Certo' } else { 'Duvida' } }
+            $script:c = 'C:\x\ruim.exe'; $script:q = (Get-Date).AddHours(-1); Mock Get-CimInstance { [pscustomobject]@{ Name = 'a.exe'; ExecutablePath = $script:c; CreationDate = $script:q } }
+            $v = { param($n) Invoke-MDMemoryResult -ProcessId 50 -Regras $n -Policy $pol -Estado $e }
+            & $v 'certa' | Should -Be 'Pausou o programa'; Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+            $script:c = 'C:\x\bom.exe'; & $v 'certa' | Should -Be 'Avisou'; & $v 'outra' | Should -Be ''
+            $script:c = 'C:\WinThor\PCSIS1.exe'; & $v 'certa' | Should -Be 'Avisou'
+            $script:c = 'C:\x\r2.exe'; & $v 'outra' | Should -Be 'Avisou'; $script:c = 'C:\x\r4.exe'; Mock Get-MDFamilyWeight { 'Certo' }; & $v 'Windows_Ransomware_Ragnarok_1cab7ea1' | Should -Be 'Avisou'; $script:c = 'C:\x\r3.exe'; $script:q = (Get-Date).AddHours(1); & $v 'certa' | Should -Be ''
+            Should -Invoke Suspend-MDProcess -Times 1 -Exactly
+        }
+    }
+    It '114: roda uma vez por dia na hora escolhida, e fora dela só os suspeitos' {
+        InModuleScope MaisDetect.Protect {
+            Set-MDMemoryHour -Hora 4 -Usuario 't'; $pol = Import-MDPolicy; $e = New-MDRuleState; Get-MDMemoryHour $pol | Should -Be 4; { Set-MDMemoryHour -Hora 24 } | Should -Throw
+            $d = Join-Path $env:MAISDETECT_HOME 'lim'; foreach ($a in 'bin/yara64.exe', 'bin/yarac64.exe', 'dados/yara/memoria.yar') { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$d/$a")); [IO.File]::WriteAllText("$d/$a", 'x') }
+            $script:alvos = @(); Mock Get-MDMemoryTarget { $script:alvos += , @($So); 70 }; Mock Start-MDLeitura { @{ S = @{ Fim = $null; Grupos = @{}; Erro = ''; Lidos = 1; Parar = $false }; PS = [pscustomobject]@{} } }; Mock Join-Path { "$Path/$($ChildPath -replace '\\', '/')" }
+            Invoke-MDMemoryMinute -Policy $pol -Estado $e -Pasta $d -Agora '2027-01-05 03:59'; Should -Invoke Start-MDLeitura -Times 0
+            Invoke-MDMemoryMinute -Policy $pol -Estado $e -Pasta $d -Agora '2027-01-05 04:00'; Should -Invoke Start-MDLeitura -Times 1 -Exactly
+            $e.MemExame.S.Fim = Get-Date; Invoke-MDMemoryMinute -Policy $pol -Estado $e -Pasta $d -Agora '2027-01-05 04:05'; Should -Invoke Start-MDLeitura -Times 1 -Exactly; $e.MemExame | Should -BeNullOrEmpty
+            Add-MDMemoryTarget -Estado $e -ProcessId 70; Invoke-MDMemoryMinute -Policy $pol -Estado $e -Pasta $d -Agora '2027-01-05 10:00'; Should -Invoke Start-MDLeitura -Times 2 -Exactly; $script:alvos[-1] | Should -Be 70
+            $e.MemFila.Count | Should -Be 0
+        }
+    }
+    It '115: guarda o que veio da Central e retira só arquivo igual, sem assinatura e não liberado' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $d = Join-Path $env:MAISDETECT_HOME 'arq'; [void][IO.Directory]::CreateDirectory($d)
+            foreach ($n in 'ruim.exe', 'bom.exe', 'livre.exe') { [IO.File]::WriteAllText("$d/$n", $n + ('x' * 600)) }; [IO.File]::WriteAllText("$d/outro.exe", 'outro-xx' + ('y' * 600))
+            $script:livre = (Get-MDSha256 "$d/livre.exe").ToLower(); Mock Get-MDReleasedHash { $script:livre }; Mock Move-MDThreatWithCopy { 'Quarentena' }
+            $l = @(foreach ($n in 'ruim.exe', 'bom.exe', 'livre.exe') { [pscustomobject]@{ Sha = (Get-MDSha256 "$d/$n"); Tamanho = (Get-Item "$d/$n").Length; Nome = $n; Maquina = 'SRV2' } }) + [pscustomobject]@{ Sha = '../x'; Tamanho = 900; Nome = 'x'; Maquina = 'y' }
+            Save-MDVaccine -Itens $l -Marca 'm1' -Estado $e; (Get-MDVaccine).Id | Should -Be 'm1'; @((Get-MDVaccine).Lista.Values | ForEach-Object { $_ }).Count | Should -Be 3
+            Invoke-MDVaccineSearch -Policy $pol -Estado $e -Raiz $d -Segundos 20
+            Should -Invoke Move-MDThreatWithCopy -Times 1 -Exactly -ParameterFilter { $Caminho -like '*ruim.exe' }; Should -Invoke Write-MDAlert -Times 1 -Exactly -ParameterFilter { $Mensagem -match 'ruim' }
+            $e.VacinaHora.N = 5; Invoke-MDVaccineFile -Caminho "$d/ruim.exe" -Policy $pol -Estado $e | Out-Null; Should -Invoke Move-MDThreatWithCopy -Times 1 -Exactly
+            Save-MDVaccine -Itens $l -Marca 'm1' -Estado $e; $e.VacinaNova | Should -BeFalse; Save-MDVaccine -Itens @() -Marca 'm2' -Estado $e; (Get-MDVaccine).Lista.Count | Should -Be 0
+        }
+    }
+    It '115: conta à Central só o confirmado, sem o restaurado, o pequeno e o Winthor' {
+        InModuleScope MaisDetect.Protect {
+            $i = { param($c, $s, $t = 900) [pscustomobject]@{ Sha = ($s * 64); Tamanho = $t; Caminho = $c; Quando = 5 } }; Mock Get-MDReleasedHash { 'b' * 64 }
+            Mock Get-MDRemovedItem { & $i 'C:\Windows\Temp\wa.exe' 'a'; & $i 'C:\x\b.exe' 'b'; & $i 'C:\x\c.exe' 'c' 10; & $i 'C:\WinThor\PCSIS1.exe' 'd'; & $i 'C:\y\wa.exe' 'a' }
+            $r = @(Get-MDOwnVaccine); $r.Count | Should -Be 1; $r[0].Nome | Should -Be 'wa.exe'
+        }
+    }
+    It '116: roda por semana, tenta de novo se falhar e não repete enquanto roda' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; $d = Join-Path $env:MAISDETECT_HOME 'lim'; [void][IO.Directory]::CreateDirectory("$d/dados"); [IO.File]::WriteAllText("$d/Atualizar.ps1", ''); [IO.File]::WriteAllText("$d/dados/atualizado-em.txt", '2026-12-22'); Mock Join-Path { "$Path/$($ChildPath -replace '\\', '/')" }
+            $script:cod = 1; Mock Start-MDFamilyProcess { $p = [pscustomobject]@{ HasExited = $true; ExitCode = $script:cod }; $p | Add-Member ScriptMethod Dispose { }; @{ P = $p; Inicio = (Get-Date); Erro = [pscustomobject]@{ Result = 'sem rede' } } }
+            $t = [datetime]'2027-01-05'; $v = { param($q) Invoke-MDListUpdate -Policy $pol -Estado $e -Pasta $d -Agora $q }
+            & $v $t; Should -Invoke Start-MDFamilyProcess -Times 0; & $v $t.AddHours(4); Should -Invoke Start-MDFamilyProcess -Times 1 -Exactly
+            & $v $t.AddHours(5); (Get-MDResourceNote)[116] | Should -Match '22/12/2026.*falhou'; $e.Listas.Prox | Should -Be $t.AddHours(29); $script:cod = 0
+            & $v $t.AddHours(30); & $v $t.AddHours(31); $e.Listas.Prox | Should -Be $t.AddHours(31).AddDays(7); Should -Invoke Start-MDFamilyProcess -Times 2 -Exactly
+            $e2 = New-MDRuleState; Invoke-MDListUpdate -Policy $pol -Estado $e2 -Pasta $d -Agora $t.AddDays(2); $e2.Listas.Prox | Should -Be $t.AddHours(31).AddDays(7)
+        }
+    }
+    It 'a vigia de arquivos inclui as pastas soltas na raiz do disco do Windows, sem as do sistema' {
+        InModuleScope MaisDetect.Protect {
+            $z = Join-Path $env:MAISDETECT_HOME 'raiz'; foreach ($n in 'Dados', 'inetpub', 'WinThor', 'Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Users', '$Recycle.Bin', 'PerfLogs') { [void][IO.Directory]::CreateDirectory("$z/$n") }
+            $pol = Import-MDPolicy; Mock Get-CimInstance { [pscustomobject]@{ DeviceID = 'Q:' } }; Mock Test-MDCommand { $false }; $env:SystemDrive = '/nao-existe'
+            (@(Get-MDSentinelFolder -Policy $pol -Raiz $z | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) -join ',') | Should -Be 'Dados,inetpub,WinThor'
+            $pol.Ransomware.VigiarTodosDiscos = $false; @(Get-MDSentinelFolder -Policy $pol -Raiz $z).Count | Should -Be 0; $env:SystemDrive = $null
+        }
+    }
+    It '117: liga só onde o Defender é o ativo, respeita o que já existe e desfaz só as próprias' {
+        InModuleScope MaisDetect.Protect {
+            $pol = Import-MDPolicy; $e = New-MDRuleState; Mock Test-MDCommand { $true }; $script:m = 'Passive Mode'; $script:i = @('9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2'); $script:a = @(0)
+            function Get-MpComputerStatus { } ; function Get-MpPreference { }; function Add-MpPreference { param($AttackSurfaceReductionRules_Ids, $AttackSurfaceReductionRules_Actions) }; function Remove-MpPreference { param($AttackSurfaceReductionRules_Ids) }
+            Mock Get-MpComputerStatus { [pscustomobject]@{ AMRunningMode = $script:m; RealTimeProtectionEnabled = $true } }; Mock Get-MpPreference { [pscustomobject]@{ AttackSurfaceReductionRules_Ids = $script:i; AttackSurfaceReductionRules_Actions = $script:a } }; Mock Get-MDRegistryValue { [pscustomobject]@{ Existe = $false } }
+            Mock Add-MpPreference { for ($k = 0; $k -lt $AttackSurfaceReductionRules_Ids.Count; $k++) { $script:i += $AttackSurfaceReductionRules_Ids[$k]; $script:a += $(if ($AttackSurfaceReductionRules_Actions[$k] -eq 'Enabled') { 1 } else { 2 }) } }; Mock Remove-MpPreference { }
+            Invoke-MDDefenderExtra -Policy $pol -Estado $e; Should -Invoke Add-MpPreference -Times 0; (Get-MDResourceNote)[117] | Should -Match 'Sem efeito'
+            $script:m = 'Normal'; $e['ProxAsr'] = $null; Invoke-MDDefenderExtra -Policy $pol -Estado $e; Should -Invoke Add-MpPreference -Times 1 -Exactly; $script:i.Count | Should -Be $script:MDAsr.Count; $script:a[0] | Should -Be 0
+            $e['ProxAsr'] = $null; Invoke-MDDefenderExtra -Policy $pol -Estado $e; Should -Invoke Add-MpPreference -Times 1 -Exactly
+            Invoke-MDDefenderExtra -Policy $pol -Estado $e -Remover; Should -Invoke Remove-MpPreference -Times 1 -Exactly -ParameterFilter { @($AttackSurfaceReductionRules_Ids).Count -eq ($script:MDAsr.Count - 1) -and $AttackSurfaceReductionRules_Ids -notcontains '9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2' }
+        }
     }
 }

@@ -258,7 +258,7 @@ public partial class Painel {
         Func<J, UIElement> kv = o => Ui.Kv(o.Pares.SelectMany(p => { string n; return new object[] { NomeInv.TryGetValue(p.Key, out n) ? n : p.Key, Regex.IsMatch(p.Value.S ?? "", @"^\d{4}-\d\d-\d\dT") ? Ui.Data(p.Value) : p.Value.Ou("-") }; }).ToArray());
         Add(Ui.Aviso(saMsg)); if (st != null) {
             // Enquanto o pedido não termina, a chave fica onde a pessoa deixou: a tela se redesenha sozinha a cada verificação
-            var ch = Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", saQuer != null ? "Aplicando..." : "Ligar ou desligar pede a senha. O que muda ou desliga a proteção continua pedindo a senha nos dois casos.", saQuer ?? !st["SenhaAbrir"].Falso, SenhaAbrir); ch.IsEnabled = saQuer == null;
+            var ch = Ui.Chave("Pedir a senha para abrir o Mais Detect nesta máquina", saQuer != null ? "Aplicando..." : "Ligar ou desligar pede a senha. Desligada, a tela abre direto, mas toda mudança pede a senha.", saQuer ?? !st["SenhaAbrir"].Falso, SenhaAbrir); ch.IsEnabled = saQuer == null;
             Add(Ui.Box(Ui.T("Senha para abrir", 15, "tx", true), ch));
             PainelSoc(st["Soc"]);
         }
@@ -288,8 +288,8 @@ public partial class Painel {
             Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Det("Para acompanhar esta máquina pelo SOC, informe o IP ou o nome do servidor dele. Exemplo: 200.10.20.30. Ela entra no cliente com o nome dado na instalação."), Ui.Linha(c, Ui.Btn(socOcup ? "Ligando..." : "Ligar ao SOC", LigarSoc, true, !socOcup)))); return;
         }
         if (s["Isolada"].B) Add(Ui.Aviso("er", "Esta máquina está fora da rede", "Isolada pela equipe do SOC (" + s["IsoladaPor"].S + "). Volta sozinha em " + Ui.Data(s["Isolada"]) + ".", Ui.Btn(socOcup ? "Voltando..." : "Voltar à rede agora", delegate { EnviarSoc(new Obj().P("Voltar", true), "De volta à rede"); }, false, !socOcup)));
-        string sit = s["Erro"].B ? "Sem enviar: " + s["Erro"].S : s["Aguardando"].B ? "Esperando a equipe do SOC aceitar. Código para conferir: " + s["Codigo"].S : s["UltimoOk"].B ? "Enviando. Último envio em " + Ui.Data(s["UltimoOk"]) : "Ligado, primeiro envio em até 1 minuto";
-        Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Kv("Endereço", s["Url"].S.Replace("https://", ""), "Cliente", s["Cliente"].Ou("-"), "Situação", sit), Ui.Linha(Ui.Btn(socOcup ? "Aguarde..." : "Desligar do SOC", delegate { EnviarSoc(new Obj().P("Desligar", true), "Desligada do SOC"); }, false, !socOcup), Ui.Check("Aceitar ações pedidas pelo SOC", !s["RecusarAcoes"].B, v => EnviarSoc(new Obj().P("Aceitar", v), v ? "O SOC pode agir nesta máquina" : "O SOC só recebe informações"), !socOcup))));
+        string sit = s["Erro"].B ? "Sem enviar: " + s["Erro"].S : s["Aguardando"].B ? "Esperando a equipe do SOC aceitar" : s["UltimoOk"].B ? "Enviando. Último envio em " + Ui.Data(s["UltimoOk"]) : "Ligado, primeiro envio em até 1 minuto";
+        Add(Ui.Box(Ui.T("Mais Detect SOC", 15, "tx", true), Ui.Kv("Endereço", s["Url"].S.Replace("https://", ""), "Cliente", s["Cliente"].Ou("-"), "Situação", sit), s["Codigo"].B ? Ui.Kv("Código de conferência", s["Codigo"].S + " (igual ao da ficha desta máquina no SOC)") : null, Ui.Linha(Ui.Btn(socOcup ? "Aguarde..." : "Desligar do SOC", delegate { EnviarSoc(new Obj().P("Desligar", true), "Desligada do SOC"); }, false, !socOcup), Ui.Check("Aceitar ações pedidas pelo SOC", !s["RecusarAcoes"].B, v => EnviarSoc(new Obj().P("Aceitar", v), v ? "O SOC pode agir nesta máquina" : "O SOC só recebe informações"), !socOcup))));
     }
     void LigarSoc() { if (socEnd.Trim() != "" && !socOcup) EnviarSoc(new Obj().P("Endereco", socEnd), "Ligada ao SOC"); }
     async void EnviarSoc(Obj corpo, string bom) {

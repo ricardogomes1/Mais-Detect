@@ -28,6 +28,8 @@ if (-not $Url) {
         $c = [IO.File]::ReadAllText((Join-Path $env:ProgramData 'MaisDetect\config.json')) | ConvertFrom-Json
         if ([int]$c.Porta -gt 0) { $porta = [int]$c.Porta }
     } catch { }
+    # Pasta instalada: quem não é administrador não lê mais a de dados.
+    try { $c = [IO.File]::ReadAllText((Join-Path $env:ProgramFiles 'MaisDetect\painel.json')) | ConvertFrom-Json; if ([int]$c.Porta -gt 0) { $porta = [int]$c.Porta } } catch { }
     $Url = "http://localhost:$porta/"
 }
 
@@ -106,6 +108,7 @@ try {
     if ([IO.File]::Exists($dll)) { try { $asm = [Reflection.Assembly]::LoadFrom($dll) } catch { Write-JanelaLog "Janela pronta não carregou, compilando de novo: $($_.Exception.Message)" } }
     if (-not $asm) { $asm = New-JanelaCompilada '' }
     $painel = $asm.GetType('MaisDetect.Painel', $true)
+    try { $c = [IO.File]::ReadAllText((Join-Path $env:ProgramFiles 'MaisDetect\painel.json')) | ConvertFrom-Json; if ($Url -match ":$([int]$c.Porta)(/|$)") { $painel::ChaveProva = [string]$c.Chave } } catch { }
     $painel::Abrir($Url, [string]$PastaJanela, [string]$Script, $Aba, [string]$ArqLog, $false)
 } catch {
     $e = $_.Exception

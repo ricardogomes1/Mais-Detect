@@ -9,13 +9,13 @@
 
     - POST /api/coleta     : as máquinas enviam o estado (token do cliente no cabeçalho Authorization)
     - POST /api/troca      : a cada 30 s, as máquinas do mesmo cliente trocam os IPs que atacaram (regras 40 a 42)
-    - /                    : painel com todos os clientes (sem senha no próprio servidor; com senha em qualquer outro acesso)
+    - /                    : painel com todos os clientes (sempre com senha, inclusive no próprio servidor)
     - /relatorio           : relatório mensal por cliente (HTML) e /relatorio.pdf (PDF via Microsoft Edge)
 
     Dados em C:\ProgramData\MaisDetectCentral.
 
 .EXAMPLE
-    .\Servidor-Central.ps1 -DefinirSenha              # define a senha do painel (só para PainelNaInternet ou SenhaNoServidor)
+    .\Servidor-Central.ps1 -DefinirSenha              # cria ou troca a senha do painel
 .EXAMPLE
     .\Servidor-Central.ps1                            # inicia o servidor nesta janela
 .EXAMPLE
@@ -34,11 +34,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VersaoCentral = '0.4.1'
+$VersaoCentral = '0.5.0'
 
 # Não usar $PSScriptRoot no valor padrão do param: no Windows PowerShell 5.1 ele pode vir vazio
 $Raiz = $PSScriptRoot
 if (-not $Raiz) { $Raiz = Split-Path -Parent $MyInvocation.MyCommand.Path }
+if ($DefinirSenha -and -not $Dados) {
+    $eu = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $eu.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -DefinirSenha"
+        exit 0
+    }
+}
 if (-not $Dados) { $Dados = Join-Path $env:ProgramData 'MaisDetectCentral' }
 foreach ($d in @($Dados, (Join-Path $Dados 'clientes'), (Join-Path $Dados 'relatorios'))) {
     if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
@@ -80,8 +87,14 @@ function Gravar-Json($obj, [string]$arq, [int]$prof = 10) {
     $json = ConvertTo-Json -Compress -InputObject $obj -Depth $prof
     $tmp = "$arq.tmp"
     [IO.File]::WriteAllText($tmp, $json, $Utf8)
-    if (Test-Path -LiteralPath $arq) { [IO.File]::Delete($arq) }
-    [IO.File]::Move($tmp, $arq)
+    # Troca de uma vez: se faltar energia no meio, fica o arquivo antigo inteiro. O de clientes tem também uma cópia.
+    for ($i = 1; ; $i++) {
+        try {
+            if (Test-Path -LiteralPath $arq) { [IO.File]::Replace($tmp, $arq, [NullString]::Value, $true) } else { [IO.File]::Move($tmp, $arq) }
+            break
+        } catch { if ($i -ge 5) { throw }; Start-Sleep -Milliseconds 100 }   # antivírus lendo o arquivo
+    }
+    if ($arq -eq $ArqClientes) { try { [IO.File]::Copy($arq, "$arq.bak", $true) } catch { Log "[Aviso] Cópia da lista de clientes: $($_.Exception.Message)" } }
 }
 
 function Nova-Chave([int]$bytes = 32) {
@@ -150,12 +163,13 @@ function Iso([datetime]$d) { return $d.ToUniversalTime().ToString('yyyy-MM-ddTHH
 
 function Ler-Config {
     $c = Ler-Json $ArqConfig
-    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; SenhaNoServidor = $false; UrlPublica = '' }
+    $cfg = [ordered]@{ Porta = 8800; Endereco = 'localhost'; MinutosSemColeta = 60; MinutosSemResposta = 10; SenhaHash = ''; SenhaSal = ''; SenhaIteracoes = 150000; RelatorioAutomatico = $true; PortaHttps = 0; CertThumbprint = ''; CertPin = ''; PainelNaInternet = $false; SenhaNoServidor = $true; UrlPublica = '' }
     if ($c) {
         foreach ($k in @($cfg.Keys)) {
             if ($c.PSObject.Properties[$k] -and $null -ne $c.$k -and "$($c.$k)" -ne '') { $cfg[$k] = $c.$k }
         }
     }
+    $cfg.SenhaNoServidor = $true   # o painel sempre pede a senha; o instalador usa isto para saber que já avisou
     return $cfg
 }
 
@@ -182,12 +196,44 @@ function Definir-Senha {
 }
 
 if ($DefinirSenha) {
-    if (Definir-Senha) { exit 0 }
-    exit 1
+    $feito = $false
+    for ($i = 0; $i -lt 3 -and -not $feito; $i++) { $feito = Definir-Senha }
+    if (-not $feito) { Write-Host 'A senha não foi alterada.' -ForegroundColor Red; if (-not $env:MD_INSTALANDO) { Start-Sleep -Seconds 8 }; exit 1 }
+    if (-not $env:MD_INSTALANDO) {
+        # A Central em execução só lê a senha ao iniciar
+        $tarefa = Get-ScheduledTask -TaskName 'Mais Detect Central' -ErrorAction SilentlyContinue
+        if ($tarefa) {
+            Stop-ScheduledTask -TaskName 'Mais Detect Central' -ErrorAction SilentlyContinue
+            Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*Servidor-Central.ps1*' -and "$($_.CommandLine)" -notlike '*-DefinirSenha*' } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 2
+            Start-ScheduledTask -TaskName 'Mais Detect Central'
+            Write-Host 'A Central foi reiniciada. Entre com a senha nova em alguns segundos.' -ForegroundColor Green
+        }
+        Start-Sleep -Seconds 6
+    }
+    exit 0
 }
 
 $Clientes = New-Object System.Collections.ArrayList
-foreach ($c in @(Ler-Json $ArqClientes)) { if ($c -and $c.Id) { [void]$Clientes.Add($c) } }
+# Sem o arquivo de clientes, ou com ele estragado, vale a cópia. Começar vazio apagaria todos os tokens na gravação seguinte.
+$lidos = @(Ler-Json $ArqClientes | ForEach-Object { $_ } | Where-Object { $_ -and $_.Id })
+$vazia = $false
+try { $vazia = ([IO.File]::ReadAllText($ArqClientes, $Utf8).Trim() -eq '[]') } catch { }   # todos excluídos de propósito
+if ($lidos.Count -eq 0 -and -not $vazia) {
+    foreach ($a in @("$ArqClientes.tmp", "$ArqClientes.bak")) {
+        if (-not (Test-Path -LiteralPath $a)) { continue }
+        $lidos = @(Ler-Json $a | ForEach-Object { $_ } | Where-Object { $_ -and $_.Id })
+        if ($lidos.Count -gt 0) {
+            Log "[Aviso] Lista de clientes recuperada da cópia ($($lidos.Count) cliente(s))."
+            if (Test-Path -LiteralPath $ArqClientes) { Copy-Item -LiteralPath $ArqClientes -Destination "$ArqClientes.ruim" -Force }
+            break
+        }
+    }
+}
+foreach ($c in $lidos) { [void]$Clientes.Add($c) }
+if ($Clientes.Count -gt 0) { Gravar-Json @($Clientes.ToArray()) $ArqClientes 4 }   # deixa o arquivo e a cópia iguais e inteiros
 
 function Salvar-Clientes { Gravar-Json @($Clientes.ToArray()) $ArqClientes 4 }
 
@@ -556,20 +602,35 @@ function Registrar-Bloqueios($resumo, [string]$idCli) {
     Gravar-Json @($reg.ToArray()) $arq 3
 }
 
-function Receber-Coleta($cli, [string]$corpo, [string]$ip) {
+# O token dos arquivos de análise circula por aí: ele não troca o resultado de máquina que envia pelo token do cliente,
+# e o que chega por ele tem limite de máquinas e de espaço.
+$MaxMaquinasAnalise = 1000
+$MaxEspacoAnalise = 2GB
+function Receber-Coleta($cli, [string]$corpo, [string]$ip, [bool]$principal = $true) {
     $r = $corpo | ConvertFrom-Json
     if (-not $r -or -not $r.Maquina) { throw 'Coleta sem o campo Maquina.' }
     $maq = [string]$r.Maquina
     if ($maq.Length -gt 64) { throw 'Nome de máquina longo demais.' }
+    $dirM = Join-Path (Dir-Cliente $cli.Id) 'maquinas'
+    if (-not $principal) {
+        $dona = $Resumos["$($cli.Id)|$(Nome-Arquivo-Maquina $maq)"]
+        if ($dona -and $dona.PSObject.Properties['Principal'] -and $dona.Principal) { $maq = "$maq (análise)"; $r.Maquina = $maq }
+        if (-not $Resumos.ContainsKey("$($cli.Id)|$(Nome-Arquivo-Maquina $maq)")) {
+            if (@($Resumos.Keys | Where-Object { $_.StartsWith("$($cli.Id)|") }).Count -ge $MaxMaquinasAnalise) { throw 'Este cliente já tem máquinas demais na Central. Exclua as que não usa mais.' }
+        }
+        $soma = 0L
+        if (Test-Path -LiteralPath $dirM) { foreach ($f in (New-Object IO.DirectoryInfo $dirM).EnumerateFiles()) { $soma += $f.Length } }
+        if ($soma + $corpo.Length -gt $MaxEspacoAnalise) { throw 'Os resultados deste cliente passaram do espaço reservado na Central.' }
+    }
     $agora = Iso (Get-Date)
     $resumo = Montar-Resumo $r $cli.Id $agora $ip
+    $resumo | Add-Member NoteProperty Principal $principal -Force
     # Quando a máquina apareceu pela primeira vez (para marcar "nova" no painel)
     $antes = $Resumos["$($cli.Id)|$(Nome-Arquivo-Maquina $maq)"]
     $primeira = $agora
     if ($antes -and $antes.PSObject.Properties['PrimeiraVez'] -and $antes.PrimeiraVez) { $primeira = [string]$antes.PrimeiraVez }
     elseif ($antes -and $antes.RecebidoEm) { $primeira = [string]$antes.RecebidoEm }
     $resumo | Add-Member NoteProperty PrimeiraVez $primeira -Force
-    $dirM = Join-Path (Dir-Cliente $cli.Id) 'maquinas'
     if (-not (Test-Path -LiteralPath $dirM)) { New-Item -ItemType Directory -Path $dirM -Force | Out-Null }
     $nomeArq = Nome-Arquivo-Maquina $maq
     # Coleta completa (para ver detalhes da máquina) e resumo (para o painel)
@@ -1061,6 +1122,17 @@ function Receber-Entradas($t, [string]$maq, $lista) {
     }
 }
 
+function Ler-Vacinas($lista) {
+    # Hash, tamanho e nome dos arquivos que a máquina retirou. O que não tem essa forma é ignorado.
+    foreach ($v in @(@($lista) | Where-Object { $_ } | Select-Object -First 200)) {
+        $tam = [long]0
+        if ([string](Campo $v 'Sha') -notmatch '^[0-9a-fA-F]{64}$' -or -not [long]::TryParse([string](Campo $v 'Tamanho'), [ref]$tam) -or $tam -lt 512) { continue }
+        [pscustomobject]@{ Sha = ([string]$v.Sha).ToLower(); Tamanho = $tam; Nome = (Texto-Curto (Campo $v 'Nome') 100) }
+    }
+}
+
+function Texto-Vacinas($lista) { return ((@(@($lista) | Where-Object { $_ } | ForEach-Object { [string]$_.Sha } | Sort-Object)) -join ',') }
+
 function Tratar-Troca($cli, $r, [string]$ip) {
     $maq = [string](Campo $r 'Maquina')
     if (-not $maq -or $maq.Length -gt 64) { throw 'Troca sem o nome da máquina.' }
@@ -1075,7 +1147,8 @@ function Tratar-Troca($cli, $r, [string]$ip) {
     $velho = $t.Contatos[$chave]
     if ($velho -and $velho.Parada) { [void](Novo-Aviso $t 42 "A máquina $maq voltou a responder." @() @() 'ninguém') }
     if (-not $velho) { $t.Mudou = $true }
-    $t.Contatos[$chave] = [pscustomobject]@{ Maquina = $maq; Em = $agora; Versao = (Texto-Curto (Campo $r 'Versao') 20); Ips = $ips; IpOrigem = $ip; Estagio42 = $e42; Estagio41 = [string](Campo $est '41'); Parada = $false }
+    $t.Contatos[$chave] = [pscustomobject]@{ Maquina = $maq; Em = $agora; Versao = (Texto-Curto (Campo $r 'Versao') 20); Ips = $ips; IpOrigem = $ip; Estagio42 = $e42; Estagio41 = [string](Campo $est '41'); Parada = $false; Vacinas = @(Ler-Vacinas (Campo $r 'Vacinas')) }
+    if (-not $velho -or (Texto-Vacinas (Campo $velho 'Vacinas')) -ne (Texto-Vacinas $t.Contatos[$chave].Vacinas)) { $t.Mudou = $true }
 
     $desde = [long]0
     if ([string](Campo $r 'Serie') -eq $t.Serie) { try { $desde = [long](Campo $r 'Cursor') } catch {} }
@@ -1101,6 +1174,16 @@ function Tratar-Troca($cli, $r, [string]$ip) {
     }
     $avArr = $av.ToArray()
     $resp = [pscustomobject]@{ Ok = $true; Serie = $t.Serie; Cursor = $t.Seq; Bloquear = $bl; Liberar = $li; Avisos = $avArr }
+    # Regra 115: arquivos que as outras máquinas do mesmo cliente retiraram. Só vai quando a lista mudou.
+    if ($r.PSObject.Properties['VacinaMarca']) {
+        $vac = @(); $ja = @{}
+        foreach ($k in @($t.Contatos.Keys | Sort-Object)) {
+            if ($k -eq $chave) { continue }
+            foreach ($v in @(Campo $t.Contatos[$k] 'Vacinas')) { if ($v -and -not $ja.ContainsKey([string]$v.Sha) -and $vac.Count -lt 1000) { $ja[[string]$v.Sha] = $true; $vac += [pscustomobject]@{ Sha = $v.Sha; Tamanho = $v.Tamanho; Nome = $v.Nome; Maquina = $t.Contatos[$k].Maquina } } }
+        }
+        $marca = Hash-Texto ('v1|' + (Texto-Vacinas $vac))
+        if ($marca -ne [string](Campo $r 'VacinaMarca')) { $resp | Add-Member -NotePropertyName Vacinas -NotePropertyValue $vac; $resp | Add-Member -NotePropertyName VacinaMarca -NotePropertyValue $marca }
+    }
     Gravar-Troca $cli.Id
     return $resp
 }
@@ -1215,15 +1298,66 @@ function Erro-Json($ctx, [int]$status, [string]$msg) {
 
 function Ler-Corpo($req, [int]$limite) {
     if ($req.ContentLength64 -gt $limite) { throw 'Corpo grande demais.' }
-    $sr = New-Object System.IO.StreamReader($req.InputStream, $Utf8)
-    $buf = New-Object char[] 65536
-    $sb = New-Object System.Text.StringBuilder
-    while (($n = $sr.Read($buf, 0, $buf.Length)) -gt 0) {
-        [void]$sb.Append($buf, 0, $n)
-        if ($sb.Length -gt $limite) { throw 'Corpo grande demais.' }
+    # Pedidos curtos do painel: 5 segundos bastam. A Central atende um por vez.
+    $buf = New-Object byte[] 65536
+    $ms = New-Object System.IO.MemoryStream
+    $fim = (Get-Date).AddSeconds(5)
+    while ($true) {
+        $t = $req.InputStream.ReadAsync($buf, 0, $buf.Length)
+        $falta = [int]($fim - (Get-Date)).TotalMilliseconds
+        if ($falta -le 0 -or -not $t.Wait($falta)) { throw 'O envio demorou demais.' }
+        if ($t.Result -eq 0) { break }
+        $ms.Write($buf, 0, $t.Result)
+        if ($ms.Length -gt $limite) { throw 'Corpo grande demais.' }
     }
-    $sr.Close()
-    return $sb.ToString()
+    return $Utf8.GetString($ms.ToArray()).TrimStart([char]0xFEFF)
+}
+
+# O que as máquinas mandam chega em paralelo, enquanto a Central atende os outros. Só é tratado quando estiver inteiro.
+$Lendo = New-Object System.Collections.ArrayList
+function Comecar-Leitura($ctx, $cli, [string]$rota, [string]$ip, [int]$limite) {
+    $n = $ctx.Request.ContentLength64
+    if ($n -gt $limite) { Erro-Json $ctx 413 'Envio grande demais.'; return }
+    if ($n -lt 0) { Erro-Json $ctx 411 'Falta o tamanho do envio.'; return }
+    if ($Lendo.Count -ge 60 -or @($Lendo | Where-Object { $_.Cli.Id -eq $cli.Id -and $_.Principal -eq $script:TokenPrincipal }).Count -ge 20) { Erro-Json $ctx 429 'Muitos envios ao mesmo tempo. Tente de novo em instantes.'; return }
+    $ms = New-Object System.IO.MemoryStream
+    [void]$Lendo.Add([pscustomobject]@{ Ctx = $ctx; Cli = $cli; Rota = $rota; Ip = $ip; Principal = [bool]$script:TokenPrincipal; Ms = $ms; Tarefa = $ctx.Request.InputStream.CopyToAsync($ms); Fim = (Get-Date).AddSeconds(120) })
+}
+
+function Terminar-Leituras {
+    foreach ($l in @($Lendo.ToArray())) {
+        $ctx = $l.Ctx
+        if (-not $l.Tarefa.IsCompleted) {
+            if ((Get-Date) -lt $l.Fim) { continue }
+            $Lendo.Remove($l)
+            Log "Envio de $($l.Cli.Nome) ($($l.Ip)) demorou demais e foi cortado"
+            try { $ctx.Response.Abort() } catch {}
+            continue
+        }
+        $Lendo.Remove($l)
+        if ($l.Tarefa.IsFaulted -or $l.Tarefa.IsCanceled) { $null = $l.Tarefa.Exception; try { $ctx.Response.Abort() } catch {}; continue }
+        try { Tratar-Envio $l } catch {
+            Log "[Erro] $($l.Rota): $($_.Exception.Message)"
+            try { Erro-Json $ctx 500 'Erro interno. Veja o central.log.' } catch {}
+        }
+        $l.Ms.Dispose()
+    }
+}
+
+function Tratar-Envio($l) {
+    $ctx = $l.Ctx; $cli = $l.Cli; $ip = $l.Ip
+    # O cliente pode ter sido excluído ou desativado enquanto o envio chegava.
+    if (-not $Clientes.Contains($cli) -or -not $cli.Ativo) { Erro-Json $ctx 403 'Cliente desativado.'; return }
+    $corpo = $Utf8.GetString($l.Ms.ToArray()).TrimStart([char]0xFEFF)
+    if ($l.Rota -eq '/api/troca') {
+        try { $resp = Tratar-Troca $cli ($corpo | ConvertFrom-Json) $ip }
+        catch { Log "[Erro] Troca de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 'Pedido não entendido.'; return }
+        Responder-Json $ctx 200 $resp $null
+        return
+    }
+    try { Receber-Coleta $cli $corpo $ip $l.Principal }
+    catch { Log "[Erro] Coleta de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 $_.Exception.Message; return }
+    Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true; Cliente = $cli.Nome }) $null
 }
 
 function Sessao-Valida($req) {
@@ -1237,17 +1371,69 @@ function Sessao-Valida($req) {
     return $true
 }
 
-# Quem abre o painel no próprio servidor não precisa de senha (pedido do Ricardo, 28/12). Só vale para pedido que nasceu
-# aqui dentro: endereço de loopback, sem HTTPS, chamando por localhost e sem sinal de proxy ou túnel no caminho.
-# Qualquer outro caminho (PainelNaInternet, túnel, proxy) continua pedindo a senha. SenhaNoServidor = true no config.json volta a pedir aqui.
-function Aberto-No-Servidor($req) {
-    if ([bool]$Cfg.SenhaNoServidor -or $req.IsSecureConnection) { return $false }
-    if (-not $req.RemoteEndPoint -or -not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { return $false }
-    if ("$($req.UserHostName)" -notmatch '^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$') { return $false }
-    foreach ($h in @($req.Headers.AllKeys)) {
-        if ($h -match '^(CF-|X-Forwarded|X-Real-IP$|X-Original|X-Client-IP$|True-Client-IP$|Forwarded$|Via$)') { return $false }
+# Diz a conta do Windows do programa que abriu a conexão. Num servidor de Área de Trabalho Remota todos chegam pelo mesmo
+# localhost: contando os erros de senha por conta, um usuário não bloqueia a entrada dos outros.
+$CodigoQuem = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+namespace MaisDetect {
+    public static class CentralQuem {
+        [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr t, ref int tam, bool ordem, int familia, int classe, int r);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int acesso, bool herda, int pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, int acesso, out IntPtr t);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr t, int classe, IntPtr b, int n, out int usado);
+        static int Porta(int v) { return ((v & 255) << 8) | ((v >> 8) & 255); }
+        public static int Dono(int cliente, int servidor, bool v6) {
+            int tam = 0, familia = v6 ? 23 : 2;
+            GetExtendedTcpTable(IntPtr.Zero, ref tam, false, familia, 4, 0);
+            for (int i = 0; i < 5; i++) {
+                tam += 8192;
+                IntPtr b = Marshal.AllocHGlobal(tam);
+                try {
+                    int e = GetExtendedTcpTable(b, ref tam, false, familia, 4, 0);
+                    if (e == 122) continue;
+                    if (e != 0) return 0;
+                    int n = Marshal.ReadInt32(b), linha = v6 ? 56 : 24, l = v6 ? 20 : 8, r = v6 ? 44 : 16, p = v6 ? 52 : 20;
+                    for (int k = 0; k < n; k++) {
+                        int o = 4 + k * linha;
+                        if (Porta(Marshal.ReadInt32(b, o + l)) == cliente && Porta(Marshal.ReadInt32(b, o + r)) == servidor) return Marshal.ReadInt32(b, o + p);
+                    }
+                    return 0;
+                } finally { Marshal.FreeHGlobal(b); }
+            }
+            return 0;
+        }
+        public static string Conta(int pid) {
+            if (pid <= 0) return "";
+            IntPtr p = OpenProcess(0x1000, false, pid), t = IntPtr.Zero, b = IntPtr.Zero;
+            if (p == IntPtr.Zero) return "";
+            try {
+                int n;
+                if (!OpenProcessToken(p, 8, out t)) return "";
+                GetTokenInformation(t, 1, IntPtr.Zero, 0, out n);
+                if (n <= 0) return "";
+                b = Marshal.AllocHGlobal(n);
+                return GetTokenInformation(t, 1, b, n, out n) ? new SecurityIdentifier(Marshal.ReadIntPtr(b)).Value : "";
+            } finally { if (b != IntPtr.Zero) Marshal.FreeHGlobal(b); if (t != IntPtr.Zero) CloseHandle(t); CloseHandle(p); }
+        }
     }
-    return $true
+}
+'@
+$PodeVerQuem = $false
+# De quem são os erros de senha: a conta do Windows, para quem está neste servidor, ou o IP de fora. O cabeçalho com o IP de fora
+# só vale se veio do próprio sistema (túnel ou proxy como serviço): qualquer usuário daqui poderia inventar um a cada tentativa.
+function Origem-Login($req) {
+    if (-not $PodeVerQuem -or -not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address)) { return (Ip-Origem $req) }
+    $sid = ''
+    try {
+        $r = $req.RemoteEndPoint
+        $sid = [MaisDetect.CentralQuem]::Conta([MaisDetect.CentralQuem]::Dono($r.Port, [int]$req.LocalEndPoint.Port, ($r.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6)))
+    } catch { }
+    if ($sid -eq 'S-1-5-18') { return (Ip-Origem $req) }
+    if (-not $sid) { return 'neste servidor' }
+    return $sid
 }
 
 function Login-Bloqueado([string]$ip) {
@@ -1259,13 +1445,14 @@ function Login-Bloqueado([string]$ip) {
 }
 
 function Cliente-Do-Token($req, [switch]$SoPrincipal) {
+    $script:TokenPrincipal = $false
     $auth = $req.Headers['Authorization']
     if (-not $auth -or -not $auth.StartsWith('Bearer ')) { return $null }
     $tok = $auth.Substring(7).Trim()
     if ($tok.Length -lt 20 -or $tok.Length -gt 200) { return $null }
     $h = Hash-Texto $tok
     foreach ($c in $Clientes) {
-        if (Iguais-Seguro $c.TokenHash $h) { return $c }
+        if (Iguais-Seguro $c.TokenHash $h) { $script:TokenPrincipal = $true; return $c }
         if ($SoPrincipal) { continue }
         foreach ($t in (Tokens-Extras $c)) { if (Iguais-Seguro ([string]$t.Hash) $h) { return $c } }
     }
@@ -1333,10 +1520,7 @@ function Atender($ctx) {
         $cli = Cliente-Do-Token $req
         if (-not $cli) { Log "Coleta recusada (token inválido) de $ip"; Erro-Json $ctx 401 'Token inválido.'; return }
         if (-not $cli.Ativo) { Erro-Json $ctx 403 'Cliente desativado.'; return }
-        $corpo = Ler-Corpo $req 8MB
-        try { Receber-Coleta $cli $corpo $ip }
-        catch { Log "[Erro] Coleta de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 $_.Exception.Message; return }
-        Responder-Json $ctx 200 ([pscustomobject]@{ Ok = $true; Cliente = $cli.Nome }) $null
+        Comecar-Leitura $ctx $cli $caminho $ip 8MB
         return
     }
 
@@ -1345,10 +1529,7 @@ function Atender($ctx) {
         $cli = Cliente-Do-Token $req -SoPrincipal
         if (-not $cli) { Log "Troca recusada (token inválido) de $ip"; Erro-Json $ctx 401 'Token inválido.'; return }
         if (-not $cli.Ativo) { Erro-Json $ctx 403 'Cliente desativado.'; return }
-        $corpo = Ler-Corpo $req 512KB
-        try { $resp = Tratar-Troca $cli ($corpo | ConvertFrom-Json) $ip }
-        catch { Log "[Erro] Troca de $($cli.Nome) ($ip): $($_.Exception.Message)"; Erro-Json $ctx 400 'Pedido não entendido.'; return }
-        Responder-Json $ctx 200 $resp $null
+        Comecar-Leitura $ctx $cli $caminho $ip 512KB
         return
     }
 
@@ -1363,9 +1544,10 @@ function Atender($ctx) {
     }
 
     if ($caminho -eq '/api/login' -and $metodo -eq 'POST') {
+        $ip = Origem-Login $req
         if (Login-Bloqueado $ip) { Erro-Json $ctx 429 'Muitas tentativas. Espere 15 minutos.'; return }
         $b = (Ler-Corpo $req 4KB) | ConvertFrom-Json
-        if (-not $Cfg.SenhaHash) { Erro-Json $ctx 401 'Este painel ainda não tem senha. Abra no próprio servidor ou rode Servidor-Central.ps1 -DefinirSenha.'; return }
+        if (-not $Cfg.SenhaHash) { Erro-Json $ctx 401 'Este painel ainda não tem senha. No servidor da Central, abra o menu Iniciar e clique em Trocar senha da Mais Detect Central.'; return }
         $hash = Hash-Senha ([string]$b.Senha) $Cfg.SenhaSal ([int]$Cfg.SenhaIteracoes)
         if (-not (Iguais-Seguro $hash $Cfg.SenhaHash)) {
             if (-not $FalhasLogin.ContainsKey($ip)) { $FalhasLogin[$ip] = @() }
@@ -1383,9 +1565,8 @@ function Atender($ctx) {
         return
     }
 
-    # --- Daqui para baixo, só com sessão, ou no próprio servidor ---
-    $noServidor = Aberto-No-Servidor $req
-    if (-not $noServidor -and -not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
+    # --- Daqui para baixo, só com sessão ---
+    if (-not (Sessao-Valida $req)) { Erro-Json $ctx 401 'Faça login.'; return }
 
     if ($metodo -eq 'POST' -and $req.Headers['X-MaisDetect'] -ne '1') { Erro-Json $ctx 403 'Requisição recusada.'; return }
 
@@ -1398,7 +1579,7 @@ function Atender($ctx) {
 
     $q = $req.QueryString
     switch ($caminho) {
-        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao | Add-Member NoteProperty SemSenha $noServidor -PassThru) $null; return }
+        '/api/visao' { Responder-Json $ctx 200 (Dados-Visao) $null; return }
         '/api/cliente' {
             $d = Dados-Cliente $q['id']
             if (-not $d) { Erro-Json $ctx 404 'Cliente não encontrado.'; return }
@@ -1570,18 +1751,19 @@ function Atender($ctx) {
 # Início
 # ---------------------------------------------------------------------------
 
-# Sem senha o painel só abre no próprio servidor; ela só é obrigatória para quem pediu painel na internet ou senha aqui também
-if (-not $Cfg.SenhaHash -and ([bool]$Cfg.PainelNaInternet -or [bool]$Cfg.SenhaNoServidor)) {
+# Sem senha criada, o painel não abre para ninguém, mas as máquinas continuam enviando
+if (-not $Cfg.SenhaHash) {
     $ok = $false
-    if ([Environment]::UserInteractive) { $ok = Definir-Senha }
-    if (-not $ok) {
-        Log '[Erro] Senha do painel não definida. Rode Servidor-Central.ps1 -DefinirSenha.'
-        exit 1
-    }
+    if ([Environment]::UserInteractive) { try { $ok = Definir-Senha } catch { } }
+    if (-not $ok) { Log '[Aviso] O painel ainda não tem senha e não abre. Crie em: menu Iniciar, Trocar senha da Mais Detect Central.' }
 }
 if (-not (Test-Path -LiteralPath $ArqConfig)) { Gravar-Json $Cfg $ArqConfig }
 
 Carregar-Resumos
+try {
+    if (-not ('MaisDetect.CentralQuem' -as [type])) { Add-Type -TypeDefinition $CodigoQuem -ErrorAction Stop }
+    $PodeVerQuem = $true
+} catch { Log "[Aviso] Erros de senha neste servidor vão contar juntos para todos os usuários: $($_.Exception.Message)" }
 $prefixo = "http://$($Cfg.Endereco):$($Cfg.Porta)/"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($prefixo)
@@ -1616,7 +1798,10 @@ $proxParadas = (Get-Date).AddMinutes(1)
 $pedido = $listener.GetContextAsync()
 try {
     while ($listener.IsListening) {
-        if ($pedido.Wait(1000)) {
+        [Threading.Tasks.Task[]]$espera = @($pedido) + @($Lendo | ForEach-Object { $_.Tarefa })
+        [void][Threading.Tasks.Task]::WaitAny($espera, 1000)
+        Terminar-Leituras
+        if ($pedido.IsCompleted) {
             $ctx = $pedido.Result
             $pedido = $listener.GetContextAsync()
             try { Atender $ctx }
