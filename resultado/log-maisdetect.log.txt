@@ -1,0 +1,44 @@
+﻿[01/01 02:28:59] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 02:28:59] Iniciando verificação rápida...
+[01/01 02:29:08] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[01/01 02:29:08] [Alerta] Conta criada: Conta 'ricteste' criada por 'runneradmin'.
+[01/01 02:29:08] Painel atualizado (21 KB).
+[01/01 02:29:08] Verificação concluída em 9s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:29:08] Iniciando verificação completa...
+[01/01 02:29:08] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:29:32] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 02:29:32] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 02:29:32] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.58.0) - Current Channel (Broad)
+[01/01 02:29:32] Painel atualizado (25 KB).
+[01/01 02:29:32] Verificação concluída em 25s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:34:08] Iniciando verificação rápida...
+[01/01 02:34:09] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 02:34:09] [Alerta] Conta criada: Conta 'ricteste2' criada por 'runneradmin'.
+[01/01 02:34:09] Painel atualizado (25 KB).
+[01/01 02:34:09] Verificação concluída em 2s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:34:33] Iniciando verificação rápida...
+[01/01 02:34:34] Painel atualizado (26 KB).
+[01/01 02:34:34] Verificação concluída em 1s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:35:03] Iniciando verificação rápida...
+[01/01 02:35:04] Painel atualizado (26 KB).
+[01/01 02:35:04] Verificação concluída em 1s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:40:04] Iniciando verificação rápida...
+[01/01 02:40:07] [Alerta] Adicionado a grupo: 'runnervm8z2it\ricteste' adicionado ao grupo 'Remote Desktop Users' por 'runneradmin'.
+[01/01 02:40:07] [Alerta] Proteção: ransomware: Renomeação em massa: 142 arquivos em 10 s (só alerta; confira se é o usuário renomeando arquivos)
+[01/01 02:40:07] [Critico] Limpeza de malware: Varredura terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. Abra a aba Limpeza para tratar.
+[01/01 02:40:07] Painel atualizado (28 KB).
+[01/01 02:40:07] Verificação concluída em 3s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:40:24] Iniciando verificação rápida...
+[01/01 02:40:25] [Alerta] Limpeza de malware: Limpeza terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. 4 itens que você desmarcou continuam na máquina.
+[01/01 02:40:25] Painel atualizado (29 KB).
+[01/01 02:40:25] Verificação concluída em 1s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:45:24] Iniciando verificação completa...
+[01/01 02:45:25] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:46:12] [Alerta] Limpeza de malware: Varredura terminada: 0 itens confirmados, 0 suspeitos e 0 arquivos criptografados. Parte da análise não terminou: não considere a máquina limpa.
+[01/01 02:46:12] [Alerta] Nova porta aberta: UDP 500 em 0.0.0.0 (svchost)
+[01/01 02:46:12] [Alerta] Nova porta aberta: UDP 4500 em :: (svchost)
+[01/01 02:46:12] [Alerta] Nova porta aberta: UDP 4500 em 0.0.0.0 (svchost)
+[01/01 02:46:12] [Critico] Novo problema: Perfil Public desativado. Firewall desligado neste perfil.
+[01/01 02:46:12] [Alerta] Nova porta aberta: UDP 500 em :: (svchost)
+[01/01 02:46:12] Painel atualizado (31 KB).
+[01/01 02:46:12] Verificação concluída em 47s. Pontuação 46 | críticos 2 | alertas 17

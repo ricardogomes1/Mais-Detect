@@ -1,0 +1,7 @@
+2027-01-01T02:40:30 LimpaMaquina 2.1 em runnervm8z2it. Modo: varredura, nada sera alterado
+2027-01-01T02:40:31 Varrendo C:\
+2027-01-01T02:40:55 A varredura foi interrompida no painel. O resultado esta incompleto.
+2027-01-01T02:41:17 2 arquivos ou pastas nao puderam ser lidos (veja pastas-nao-lidas.txt).
+2027-01-01T02:41:17 Fim. 0 confirmado(s), 0 suspeito(s), 0 criptografado(s), 0 recuperado(s).
+2027-01-01T02:41:17 Relatorio: C:\ProgramData\MaisDetect\limpeza\2027-01-01_024029\relatorio.html
+2027-01-01T02:41:17 ATENCAO: parte da analise nao terminou. Nao considere a maquina limpa. Veja os avisos no relatorio.

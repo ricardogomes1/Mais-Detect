@@ -1,0 +1,16 @@
+[{"Tipo":"Sessao","Id":1,"Usuario":"runnervm8z2it\\ricteste","Estado":"Ativa","Origem":"runnervm8z2it, 127.0.0.1","Quando":"2027-01-01T02:37:30Z","Parada":""},{"Tipo":"Sessao","Id":2,"Usuario":"runnervm8z2it\\runneradmin","Estado":"Ativa","Origem":"","Quando":"2027-01-01T02:21:18Z","Parada":""},{"Tipo":"Entrada","Id":0,"Usuario":"runnervm8z2it\\ricteste","Estado":"Área de Trabalho Remota","Origem":"","Quando":"2027-01-01T02:37:22Z","Parada":""},{"Tipo":"Entrada","Id":0,"Usuario":"runnervm8z2it\\runneradmin","Estado":"na própria máquina","Origem":"","Quando":"2027-01-01T02:21:17Z","Parada":""}]
+ SESSIONNAME               USERNAME                 ID  STATE   TYPE        DEVICE 
+ services                                            0  Disc                        
+ rdp-tcp#0                 ricteste                  1  Active                      
+>console                   runneradmin               2  Active                      
+ 31c5ce94259d4006a9e4                            65536  Listen                      
+ rdp-tcp                                         65537  Listen                      
+usuarios no pulso: 1
+[sessao] Feita em 5.1 s: Sessão de runnervm8z2it\ricteste encerrada.
+ SESSIONNAME               USERNAME                 ID  STATE   TYPE        DEVICE 
+ services                                            0  Disc                        
+>console                   runneradmin               2  Active                      
+ 31c5ce94259d4006a9e4                            65536  Listen                      
+ rdp-tcp                                         65537  Listen                      
+
+(19 s)

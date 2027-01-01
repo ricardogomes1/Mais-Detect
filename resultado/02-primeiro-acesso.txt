@@ -1,0 +1,12 @@
+usuario ricardo
+entrou: True
+endereco: {"Endereco":"10.1.0.12","Ok":true}
+@echo off
+rem Mais Detect SOC - liga esta maquina ao SOC. Vale ate 08/01/2027.
+set "LIGAR=%ProgramFiles%\MaisDetect\Ligar-SOC.ps1"
+if not exist "%LIGAR%" echo O Mais Detect desta maquina nao tem o envio ao SOC. Instale a versao nova e rode de novo.
+if not exist "%LIGAR%" pause
+if exist "%LIGAR%" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%LIGAR%" -Url "https://10.1.0.12:9443" -Codigo "mds_(oculto)" -Pin "96CD0BAC3C6CF977C50CBABC9A751FBE4692E42BC92A2E2830063E73F7A8CCB1"
+
+
+(8 s)

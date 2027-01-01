@@ -1,0 +1,9 @@
+02:45:25 isolou ate 01/01/2027 03:45:25
+02:45:25 regras: 10
+02:45:25 publico ligado: True
+02:45:25 isolada saida para a internet: False
+02:45:25 conexao que ja existia: caiu
+02:45:38 no SOC: isolada 1798775125000 ao vivo True
+02:45:40 ordem com a maquina isolada: [listar] Feita em 2.1 s: 
+02:45:40 {"Ligado":true,"Aguardando":false,"RecusarAcoes":false,"Url":"https://10.1.0.12:9443","Cliente":"Teste","Codigo":"NGXW-JSCG","UltimoOk":"2027-01-01T02:44:54.6121215+00:00","Erro":"","Isolada":"2027-01-01T03:45:25","IsoladaPor":"teste"}
+02:46:03 voltou sozinha em 23 s (prazo 15)

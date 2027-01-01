@@ -1,0 +1,72 @@
+[listar] Feita em 2.1 s: 
+
+Nome                                                         Chave                                                Sozinho
+----                                                         -----                                                -------
+7-Zip 26.06 (x64)                                            0|7-Zip                                                 True
+AWS Command Line Interface v2                                0|{0D1181E8-6F62-4BF8-BBF9-A5A2B2636534}                True
+AWS SAM Command Line Interface                               0|{F2055EF5-4C73-488A-90C7-5FDEDA82223C}                True
+Azure Cosmos DB Emulator                                     0|{54DC300F-AC9B-408B-8DA4-4AD3FF07EB7A}                True
+CMake                                                        0|{350EEA11-E5D9-4425-B5D0-2DDF0A91D881}                True
+Git                                                          0|Git_is1                                               True
+GitHub CLI                                                   0|{B3F9CD45-FEF9-4C0F-925C-17756B9562CB}                True
+Google Chrome                                                0|{7FC31B21-4F4E-39CB-ACE0-1E4E75460E5E}                True
+IIS 10.0 Express                                             0|{C21221FC-C5DD-488F-AA88-9C936DB25907}                True
+ImageMagick 7.1.2-25 Q16-HDRI (64-bit) (2026-06-04)          0|ImageMagick 7.1.2 Q16-HDRI (64-bit)_is1               True
+Inno Setup version 6.7.1                                     1|Inno Setup 6_is1                                      True
+LLVM                                                         1|LLVM                                                  True
+Microsoft .NET SDK 11.0.101 (x64) from Visual Studio         0|{4EF8D620-3C15-4073-BE94-85462669E4D0}                True
+Microsoft Azure CLI (64-bit)                                 0|{2D028D50-3F70-479D-9062-9F720D9243C3}                True
+Microsoft Azure Service Fabric                               0|ServiceFabric                                        False
+Microsoft Azure Service Fabric SDK                           0|{4D0D5C48-CCFF-4E37-B925-7D33C3A2F938}                True
+Microsoft Edge                                               1|{4548FEBB-FD78-3DE7-8183-817A095E9DB7}                True
+Microsoft Edge WebView2 Runtime                              1|Microsoft EdgeWebView                                False
+Microsoft ODBC Driver 17 for SQL Server                      0|{0E0F96AC-80DE-4400-A40C-429D63293651}                True
+Microsoft OLE DB Driver 19 for SQL Server                    0|{AFFC3E2E-B4E9-40CE-8F85-9D104554535C}                True
+Microsoft SQL Server 2016 Management Objects  (x64)          0|{E3806E56-5AF2-4467-A6B8-F78331A9F194}                True
+Microsoft SQL Server 2025 LocalDB                            0|{E9279A3D-A613-4CA7-8B09-A6C4C5C5AB5A}                True
+Microsoft SQL Server Data-Tier Application Framework         0|{41680B9B-6FB2-4D10-B57C-81F3F42F808E}                True
+Microsoft SQL Server Integration Services Projects           1|{74995560-eb15-4f17-aaf1-15437f5be64b}                True
+Microsoft System CLR Types for SQL Server 2016               0|{A5B947FD-875D-448C-AB7C-A737CA9FEA4C}                True
+Microsoft System CLR Types for SQL Server 2019               0|{5BC7E9EB-13E8-45DB-8A60-F2481FEB4595}                True
+Microsoft Visual C++ 2013 Redistributable (x64) - 12.0.40660 1|{ef6b00ec-13e1-4c25-9064-b2f383cb8412}                True
+Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37029 1|{be2c4202-8de2-4274-95c7-ef71b2bfdcad}                True
+Microsoft Visual C++ v14 Redistributable (x86) - 14.52.37029 1|{a88f8d56-9d66-4c09-a714-3c6d83981361}                True
+Microsoft Visual Studio Installer                            0|{6F320B93-EE3C-4826-85E0-ADF79F8D4C61}               False
+Microsoft Visual Studio Tools for Applications 2022          1|{C0A2B576-1630-4449-93B8-06C8FBBAF369}                True
+Microsoft Web Deploy 4.0                                     0|{DE4FFB86-1944-4273-B040-92E920BD6861}                True
+Microsoft Web Platform Installer 5.1                         0|{4D38C3A3-B685-4AB5-BD6D-FD88BCED5805}                True
+Microsoft Windows Application Compatibility Fix Database     0|{22221111-1111-1111-1111-111111111111}.sdb           False
+Miniconda3 py314_26.10.0-0 (Python 3.14.10 64-bit)           0|Miniconda3 py314_26.10.0-0 (Python 3.14.10 64-bit)    True
+MongoDB 7.0.50 2008R2Plus SSL (64 bit)                       0|{2179CE69-E6C8-4D86-B240-F6DC5AA4BEB7}                True
+MongoDB Shell                                                0|{9021CFC6-F289-436F-BD7E-8B3AB323FC05}                True
+Mozilla Firefox (x64 en-US)                                  0|Mozilla Firefox                                       True
+Mozilla Maintenance Service                                  0|MozillaMaintenanceService                             True
+MySQL Server 8.4                                             0|{2DB42E4F-3AD1-4B53-818B-AE89FF2F651B}                True
+Node.js                                                      0|{9E0BDD5E-950B-429D-BB98-DFF29D1CC62A}                True
+OpenSSL 3.6.5 (64-bit)                                       0|OpenSSL (64-bit)_is1                                  True
+PostgreSQL 17                                                0|PostgreSQL 17                                        False
+PowerShell 7-x64                                             0|{4459916E-F97B-437A-B808-69E4B3AC70AA}                True
+PowerShell Extensions for SQL Server 2016                    0|{D113B5D0-D291-4FCD-8609-17265878F921}                True
+Python Launcher                                              1|{D1B258C8-2ADB-4A29-BE7D-CB07C1B92EE5}                True
+R for Windows 4.6.2                                          0|R for Windows 4.6.2_is1                               True
+Rtools 4.5 (6768-6492)                                       0|Rtools45_is1                                          True
+sbt 1.12.12                                                  1|{CE07BE71-510D-414A-92D4-DFF47631848A}                True
+Session Manager Plugin                                       1|{cef0d74c-33bc-432b-941f-6e17bea1f9d3}                True
+Strawberry Perl (64-bit)                                     0|{0E359BC1-76FA-1014-8E4D-A688F4A101C4}                True
+Visual Studio Enterprise 2026                                1|5a125ac1                                             False
+vs_CoreEditorFonts                                           1|{1851460E-0E63-4117-B5BA-25A2F045801B}                True
+Windows Application Driver                                   1|{087BBF93-D9E3-4D27-BDBE-9C702E0066FC}                True
+Windows SDK AddOn                                            1|{25857977-2CF7-4941-8C70-A1EB1FC71402}                True
+Windows Software Development Kit - Windows 10.0.26100.7705   1|{c0b93b80-d0a4-47fc-a4d1-21a4008a63ca}                True
+Windows Software Development Kit - Windows 10.0.26100.9457   1|{45e335f3-c807-43b8-9ed1-43666cfcf939}                True
+WiX Toolset v3.14.1.8722                                     1|{87475ca3-0418-47e5-a51f-de5bd3d0d9fb}                True
+
+
+
+[desinstalar] Feita em 12.5 s: Node.js foi desinstalado.
+[desinstalar] Feita em 3.7 s: 7-Zip 26.06 (x64) foi desinstalado.
+[desinstalar] Feita em 7.3 s: Mozilla Firefox (x64 en-US) foi desinstalado.
+[listar] Feita em 2.6 s: 
+ainda la: 
+
+(98 s)
