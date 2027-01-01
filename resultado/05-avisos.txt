@@ -1,0 +1,66 @@
+total 36
+2027-01-01T02:13:12.8887516+00:00 | R90 | Regra | Alerta | Avisou |  | O powershell.exe usa 25% da CPU há 10 minutos e está conectado para fora: pode ser minerador rodando dentro dele. Comando: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File "C:\Program Files\Rotina\rotina-cpu.ps1"  Pode ser uma rotina da equipe; se for, libere este comando em Recomendações.
+2027-01-01T02:13:12.8147552+00:00 | R90 | Regra | Critico | Pausou o programa |  | O powershell.exe usa 25% da CPU há 10 minutos e está conectado para fora: pode ser minerador rodando dentro dele. Ele roda um comando escondido em código. Comando: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -EncodedCommand JABjACAAPQAgACQAbgB1AGwAbAA7ACAAJAByACAAPQAgAFsARABpAGEAZwBuAG8AcwB0AGkAYwBzAC4AUwB0AG8AcAB3AGEAdABjAGgAXQA6ADoAUwB0AGEAcgB0AE4AZQB3ACgAKQA7ACAAJAB1ACAAPQAgAC0AOQA5ADsAIAB3AGgAaQBsAGUAIAAoACQAd... O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T02:06:29.0000000 | R0 | Verificação | Info | Só registrou |  | Resolvido: Registro Remoto em execução
+2027-01-01T02:02:08.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2027-01-01T02:03:12.0448334+00:00 | R83 | Regra | Critico | Avisou |  | Arquivo de banco ou backup trocou de nome: C:\Dados\outra.mdf virou outra.mdf.a8k3. Não deu para ver qual programa fez isso.
+2027-01-01T02:03:11.4166155+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe800652920 somou 6 pontos. Sinais: marcas de minerador dentro do arquivo (2), em pasta de usuário ou temporária (1), conectado para fora (1), arquivo criado há menos de 24 horas (1), sem assinatura (1).
+2027-01-01T02:03:06.4362874+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01T02:03:03.9137599+00:00 | R83 | Regra | Critico | Pausou o programa |  | Mexe mexendo em arquivo de banco ou backup: C:\Dados\base.mdf. Programa: C:\ProgramData\mexe.exe. Ele nunca tinha mexido nesse tipo de arquivo aqui. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T02:02:46.7472774+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe800652920 (PID 4356) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe800652920 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01T02:02:18.7706346+00:00 | R112 | Regra | Info | Bloqueou |  | 25 endereços de pool de mineração deixaram de ser encontrados nesta máquina.
+2027-01-01T02:02:18.0090186+00:00 | R111 | Regra | Info | Só registrou |  | Programas não rodam mais em: C:\Users\Public\AccountPictures, C:\Users\Public\Desktop, C:\Users\Public\Documents, C:\Users\Public\Downloads, C:\Users\Public\Libraries, C:\Users\Public\Music, C:\Users\Public\Pictures, C:\Users\Public\Videos.
+2027-01-01T02:02:11.0294764+00:00 | R75 | Regra | Alerta | Avisou |  | A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01T02:02:11.0034938+00:00 | R75 | Regra | Critico | Avisou |  | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 02:01).
+2027-01-01T02:02:10.9634933+00:00 | R75 | Regra | Critico | Avisou |  | O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01T02:02:10.2503579+00:00 | R76 | Regra | Alerta | Avisou |  | Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01T02:02:09.7025453+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T02:02:09.6842074+00:00 | R0 | Ação | Info | Fez |  | Correção: SenhaVaziaSoLocal. Conta com senha vazia só entra no próprio teclado do servidor.
+2027-01-01T02:02:09.6001859+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T02:02:09.5691787+00:00 | R0 | Ação | Info | Fez |  | Correção: AnonimoForaDeTodos. Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.
+2027-01-01T02:02:09.3751834+00:00 | R74 | Regra | Alerta | Avisou |  | Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01T02:02:08.8380701+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2027-01-01T02:01:55.6691469+00:00 | R83 | Configuração | Info | Configuração |  | Regra 83 (Banco ou backup mexido por programa estranho) mudou de Observar para Ativado.
+2027-01-01T02:01:50.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2027-01-01T02:01:46.3657442+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T02:01:45.7293321+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T02:01:44.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+2027-01-01T02:01:42.8728963+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2027-01-01T02:01:41.8842448+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2027-01-01T02:01:35.0000000 | R0 | Ação | Info | Fez |  | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'Teste', rede liberada: 172.30.48.0/20, 10.1.0.0/20).
+2027-01-01T02:01:29.7811080+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T02:01:28.8796448+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 6 arquivos-isca. Detecção de ransomware por arquivos-isca
+2027-01-01T02:01:28.8316614+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2027-01-01T02:01:28.7506616+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T01:51:46.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2027-01-01T01:56:51.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm8z2it\comum' adicionado ao grupo 'Users' por 'runneradmin'.
+2027-01-01T01:56:50.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'comum' criada por 'runneradmin'.
+[01/01 02:01:12] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 02:01:12] Iniciando verificação rápida...
+[01/01 02:01:24] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[01/01 02:01:24] [Alerta] Conta criada: Conta 'comum' criada por 'runneradmin'.
+[01/01 02:01:24] Painel atualizado (20 KB).
+[01/01 02:01:24] Verificação concluída em 12s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:01:24] Iniciando verificação completa...
+[01/01 02:01:26] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:01:44] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Update for Microsoft Defender Antivirus antimalware platform - KB4052623 (Version 4.18.26110.10) - Current Channel (Broad)
+[01/01 02:01:44] Painel atualizado (23 KB).
+[01/01 02:01:44] Verificação concluída em 20s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:06:25] Iniciando verificação rápida...
+[01/01 02:06:29] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[01/01 02:06:29] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 02:06:29] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 02:06:29] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 02:06:29] [Critico] Regra 75: Porta de entrada aberta no site: O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+[01/01 02:06:29] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 02:06:29] [Alerta] Regra 75: Porta de entrada aberta no site: A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+[01/01 02:06:29] [Critico] Regra 75: Porta de entrada aberta no site: Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 02:01).
+[01/01 02:06:29] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe800652920 (PID 4356) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe800652920 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[01/01 02:06:29] [Critico] Regra 83: Banco ou backup mexido por programa estranho: Mexe mexendo em arquivo de banco ou backup: C:\Dados\base.mdf. Programa: C:\ProgramData\mexe.exe. Ele nunca tinha mexido nesse tipo de arquivo aqui. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 02:06:29] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 02:06:29] [Critico] Regra 83: Banco ou backup mexido por programa estranho: Arquivo de banco ou backup trocou de nome: C:\Dados\outra.mdf virou outra.mdf.a8k3. Não deu para ver qual programa fez isso.
+[01/01 02:06:29] Painel atualizado (30 KB).
+[01/01 02:06:29] Verificação concluída em 4s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:11:26] Iniciando verificação rápida...
+[01/01 02:11:29] Painel atualizado (30 KB).
+[01/01 02:11:29] Verificação concluída em 3s. Pontuação 54 | críticos 1 | alertas 18
