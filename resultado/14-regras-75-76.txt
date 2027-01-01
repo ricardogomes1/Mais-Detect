@@ -1,0 +1,16 @@
+2027-01-01T00:11:44.7025810+00:00 | R75 | Regra | Critico | Avisou | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\foto.php (criado em 01/01/2027 00:11).
+2027-01-01T00:01:44.9302909+00:00 | R75 | Regra | Alerta | Avisou | A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01T00:01:44.9002766+00:00 | R75 | Regra | Critico | Avisou | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 00:00).
+2027-01-01T00:01:44.8662770+00:00 | R75 | Regra | Critico | Avisou | O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01T00:01:44.3456269+00:00 | R76 | Regra | Alerta | Avisou | Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01T00:01:44.1306964+00:00 | R76 | Regra | Critico | Corrigiu | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T00:01:43.9707094+00:00 | R76 | Regra | Critico | Corrigiu | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+
+
+LimitBlankPasswordUse     : 1
+everyoneincludesanonymous : 0
+restrictanonymous         : 0
+restrictanonymoussam      : 1
+
+
+

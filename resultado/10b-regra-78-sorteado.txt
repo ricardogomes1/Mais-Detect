@@ -1,0 +1,13 @@
+2027-01-01T00:08:51.0051730+00:00 | R78 | Regra | Critico | Retirou de novo | Ameaça retirada voltou (5ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\x8448.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x25182.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x10052.exe. Quem está recriando: cmd.exe (4560): "C:\Windows\system32\cmd.exe" /c C:\md\sorteia.cmd  ; powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:08:46.2445605+00:00 | R72 | Regra | Critico | Retirou | Infecção deixada pelo site: 3 arquivo(s). Arquivos: x10052.exe (programa com textos de minerador); x25182.exe (programa com textos de minerador); x8448.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+cmd.exe 4560: PAUSADO
+so confere, tem que continuar:
+cmd.exe 6268: rodando (0 de 1 paradas)
+
+Name          Length
+----          ------
+assinado.exe   61440
+relatorio.txt     20
+venda.pdf          4
+
+

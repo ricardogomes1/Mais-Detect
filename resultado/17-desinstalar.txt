@@ -1,0 +1,16 @@
+desinstalar-errada terminou: True codigo 
+Nada foi removido: a senha de desinstala‡ao nao foi confirmada.
+continua: 0.37.0
+desinstalar-certa terminou: True codigo 
+Prote‡ao autom tica removida (12 a‡oes desfeitas).
+Sobraram arquivos em C:\Program Files\MaisDetect (nada mais roda deles). Pode apagar essa pasta.
+Mais Detect desinstalado. Os dados e o hist¢rico continuam em C:\ProgramData\MaisDetect
+Corre‡oes aplicadas e portas fechadas pelo painel continuam valendo (desfa‡a pelo painel antes, se quiser).
+motor: nao responde (certo)
+existe  C:\Program Files\MaisDetect
+== permissao devolvida
+C:\Users\DefaultAppPool\AppData\Local\Temp NT AUTHORITY\SYSTEM:(I)(OI)(CI)(F)
+                                           BUILTIN\Administrators:(I)(OI)(CI)(F)
+                                           IIS APPPOOL\DefaultAppPool:(I)(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files

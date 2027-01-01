@@ -1,0 +1,267 @@
+MaisDetectReserva.exe 6872 cpu 0.1 s em 896 s, mem 18 MB | "C:\ProgramData\MaisDetect\reserva\MaisDetectReserva.exe"
+powershell.exe 7524 cpu 109.9 s em 877 s, mem 171 MB | "powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisDetect.ps1" -Servico
+powershell.exe 5748 cpu 3.4 s em 875 s, mem 156 MB | "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Program Files\MaisDetect\MaisD
+powershell.exe 3548 cpu 129.3 s em 857 s, mem 416 MB | "powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Import-Module 'C:\ProgramData\MaisDetect\modulo\MaisDetect.Pro
+== todos os avisos desde a atualizacao
+total 74
+2027-01-01T00:13:59.8048450+00:00 | R0 | Ação | Info | Desfez |  | Correção desfeito: SenhaVaziaSoLocal.
+2027-01-01T00:13:56.6609412+00:00 | R0 | Ação | Info | Desfez |  | Programa pausado desfeito: visor (7624).
+2027-01-01T00:13:53.6269927+00:00 | R0 | Ação | Info | Desfez |  | Programa removido desfeito: C:\inetpub\wwwroot\app\menu.aspx.
+2027-01-01T00:13:45.4293395+00:00 | R80 | Regra | Critico | Retirou |  | Arquivo de família de malware conhecida: C:\inetpub\wwwroot\app\dado.dat. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:13:45.4137205+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\inetpub\wwwroot\app\dado.dat. Família conhecida: Multi_Ransomware_Akira_21842eb3
+2027-01-01T00:12:51.1277543+00:00 | R77 | Regra | Critico | Pausou o programa |  | 5 serviços e programas de banco, backup ou antivírus parados em 5 minutos (usuário runnervm4wwbs\runneradmin). Parados: backupteste, mssqlteste, oracleserviceteste, sentinelteste, veeamteste. É o que o ransomware faz logo antes de criptografar. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:12:50.7052333+00:00 | R34 | Regra | Alerta | Avisou |  | Comando para parar um agente de cloud ou de backup (usuário runnervm4wwbs\runneradmin). Comando: net  stop VeeamTESTE
+2027-01-01T00:12:47.6238620+00:00 | R79 | Regra | Alerta | Avisou |  | 7 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\lista.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx.
+2027-01-01T00:12:45.1758984+00:00 | R71 | Regra | Critico | Retirou |  | Arquivo suspeito no site: C:\inetpub\wwwroot\app\uploads\foto.php executa o que chega pela internet (PHP). Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:12:45.1602599+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\inetpub\wwwroot\app\uploads\foto.php. Web shell no site
+2027-01-01T00:12:45.0660346+00:00 | R71 | Regra | Critico | Retirou |  | Arquivo suspeito no site: C:\inetpub\wwwroot\app\menu.aspx executa como código o que chega pela internet. Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:12:45.0504040+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\inetpub\wwwroot\app\menu.aspx. Web shell no site
+2027-01-01T00:11:44.7025810+00:00 | R75 | Regra | Critico | Avisou |  | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\foto.php (criado em 01/01/2027 00:11).
+2027-01-01T00:08:51.0051730+00:00 | R78 | Regra | Critico | Retirou de novo |  | Ameaça retirada voltou (5ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\x8448.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x25182.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x10052.exe. Quem está recriando: cmd.exe (4560): "C:\Windows\system32\cmd.exe" /c C:\md\sorteia.cmd  ; powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:08:46.2445605+00:00 | R72 | Regra | Critico | Retirou |  | Infecção deixada pelo site: 3 arquivo(s). Arquivos: x10052.exe (programa com textos de minerador); x25182.exe (programa com textos de minerador); x8448.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01T00:07:46.4103652+00:00 | R79 | Regra | Alerta | Avisou |  | 8 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+2027-01-01T00:06:52.9193512+00:00 | R78 | Regra | Critico | Retirou de novo |  | Ameaça retirada voltou (2ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Quem está recriando: powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:06:50.5560595+00:00 | R79 | Regra | Critico | Retirou |  | 9 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe (cópia do arquivo retirado). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:06:50.5404364+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Chegou junto com uma infecção confirmada
+2027-01-01T00:06:45.7487784+00:00 | R72 | Regra | Critico | Retirou |  | Infecção deixada pelo site: 1 arquivo(s). Arquivos: wa2b4e.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01T00:05:53.1400185+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: C:\Users\Public\r\visor.exe somou 7 pontos. Sinais: a regra 70 avisou (2), aberto pelo w3wp (2), arquivo criado há menos de 24 horas (1), em pasta de usuário ou temporária (1), sem assinatura (1).
+2027-01-01T00:05:51.1528832+00:00 | R79 | Regra | Critico | Retirou |  | 10 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Windows\Temp\rotina1.cmd (gravado pela conta do site) ; C:\Users\Public\ajuda.exe (gravado pela conta do site). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:05:51.1372583+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\Users\Public\ajuda.exe. Chegou junto com uma infecção confirmada
+2027-01-01T00:05:51.0278817+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\Windows\Temp\rotina1.cmd. Chegou junto com uma infecção confirmada
+2027-01-01T00:05:46.0707072+00:00 | R72 | Regra | Critico | Retirou |  | Infecção deixada pelo site: 3 arquivo(s). Arquivos: wa2b4e.cmd (conjunto de invasão 'wa2b4e'); wa2b4e.exe (programa com textos de minerador); wa2b4e.hb (conjunto de invasão 'wa2b4e'). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01T00:05:43.1785438+00:00 | R43 | Regra | Alerta | Retirou |  | Programa suspeito passou a iniciar com o Windows: 'AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário. Comando: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Onde: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:05:11.6909834+00:00 | R44 | Regra | Alerta | Retirou |  | Tarefa agendada suspeita '\AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário (usuário runnervm4wwbs\runneradmin). Ela roda: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:05:06.0404164+00:00 | R73 | Regra | Critico | Pausou o programa |  | O programa dorme.exe foi aberto do jeito que o ransomware LockBit é aberto (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\dorme.exe" -pass ***  O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:05:05.6649992+00:00 | R36 | Regra | Alerta | Avisou |  | O servidor w3wp abriu o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c ver
+2027-01-01T00:04:51.6890048+00:00 | R70 | Regra | Critico | Pausou o programa |  | O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:04:51.1886069+00:00 | R70 | Regra | Critico | Pausou o programa |  | O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:04:49.5000355+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: visor.exe (PID 7624) em C:\Users\Public\r\visor.exe - programa sem assinatura rodando a partir do servidor do site, em pasta temporária; confira. Só alerta.
+2027-01-01T00:04:48.5571056+00:00 | R87 | Regra | Info | Só registrou |  | Programa sem assinatura apareceu na pasta do Windows: C:\Windows\Temp\rotina1.cmd.
+2027-01-01T00:04:48.1039969+00:00 | R79 | Regra | Alerta | Avisou |  | 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+2027-01-01T00:04:45.6015622+00:00 | R72 | Regra | Critico | Retirou |  | Infecção deixada pelo site: 1 arquivo(s). Arquivos: normal.exe (programa sem assinatura na pasta temporária do site). Todos vão para a quarentena, com cópia para devolver. A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:04:45.5702960+00:00 | R0 | Regra | Alerta | Reforçou a proteção |  | Modo reforçado ligado até 02/01, 00:04: as regras em Observar passam a agir. Motivo: a regra 72 agiu (infecção deixada pelo site: excluir de vez).
+2027-01-01T00:04:45.5234331+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\Users\DefaultAppPool\AppData\Local\Temp\normal.exe. Infecção do servidor web
+2027-01-01T00:03:42.0000000 | R0 | Ação | Alerta | Avisou |  | Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm4wwbs\comum. Se não foi a sua equipe, há um programa tentando entrar.
+2027-01-01T00:02:25.0000000 | R0 | Ação | Alerta | Avisou |  | Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm4wwbs\runneradmin. Se não foi a sua equipe, há um programa tentando entrar.
+2027-01-01T00:02:24.5603999+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1798257093 somou 6 pontos. Sinais: marcas de minerador dentro do arquivo (2), em pasta de usuário ou temporária (1), conectado para fora (1), arquivo criado há menos de 24 horas (1), sem assinatura (1).
+2027-01-01T00:02:17.6391424+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe1798257093 (PID 7812) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1798257093 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01T00:02:12.0000000 | R0 | Ação | Info | Fez |  | Senha para abrir: Alterado pelo painel: O Mais Detect pede a senha para abrir nesta máquina.
+2027-01-01T00:02:07.0000000 | R0 | Ação | Alerta | Avisou |  | Senha para abrir: Alterado pelo painel: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+2027-01-01T00:01:54.8534942+00:00 | R112 | Regra | Info | Bloqueou |  | 25 endereços de pool de mineração deixaram de ser encontrados nesta máquina.
+2027-01-01T00:01:54.2468557+00:00 | R111 | Regra | Info | Só registrou |  | Programas não rodam mais em: C:\Users\Public\AccountPictures, C:\Users\Public\Desktop, C:\Users\Public\Documents, C:\Users\Public\Downloads, C:\Users\Public\Libraries, C:\Users\Public\Music, C:\Users\Public\Pictures, C:\Users\Public\Videos.
+2027-01-01T00:01:44.9302909+00:00 | R75 | Regra | Alerta | Avisou |  | A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01T00:01:44.9002766+00:00 | R75 | Regra | Critico | Avisou |  | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 00:00).
+2027-01-01T00:01:44.8662770+00:00 | R75 | Regra | Critico | Avisou |  | O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01T00:01:44.3456269+00:00 | R76 | Regra | Alerta | Avisou |  | Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01T00:01:44.1306964+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T00:01:44.1077124+00:00 | R0 | Ação | Info | Fez |  | Correção: SenhaVaziaSoLocal. Conta com senha vazia só entra no próprio teclado do servidor.
+2027-01-01T00:01:43.9707094+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T00:01:43.9137027+00:00 | R0 | Ação | Info | Fez |  | Correção: AnonimoForaDeTodos. Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.
+2027-01-01T00:01:43.6947155+00:00 | R74 | Regra | Alerta | Avisou |  | Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01T00:01:43.3407120+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01T00:01:37.3877125+00:00 | R24 | Ransomware | Alerta | Avisou |  | Renomeação em massa: 133 arquivos em 10 s (só alerta; confira se é o usuário renomeando arquivos)
+2027-01-01T00:01:27.0000000 | R0 | Ação | Info | Fez |  | Proteção atualizada: Proteção atualizada para a versão 0.27.0: monitor em segundo plano (força bruta em tempo real e criptografia em massa) ligado, mantendo a configuração.
+2027-01-01T00:01:22.2872932+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T00:01:21.2172783+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T00:01:18.5033496+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2027-01-01T00:01:17.4876548+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2027-01-01T00:01:10.0988840+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2027-01-01T00:01:00.1776065+00:00 | R0 | Ação | Info | Fez |  | Lista de atacantes: atacantes-mais-dados. Bloqueio preventivo: 273 redes de Mais Dados
+2027-01-01T00:00:59.8320103+00:00 | R0 | Ação | Info | Fez |  | Lista de atacantes: spamhaus-drop-v6. Bloqueio preventivo: 91 redes de The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)
+2027-01-01T00:00:59.2375555+00:00 | R0 | Ação | Info | Fez |  | Lista de atacantes: spamhaus-drop-v4. Bloqueio preventivo: 1766 redes de The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)
+2027-01-01T00:00:47.0000000 | R0 | Ação | Info | Fez |  | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'Teste', rede liberada: 10.1.0.0/20).
+2027-01-01T00:00:42.4306731+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T00:00:41.6905212+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 8 arquivos-isca. Detecção de ransomware por arquivos-isca
+2027-01-01T00:00:41.4209049+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2027-01-01T00:00:41.2558434+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2026-12-31T23:42:56.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+2026-12-31T23:43:42.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2026-12-31T23:58:40.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\comum' adicionado ao grupo 'Users' por 'runneradmin'.
+2026-12-31T23:58:40.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'comum' criada por 'runneradmin'.
+== logs
+--- C:\ProgramData\MaisDetect\auto.log
+2027-01-01 00:00:34 Instalando a proteção: módulo 0.19.1, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 00:00:38 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.C82BA7BFD4F8FE8F.dll
+2027-01-01 00:00:41 Componente nativo pronto para a Sentinela.
+2027-01-01 00:00:44 Autoproteção: serviço de vigia ligado.
+2027-01-01 00:00:44 Proteção instalada para o cliente 'Teste' (lista liberada: 10.1.0.0/20).
+2027-01-01 00:00:48 Vigia: Sentinela estava 'Running'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2027-01-01 00:00:51 Sentinela v0.19.1 iniciada (modo nativo): 14 fontes ativas; pastas vigiadas: D:\, C:\Users.
+2027-01-01 00:00:57 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2027-01-01 00:00:57 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2027-01-01 00:00:57 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2027-01-01 00:00:57 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 00:00:57 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2027-01-01 00:00:57 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2027-01-01 00:00:57 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2027-01-01 00:00:57 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2027-01-01 00:00:57 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 00:00:59 Lista spamhaus-drop-v4 atualizada: 1766 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2027-01-01 00:00:59 Lista spamhaus-drop-v6 atualizada: 91 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2027-01-01 00:01:00 Lista atacantes-mais-dados atualizada: 273 redes bloqueadas no firewall (0 ignoradas: inválidas, rede liberada ou local).
+2027-01-01 00:01:01 Lista abuseipdb atualizada: 134165 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2027-01-01 00:01:02 Lista ipsum atualizada: 21241 endereços bloqueados na primeira tentativa (0 ignoradas: inválidas, rede liberada ou local).
+2027-01-01 00:01:02 Nome no Gerenciador de Tarefas: o MaisDetect.exe não está na pasta. O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma.
+2027-01-01 00:01:14 Instalando a proteção: módulo 0.27.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 00:01:14 Instalação: conferir a configuração.
+2027-01-01 00:01:14 Instalação: ler a configuração.
+2027-01-01 00:01:14 Instalação: retirar infecção do site.
+2027-01-01 00:01:15 Instalação: preparar o monitor.
+2027-01-01 00:01:15 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.30B57CAAB4FD6B02.dll
+2027-01-01 00:01:15 Instalação: remover tarefas antigas.
+2027-01-01 00:01:19 Instalação: conferir os IPs bloqueados.
+2027-01-01 00:01:20 Instalação: gravar a configuração.
+2027-01-01 00:01:20 Instalação: tarefa de força bruta.
+2027-01-01 00:01:21 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 00:01:21 Instalação: monitor em segundo plano.
+2027-01-01 00:01:21 Componente nativo pronto para a Sentinela.
+2027-01-01 00:01:23 Instalação: serviço de vigia.
+2027-01-01 00:01:23 Autoproteção: serviço de vigia ligado.
+2027-01-01 00:01:23 Proteção instalada para o cliente 'Teste' (lista liberada: 10.1.0.0/20).
+2027-01-01 00:01:27 Sentinela v0.27.0 iniciada (modo nativo): 48 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\image, C:\ghcup, C:\Julia, C:\Users, C:\vcpkg, C:\tools, C:\msys64, C:\shells, C:\Modules, C:\mingw64, C:\mingw32, C:\Android, C:\inetpub, C:\selenium, C:\rtools45, C:\Packages, C:\azureCli, C:\Miniconda, C:\aliyun-cli, C:\PostgreSQL, C:\Strawberry, C:\WindowsAzure, C:\azureDevOpsCli, C:\actions-runner, C:\hostedtoolcache, C:\cobertura-2.1.1, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 00:01:37 ALERTA [Alerta] Ransomware - Renomeação em massa: 133 arquivos em 10 s (só alerta; confira se é o usuário renomeando arquivos)
+2027-01-01 00:01:43 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01 00:01:43 ALERTA [Alerta] Regra - Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01 00:01:43 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 00:01:44 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 00:01:44 ALERTA [Alerta] Regra - Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01 00:01:44 ALERTA [Critico] Regra - O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01 00:01:44 ALERTA [Critico] Regra - Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 00:00).
+2027-01-01 00:01:44 ALERTA [Alerta] Regra - A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01 00:02:17 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe1798257093 (PID 7812) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1798257093 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01 00:02:45 Regra 113: cópia de sombra feita em C:\.
+2027-01-01 00:03:47 Regra 113: cópia de sombra feita em D:\.
+2027-01-01 00:04:45 ALERTA [Alerta] Regra - Modo reforçado ligado até 02/01, 00:04: as regras em Observar passam a agir. Motivo: a regra 72 agiu (infecção deixada pelo site: excluir de vez).
+2027-01-01 00:04:45 Modo reforçado ligado até 02/01, 00:04: as regras em Observar passam a agir. Motivo: a regra 72 agiu (infecção deixada pelo site: excluir de vez).
+2027-01-01 00:04:45 ALERTA [Critico] Regra - Infecção deixada pelo site: 1 arquivo(s). Arquivos: normal.exe (programa sem assinatura na pasta temporária do site). Todos vão para a quarentena, com cópia para devolver. A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:04:48 ALERTA [Alerta] Regra - 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+2027-01-01 00:04:49 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: visor.exe (PID 7624) em C:\Users\Public\r\visor.exe - programa sem assinatura rodando a partir do servidor do site, em pasta temporária; confira. Só alerta.
+2027-01-01 00:04:51 ALERTA [Critico] Regra - O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 00:04:51 ALERTA [Critico] Regra - O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 00:05:05 ALERTA [Alerta] Regra - O servidor w3wp abriu o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c ver
+2027-01-01 00:05:06 ALERTA [Critico] Regra - O programa dorme.exe foi aberto do jeito que o ransomware LockBit é aberto (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\dorme.exe" -pass ***  O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 00:05:11 ALERTA [Alerta] Regra - Tarefa agendada suspeita '\AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário (usuário runnervm4wwbs\runneradmin). Ela roda: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:05:43 ALERTA [Alerta] Regra - Programa suspeito passou a iniciar com o Windows: 'AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário. Comando: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Onde: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:05:46 ALERTA [Critico] Regra - Infecção deixada pelo site: 3 arquivo(s). Arquivos: wa2b4e.cmd (conjunto de invasão 'wa2b4e'); wa2b4e.exe (programa com textos de minerador); wa2b4e.hb (conjunto de invasão 'wa2b4e'). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01 00:05:51 ALERTA [Critico] Regra - 10 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Windows\Temp\rotina1.cmd (gravado pela conta do site) ; C:\Users\Public\ajuda.exe (gravado pela conta do site). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:06:45 ALERTA [Critico] Regra - Infecção deixada pelo site: 1 arquivo(s). Arquivos: wa2b4e.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01 00:06:50 ALERTA [Critico] Regra - 9 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe (cópia do arquivo retirado). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:06:52 ALERTA [Critico] Regra - Ameaça retirada voltou (2ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Quem está recriando: powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:07:46 ALERTA [Alerta] Regra - 8 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+2027-01-01 00:08:46 ALERTA [Critico] Regra - Infecção deixada pelo site: 3 arquivo(s). Arquivos: x10052.exe (programa com textos de minerador); x25182.exe (programa com textos de minerador); x8448.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01 00:08:51 ALERTA [Critico] Regra - Ameaça retirada voltou (5ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\x8448.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x25182.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x10052.exe. Quem está recriando: cmd.exe (4560): "C:\Windows\system32\cmd.exe" /c C:\md\sorteia.cmd  ; powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:11:44 ALERTA [Critico] Regra - Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\foto.php (criado em 01/01/2027 00:11).
+2027-01-01 00:12:45 ALERTA [Critico] Regra - Arquivo suspeito no site: C:\inetpub\wwwroot\app\menu.aspx executa como código o que chega pela internet. Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:12:45 ALERTA [Critico] Regra - Arquivo suspeito no site: C:\inetpub\wwwroot\app\uploads\foto.php executa o que chega pela internet (PHP). Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 00:12:47 ALERTA [Alerta] Regra - 7 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\lista.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx.
+2027-01-01 00:12:50 ALERTA [Alerta] Regra - Comando para parar um agente de cloud ou de backup (usuário runnervm4wwbs\runneradmin). Comando: net  stop VeeamTESTE
+2027-01-01 00:12:51 ALERTA [Critico] Regra - 5 serviços e programas de banco, backup ou antivírus parados em 5 minutos (usuário runnervm4wwbs\runneradmin). Parados: backupteste, mssqlteste, oracleserviceteste, sentinelteste, veeamteste. É o que o ransomware faz logo antes de criptografar. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 00:13:45 ALERTA [Critico] Regra - Arquivo de família de malware conhecida: C:\inetpub\wwwroot\app\dado.dat. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+--- C:\ProgramData\MaisDetect\instalacao.log
+**********************
+Windows PowerShell transcript start
+Start time: 20270101000055
+Username: runnervm4wwbs\runneradmin
+RunAs User: runnervm4wwbs\runneradmin
+Configuration Name: 
+Machine: runnervm4wwbs (Microsoft Windows NT 10.0.20348.0)
+Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\a\Mais-Detect\Mais-Detect\mais-detect\MaisDetect.ps1 -Instalar
+Process ID: 6500
+PSVersion: 5.1.20348.6016
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.20348.6016
+BuildVersion: 10.0.20348.6016
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Instalando o Mais Detect 0.37.0. Não feche esta janela.
+Windows 10.0.20348.0, PowerShell 5.1.20348.6016, pasta D:\a\Mais-Detect\Mais-Detect\mais-detect
+Preparando a janela do painel...
+PS>TerminatingError(Remove-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot remove item C:\Program Files\MaisDetect\programa\MaisDetect-Protecao.exe: Access to the path 'C:\Program Files\MaisDetect\programa\MaisDetect-Protecao.exe' is denied."
+Versão 0.37.0 copiada.
+Iniciando o painel (pode levar até um minuto)...
+Mais Detect 0.37.0 instalado para o cliente 'Teste'. Painel: http://localhost:8787/ (atalho na Área de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+Abrindo o painel...
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe' because it does not exist."
+Painel aberto. Pode fechar esta janela.
+**********************
+Windows PowerShell transcript end
+End time: 20270101000107
+**********************
+--- C:\ProgramData\MaisDetect\maisdetect.log
+[01/01 00:00:24] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 00:00:24] Iniciando verificação rápida...
+[01/01 00:00:36] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[01/01 00:00:36] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[01/01 00:00:36] [Alerta] Conta criada: Conta 'comum' criada por 'runneradmin'.
+[01/01 00:00:36] Painel atualizado (22 KB).
+[01/01 00:00:36] Verificação concluída em 12s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:00:36] Iniciando verificação completa...
+[01/01 00:00:37] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 00:01:04] Painel atualizado (22 KB).
+[01/01 00:01:04] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 00:01:04] Iniciando verificação rápida...
+[01/01 00:01:11] Painel atualizado (22 KB).
+[01/01 00:01:11] Verificação concluída em 7s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:01:11] Iniciando verificação completa...
+[01/01 00:01:12] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 00:01:26] Painel atualizado (22 KB).
+[01/01 00:01:26] Verificação concluída em 14s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:06:12] Iniciando verificação rápida...
+[01/01 00:06:14] [Alerta] Proteção: ransomware: Renomeação em massa: 133 arquivos em 10 s (só alerta; confira se é o usuário renomeando arquivos)
+[01/01 00:06:14] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 00:06:14] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 00:06:14] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Regra 75: Porta de entrada aberta no site: A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+[01/01 00:06:14] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 00:06:14] [Critico] Regra 75: Porta de entrada aberta no site: O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+[01/01 00:06:14] [Critico] Regra 75: Porta de entrada aberta no site: Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 00:00).
+[01/01 00:06:14] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Senha para abrir: Alterado pelo painel: Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo.
+[01/01 00:06:14] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe1798257093 (PID 7812) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe1798257093 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[01/01 00:06:14] [Alerta] Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm4wwbs\runneradmin. Se não foi a sua equipe, há um programa tentando entrar.
+[01/01 00:06:14] [Alerta] Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm4wwbs\comum. Se não foi a sua equipe, há um programa tentando entrar.
+[01/01 00:06:14] [Critico] Regra 72: Infecção deixada pelo site: excluir de vez: Infecção deixada pelo site: 1 arquivo(s). Arquivos: normal.exe (programa sem assinatura na pasta temporária do site). Todos vão para a quarentena, com cópia para devolver. A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Regra 0: Modo reforçado ligado até 02/01, 00:04: as regras em Observar passam a agir. Motivo: a regra 72 agiu (infecção deixada pelo site: excluir de vez).
+[01/01 00:06:14] [Alerta] Regra 79: Rastro de uma infecção: 5 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+[01/01 00:06:14] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: visor.exe (PID 7624) em C:\Users\Public\r\visor.exe - programa sem assinatura rodando a partir do servidor do site, em pasta temporária; confira. Só alerta.
+[01/01 00:06:14] [Critico] Regra 70: Programa ou script solto pelo site na pasta temporária: O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 00:06:14] [Critico] Regra 70: Programa ou script solto pelo site na pasta temporária: O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Regra 36: Servidor web ou SQL abrindo o prompt: O servidor w3wp abriu o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c ver
+[01/01 00:06:14] [Critico] Regra 73: Ransomware LockBit sendo aberto: O programa dorme.exe foi aberto do jeito que o ransomware LockBit é aberto (usuário runnervm4wwbs\runneradmin). Comando: "C:\md\dorme.exe" -pass ***  O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Regra 44: Tarefa agendada suspeita criada nesta máquina: Tarefa agendada suspeita '\AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário (usuário runnervm4wwbs\runneradmin). Ela roda: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:06:14] [Alerta] Regra 43: Programa suspeito iniciando com o Windows: Programa suspeito passou a iniciar com o Windows: 'AtualizaTeste', que roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário. Comando: cmd /c C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.cmd Onde: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:06:14] [Critico] Regra 72: Infecção deixada pelo site: excluir de vez: Infecção deixada pelo site: 3 arquivo(s). Arquivos: wa2b4e.cmd (conjunto de invasão 'wa2b4e'); wa2b4e.exe (programa com textos de minerador); wa2b4e.hb (conjunto de invasão 'wa2b4e'). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+[01/01 00:06:14] [Critico] Regra 79: Rastro de uma infecção: 10 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Windows\Temp\rotina1.cmd (gravado pela conta do site) ; C:\Users\Public\ajuda.exe (gravado pela conta do site). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:06:14] Painel atualizado (40 KB).
+[01/01 00:06:14] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:11:12] Iniciando verificação rápida...
+[01/01 00:11:14] [Critico] Regra 72: Infecção deixada pelo site: excluir de vez: Infecção deixada pelo site: 1 arquivo(s). Arquivos: wa2b4e.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+[01/01 00:11:14] [Critico] Regra 79: Rastro de uma infecção: 9 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe (cópia do arquivo retirado). Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:11:14] [Critico] Regra 78: Ameaça que volta depois de retirada: Ameaça retirada voltou (2ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Quem está recriando: powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+[01/01 00:11:14] [Alerta] Regra 79: Rastro de uma infecção: 8 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+[01/01 00:11:14] [Critico] Regra 72: Infecção deixada pelo site: excluir de vez: Infecção deixada pelo site: 3 arquivo(s). Arquivos: x10052.exe (programa com textos de minerador); x25182.exe (programa com textos de minerador); x8448.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+[01/01 00:11:14] [Critico] Regra 78: Ameaça que volta depois de retirada: Ameaça retirada voltou (5ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\x8448.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x25182.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x10052.exe. Quem está recriando: cmd.exe (4560): "C:\Windows\system32\cmd.exe" /c C:\md\sorteia.cmd  ; powershell.exe (3576): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+[01/01 00:11:14] Painel atualizado (46 KB).
+[01/01 00:11:14] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:13:54] Iniciando verificação rápida...
+[01/01 00:13:57] [Critico] Regra 75: Porta de entrada aberta no site: Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\foto.php (criado em 01/01/2027 00:11).
+[01/01 00:13:57] [Critico] Regra 71: Arquivo suspeito dentro do site (web shell): Arquivo suspeito no site: C:\inetpub\wwwroot\app\menu.aspx executa como código o que chega pela internet. Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:13:57] [Critico] Regra 71: Arquivo suspeito dentro do site (web shell): Arquivo suspeito no site: C:\inetpub\wwwroot\app\uploads\foto.php executa o que chega pela internet (PHP). Criado em 01/01/2027 00:11, alterado em 01/01/2027 00:11. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:13:57] [Alerta] Regra 79: Rastro de uma infecção: 7 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\lista.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx.
+[01/01 00:13:57] [Alerta] Regra 34: Agente de cloud ou de backup parado: Comando para parar um agente de cloud ou de backup (usuário runnervm4wwbs\runneradmin). Comando: net  stop VeeamTESTE
+[01/01 00:13:57] [Critico] Regra 77: Preparação de ransomware: 5 serviços e programas de banco, backup ou antivírus parados em 5 minutos (usuário runnervm4wwbs\runneradmin). Parados: backupteste, mssqlteste, oracleserviceteste, sentinelteste, veeamteste. É o que o ransomware faz logo antes de criptografar. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 00:13:57] [Critico] Regra 80: Arquivo de família de malware conhecida no servidor web: Arquivo de família de malware conhecida: C:\inetpub\wwwroot\app\dado.dat. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 00:13:57] Painel atualizado (52 KB).
+[01/01 00:13:57] Verificação concluída em 3s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:13:57] Iniciando verificação rápida...
+[01/01 00:13:59] Painel atualizado (52 KB).
+[01/01 00:13:59] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 00:13:59] Iniciando verificação rápida...
+[01/01 00:14:01] Painel atualizado (52 KB).
+[01/01 00:14:01] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18

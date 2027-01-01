@@ -1,0 +1,82 @@
+C:\ProgramData\MaisDetect NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                          BUILTIN\Administrators:(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+
+Mode   Name                   Length
+----   ----                   ------
+d----- guarda                       
+d----- listas                       
+d----- modulo                       
+d----- nativo                       
+d----- registros                    
+d----- relatorios                   
+d----- reserva                      
+d----- soc-ordens                   
+-a---- alertas-portas.json    2335  
+-a---- arquivos-cifrados.json 141   
+-a---- auto.log               4364  
+-a---- canarios.json          1206  
+-a---- config.json            148   
+-a---- estado.json            22165 
+-a---- eventos.json           692   
+-a---- historico.json         211   
+-a---- instalacao.log         2437  
+-a---- instalacao.trava       0     
+-a---- journal.json           5017  
+-a---- listas-estado.json     2162  
+-a---- maisdetect.log         1339  
+-a---- policy.json            1390  
+-a---- regras-ip.json         7     
+-a---- sentinela.json         4858  
+
+
+== conta comum
+
+C:\Users\Public\r>whoami
+runnervm4wwbs\comum
+
+C:\Users\Public\r>dir "C:\ProgramData\MaisDetect" 
+ Volume in drive C is Windows
+ Volume Serial Number is A0A9-C312
+
+ Directory of C:\ProgramData\MaisDetect
+
+File Not Found
+
+C:\Users\Public\r>type "C:\ProgramData\MaisDetect\config.json" 
+Access is denied.
+
+C:\Users\Public\r>dir "C:\ProgramData\MaisDetect\registros" 
+ Volume in drive C is Windows
+ Volume Serial Number is A0A9-C312
+
+ Directory of C:\ProgramData\MaisDetect
+
+File Not Found
+
+C:\Users\Public\r>echo x  1>"C:\ProgramData\MaisDetect\novo.txt" 
+Access is denied.
+
+C:\Users\Public\r>echo x  1>"C:\Program Files\MaisDetect\novo.txt" 
+Access is denied.
+
+C:\Users\Public\r>dir "C:\Program Files\MaisDetect\protect" 
+ Volume in drive C is Windows
+ Volume Serial Number is A0A9-C312
+
+ Directory of C:\Program Files\MaisDetect\protect
+
+01/01/2027  12:00 AM    <DIR>          .
+01/01/2027  12:01 AM    <DIR>          ..
+01/01/2027  12:00 AM    <DIR>          assinatura
+12/31/2026  11:58 PM               232 Desinstalar-Protect-Emergencia.cmd
+12/31/2026  11:58 PM             5,178 Desinstalar-Protect-Emergencia.ps1
+12/31/2026  11:58 PM             2,961 MaisDetect.Protect.psd1
+12/31/2026  11:58 PM         1,277,410 MaisDetect.Protect.psm1
+01/01/2027  12:00 AM    <DIR>          politicas
+12/31/2026  11:58 PM            22,563 README.md
+12/31/2026  11:58 PM               211 Testar-Sentinela.cmd
+01/01/2027  12:00 AM    <DIR>          tests
+               6 File(s)      1,308,555 bytes
+               5 Dir(s)  82,769,506,304 bytes free
