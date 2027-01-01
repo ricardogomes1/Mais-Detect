@@ -1,0 +1,22 @@
+﻿-- vinha da 0.4.2 (sem senha no servidor), mantem a senha com Enter
+digitou (False)
+terminou True codigo 0
+200 ok 0.5.0
+pede: True mesma senha: True url: https://127.0.0.1:8443
+sem entrar: 401
+login: 200 {"Ok":true}
+-- de novo por cima: nao pergunta nada
+terminou True codigo 0
+200 ok 0.5.0
+-- trocar pelo menu Iniciar
+login: 200 {"Ok":true}
+atalho: True
+digitou (False)
+digitou (False)
+terminou True codigo 0
+sessao antiga: 401
+senha antiga: login: 401
+senha nova: login: 200 {"Ok":true}
+200 {"Versao":"0.5.0","Agora":"2027-01-01T02:29:48Z","MinutosSemColeta":60,"UrlPublica":"https://127.0.0.1:8443","Clientes":[]}
+
+(56 s)

@@ -1,0 +1,20 @@
+﻿-- senhas diferentes e curta: cancela sem instalar
+digitou (False)
+digitou (False)
+digitou (False)
+digitou (False)
+digitou (False)
+digitou (False)
+terminou True codigo 1
+pasta do programa: False tarefa: False
+-- instalar criando a senha
+digitou (False)
+digitou (False)
+terminou True codigo 0
+200 ok 0.5.0
+sem entrar: 401
+errada: login: 401
+login: 200 {"Ok":true}
+depois de entrar: 200 {"Versao":"0.5.0","Agora":"2027-01-01T02:28:52Z","MinutosSemColeta":60,"UrlPublica":"https://127.0.0.1:8443","Clientes":[]}
+
+(57 s)

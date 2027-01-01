@@ -1,0 +1,3 @@
+﻿atalho: False dados: True
+
+(8 s)

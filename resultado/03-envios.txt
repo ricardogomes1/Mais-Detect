@@ -1,0 +1,28 @@
+﻿coleta: 200 {"Ok":true,"Cliente":"Padaria"}
+token errado: 401
+troca: 200 {"Ok":true,"Serie":"acada7f1404b42339520d1d3cc49e54c","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[]}
+token de analise: 46
+analise sobre a PC1: 200 {"Ok":true,"Cliente":"Padaria"}
+analise da PC2: 200 {"Ok":true,"Cliente":"Padaria"}
+analise nao troca: 401
+
+Maquina       Pontuacao
+-------       ---------
+PC1                  50
+PC2                  70
+PC1 (análise)        99
+
+
+
+Name                     
+----                     
+PC1.json                 
+PC1.resumo.json          
+PC1__AN_LISE_.json       
+PC1__AN_LISE_.resumo.json
+PC2.json                 
+PC2.resumo.json          
+
+
+
+(1 s)

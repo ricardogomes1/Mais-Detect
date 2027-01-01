@@ -1,0 +1,20 @@
+﻿
+Name              Length
+----              ------
+clientes.json        743
+clientes.json.bak    743
+
+
+login: 200 {"Ok":true}
+PC1 com o mesmo token: 200 {"Ok":true,"Cliente":"Padaria"}
+200 {"Clientes":[{"Id":"padaria","Nome":"Padaria","Ativo":true,"TokenFinal":"CECM","CriadoEm":"2027-01-01T02:30:14Z"},{"Id":"segundo","Nome":"Segundo","Ativo":true,"TokenFinal":"ewLs","CriadoEm":"2027-01-01T02:32:30Z"},{"Id":"vizinho","Nome":"Vizinho","Ativo":true,"TokenFinal":"NVbE","CriadoEm":"2027-01-01T02:30:16Z"}]}
+
+Name               Length
+----               ------
+clientes.json         743
+clientes.json.bak     743
+clientes.json.ruim      7
+
+
+
+(5 s)
