@@ -1,0 +1,12 @@
+{"Ok":false,"Mensagem":"SENHA:Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+{"Ok":false,"Mensagem":"Hora inválida. Use de 0 a 23."}
+{"Ok":true,"Mensagem":"Todos os dias às 1 h."}
+hora: 1
+em 13 s:
+2027-01-01T01:22:48.7091723+00:00 | R114 | Configuração | Info | Configuração | Exame da memória: todos os dias às 1 h.
+guarda.exe 8024: PAUSADO
+pausas da guarda: 1
+114 Último exame em 01/01 01:25: 128 programas lidos, 2 com suspeita.
+115 
+116 Listas de 22/12/2026.
+117 5 proteções bloqueando e 2 só registrando no Defender.

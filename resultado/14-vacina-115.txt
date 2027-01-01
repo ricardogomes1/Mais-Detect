@@ -1,0 +1,4 @@
+em 5 s:
+2027-01-01T01:26:17.1247279+00:00 | R115 | Regra | Critico | Retirou | Arquivo já retirado de outra máquina apareceu aqui: C:\md\vacina.exe. É igual ao que o Mais Detect retirou em SRV-OUTRO (ruim.exe). Foi retirado; para devolver, use Desfazer na aba Correções.
+NAO existe C:\md\vacina.exe
+retirados: 

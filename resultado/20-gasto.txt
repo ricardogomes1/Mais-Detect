@@ -1,0 +1,336 @@
+powershell.exe 3348 cpu 77.6 s em 1840 s, 183 MB
+powershell.exe 3892 cpu 9.1 s em 1838 s, 510 MB
+MaisDetectReserva.exe 4624 cpu 0 s em 1824 s, 83 MB
+powershell.exe 7828 cpu 96.5 s em 1074 s, 443 MB
+22 Sem efeito: as listas estão desligadas na aba Bloqueio.
+40 Sem efeito: esta máquina não está ligada à Central. Rode o Configurar-Envio.cmd da pasta mais-detect-central\agente.
+41 Sem efeito: esta máquina não está ligada à Central. Rode o Configurar-Envio.cmd da pasta mais-detect-central\agente.
+42 Sem efeito: esta máquina não está ligada à Central. Rode o Configurar-Envio.cmd da pasta mais-detect-central\agente.
+52 Ainda aprendendo o normal desta máquina: começa a valer em 14 dia(s).
+54 Só vale em controlador de domínio.
+55 Só vale em controlador de domínio.
+56 Só vale em controlador de domínio.
+57 Ainda aprendendo quais programas usam a internet aqui: começa a valer em 14 dia(s).
+59 Não achei a pasta do Winthor nesta máquina. Se ela existir aqui, informe o caminho abaixo.
+60 O banco não está nesta máquina: aqui a regra vê só quem usa o Oracle a partir dela.
+61 O banco não está nesta máquina: aqui a regra vê o exp e o expdp rodando nela e os arquivos .dmp das pastas dela.
+62 O banco não está nesta máquina. Esta regra só age no servidor Oracle em Windows.
+67 Aprendendo o que é normal aqui. Começa a avisar em 14 dias.
+68 Aprendendo o que é normal aqui. Começa a avisar em 14 dias.
+108 Aprendendo esta máquina: por mais 7 dias só mostra os pontos. Mais pontos agora: guarda.exe com 6, provjobd.exe2364399392 com 6, hosted-compute-agent com 5 (limite 6).
+109 4 arquivos-isca em 2 disco(s) e pasta(s) compartilhada(s).
+111 Vale em 10 pasta(s).
+112 25 endereços de mineração bloqueados.
+113 2 cópia(s) do Mais Detect guardada(s).
+114 Último exame em 01/01 01:25: 128 programas lidos, 2 com suspeita.
+116 Listas de 01/01/2027.
+117 5 proteções bloqueando e 2 só registrando no Defender.
+== todos os avisos
+total 91
+2027-01-01T01:31:53.2419685+00:00 | R105 | Regra | Alerta | Avisou |  | Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Se foi a sua equipe, ignore: a configuração nova passa a ser a referência.
+2027-01-01T01:31:52.4606529+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: Serviço trocado: MdPCSIS.
+2027-01-01T01:31:49.6624369+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: Serviço trocado: MdColetor.
+2027-01-01T01:31:46.9877660+00:00 | R0 | Ação | Info | Desfez |  | Programa removido desfeito: C:\md\vacina.exe.
+2027-01-01T01:31:44.3151579+00:00 | R0 | Ação | Info | Desfez |  | Item de inicialização retirado desfeito: Código no registro: HKLM:\SOFTWARE\TesteMD\v.
+2027-01-01T01:31:41.7661460+00:00 | R0 | Ação | Info | Desfez |  | Correção desfeito: Área de Trabalho Remota: Shadow.
+2027-01-01T01:31:39.1538873+00:00 | R0 | Ação | Info | Desfez |  | Correção desfeito: RegraFirewall: TesteCorta.
+2027-01-01T01:31:33.2196096+00:00 | R51 | Teste | Info | Só registrou |  | Teste da regra 51 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.1883512+00:00 | R39 | Teste | Info | Só registrou |  | Teste da regra 39 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.1727699+00:00 | R33 | Teste | Info | Só registrou |  | Teste da regra 33 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.1415158+00:00 | R32 | Teste | Info | Só registrou |  | Teste da regra 32 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.1258416+00:00 | R19 | Teste | Info | Só registrou |  | Teste da regra 19 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.0946037+00:00 | R18 | Teste | Info | Só registrou |  | Teste da regra 18 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.0791056+00:00 | R12 | Teste | Info | Só registrou |  | Teste da regra 12 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:31:33.0477574+00:00 | R11 | Teste | Info | Só registrou |  | Teste da regra 11 pelo painel: detectado. Nenhuma ação foi feita.
+2027-01-01T01:30:53.2675662+00:00 | R101 | Regra | Critico | Desfez a troca |  | O serviço MdPCSIS, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01T01:30:53.2315612+00:00 | R101 | Regra | Critico | Desfez a troca |  | O serviço MdColetor, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01T01:26:17.1247279+00:00 | R115 | Regra | Critico | Retirou |  | Arquivo já retirado de outra máquina apareceu aqui: C:\md\vacina.exe. É igual ao que o Mais Detect retirou em SRV-OUTRO (ruim.exe). Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T01:26:17.1137320+00:00 | R0 | Ação | Info | Fez |  | Programa removido: C:\md\vacina.exe. Vacina: retirado antes em SRV-OUTRO
+2027-01-01T01:25:52.9941049+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: c:\md\guarda.exe somou 6 pontos. Sinais: a regra 107 avisou (2), a regra 114 avisou (2), sem assinatura (1), arquivo criado há menos de 24 horas (1).
+2027-01-01T01:25:51.6697633+00:00 | R114 | Regra | Alerta | Avisou |  | Família de malware conhecida na memória do powershell.exe (3312). Reconhecido como: Multi_Trojan_SparkRat_9a21e541, Windows_Ransomware_Clop_e04959b5, Windows_Ransomware_Doppelpaymer_6660d29f, Windows_Ransomware_Egregor_f24023f3. Programa: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE. O programa é assinado: pode haver código colocado dentro dele. Rode a aba Limpeza.
+2027-01-01T01:25:51.5747697+00:00 | R114 | Regra | Critico | Pausou o programa |  | Família de malware conhecida na memória do guarda.exe (8024). Reconhecido como: Multi_Ransomware_Akira_21842eb3. Programa: C:\md\guarda.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:22:48.7091723+00:00 | R114 | Configuração | Info | Configuração |  | Exame da memória: todos os dias às 1 h.
+2027-01-01T01:22:47.0380921+00:00 | R107 | Regra | Alerta | Avisou |  | O guarda.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\guarda.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01T01:17:33.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'S-1-5-21-1415638094-3867127699-1520483032-1004' adicionado ao grupo 'Users' por 'runneradmin'.
+2027-01-01T01:17:33.0000000 | R29 | Regra | Critico | Avisou |  | Adicionado a grupo: Novo ADMINISTRADOR: 'S-1-5-21-1415638094-3867127699-1520483032-1004' adicionado ao grupo 'Administrators' por 'runneradmin'.
+2027-01-01T01:17:33.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'novoadm' criada por 'runneradmin'.
+2027-01-01T01:21:52.0782490+00:00 | R85 | Regra | Critico | Avisou |  | 5 documentos de 163 conferidos foram embaralhados desde a última conferência. Arquivos: C:\Dados\lento4\a.txt (o começo ficou embaralhado) ; C:\Dados\lento1\a.txt (o começo ficou embaralhado) ; C:\Dados\lento2\a.txt (o começo ficou embaralhado) ; C:\Dados\lento5\a.txt (o começo ficou embaralhado) ; C:\Dados\lento3\a.txt (o começo ficou embaralhado).
+2027-01-01T01:20:37.6054274+00:00 | R107 | Regra | Alerta | Avisou |  | O nuncavisto.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\nuncavisto.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01T01:20:37.5174324+00:00 | R88 | Regra | Alerta | Avisou |  | Dados sendo compactados com senha (compactador com senha) (usuário runnervm4wwbs\runneradmin). É o que o invasor faz antes de roubar os dados; se foi a equipe, ignore. Comando: "C:\md\7z.exe" a -p*** C:\md\saida.7z C:\Dados 
+2027-01-01T01:20:06.1316724+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01T01:19:56.5056671+00:00 | R102 | Regra | Alerta | Avisou |  | Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD2, valor 'so'. Nada que liga com o Windows usa esta chave agora, por isso só aviso.
+2027-01-01T01:19:56.4396630+00:00 | R102 | Regra | Critico | Retirou |  | Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD, valor 'v'. Quem usa: inicialização 'TesteLeitor', que liga sozinho com o Windows. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T01:19:47.5060191+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01T01:17:34.5649431+00:00 | R106 | Regra | Alerta | Avisou |  | A conta novoadm foi criada e virou administradora em menos de 10 minutos. Criada por runnervm4wwbs\runneradmin. Se foi a sua equipe, ignore.
+2027-01-01T01:17:31.1201432+00:00 | R105 | Regra | Critico | Desfez a troca |  | Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Feito por runnervm4wwbs\runneradmin: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -Command "Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' Shadow 2; Start-Sleep 20" . Se foi a sua equipe, ignore: a configuração nova passa a ser a referência. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01T01:16:43.3496869+00:00 | R104 | Regra | Critico | Pausou o programa |  | Um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco (usuário runnervm4wwbs\runneradmin). Origem: C:\md\carrega.ps1. Processo 4992. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:16:38.2956343+00:00 | R103 | Regra | Critico | Avisou |  | O bom.exe tem assinatura válida, mas carrega uma DLL trocada ao lado dele: C:\TesteLado\profapi.dll (usuário runnervm4wwbs\runneradmin). A DLL usa o nome de uma do Windows e não tem assinatura. Programa: C:\TesteLado\bom.exe.
+2027-01-01T01:16:30.8621034+00:00 | R92 | Regra | Alerta | Religou |  | 4 serviços de atualização do Windows foram desabilitados em sequência. Serviços: BITS, DoSvc, UsoSvc, wuauserv. Minerador e ransomware fazem isso para o Windows não se corrigir. Já foi religado.
+2027-01-01T01:15:30.8332030+00:00 | R87 | Regra | Info | Só registrou |  | Programa sem assinatura apareceu na pasta do Windows: C:\Windows\Temp\ab12.exe.
+2027-01-01T01:15:30.8131583+00:00 | R87 | Regra | Info | Só registrou |  | Programa sem assinatura apareceu na pasta do Windows: C:\Windows\ab13.exe.
+2027-01-01T01:12:31.1759217+00:00 | R86 | Regra | Critico | Desligou |  | Uma regra do Firewall corta a rede do antivírus (MsMpEng). Assim ele não atualiza nem avisa ninguém. Regra: TesteCorta. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+2027-01-01T01:11:30.1550824+00:00 | R84 | Regra | Critico | Pausou o programa |  | O regrava.exe está lendo e regravando muitos arquivos (346 MB no último minuto, 22 pastas mudando). É o jeito de um ransomware. Programa sem assinatura: C:\md\regrava.exe. Pastas: c:\dados\p20 ; c:\dados\p13 ; c:\dados\p7 ; c:\dados\p15. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T01:08:27.4429281+00:00 | R48 | Regra | Critico | Avisou |  | Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01T01:08:03.8737620+00:00 | R108 | Regra | Info | Só registrou |  | Pontuação de sinais, ainda aprendendo: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 somou 6 pontos. Sinais: marcas de minerador dentro do arquivo (2), em pasta de usuário ou temporária (1), conectado para fora (1), arquivo criado há menos de 24 horas (1), sem assinatura (1).
+2027-01-01T01:07:58.6985796+00:00 | R27 | Mineração | Alerta | Avisou |  | Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01T01:07:48.3658446+00:00 | R117 | Regra | Info | Ligou |  | 7 proteções extras do Defender ligadas. Para desligar, use a tela Regras.
+2027-01-01T01:07:39.6730515+00:00 | R112 | Regra | Info | Bloqueou |  | 25 endereços de pool de mineração deixaram de ser encontrados nesta máquina.
+2027-01-01T01:07:39.0404097+00:00 | R111 | Regra | Info | Só registrou |  | Programas não rodam mais em: C:\Users\Public\AccountPictures, C:\Users\Public\Desktop, C:\Users\Public\Documents, C:\Users\Public\Downloads, C:\Users\Public\Libraries, C:\Users\Public\Music, C:\Users\Public\Pictures, C:\Users\Public\Videos.
+2027-01-01T01:07:30.9225670+00:00 | R75 | Regra | Alerta | Avisou |  | A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01T01:07:30.9015677+00:00 | R75 | Regra | Critico | Avisou |  | Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+2027-01-01T01:07:30.8825767+00:00 | R75 | Regra | Critico | Avisou |  | O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01T01:07:30.4094523+00:00 | R76 | Regra | Alerta | Avisou |  | Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01T01:07:30.2604016+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T01:07:30.2483988+00:00 | R0 | Ação | Info | Fez |  | Correção: SenhaVaziaSoLocal. Conta com senha vazia só entra no próprio teclado do servidor.
+2027-01-01T01:07:30.2013918+00:00 | R76 | Regra | Critico | Corrigiu |  | O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01T01:07:30.1783978+00:00 | R0 | Ação | Info | Fez |  | Correção: AnonimoForaDeTodos. Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.
+2027-01-01T01:07:30.0224025+00:00 | R74 | Regra | Alerta | Avisou |  | Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01T01:07:29.3724146+00:00 | R48 | Regra | Info | Só registrou |  | Exclusões do Defender que já existiam nesta máquina: D:\.
+2027-01-01T01:07:17.6002026+00:00 | R107 | Configuração | Info | Configuração |  | Regra 107 (Programa nunca visto neste servidor) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5912032+00:00 | R106 | Configuração | Info | Configuração |  | Regra 106 (Conta criada pelo invasor) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5832048+00:00 | R105 | Configuração | Info | Configuração |  | Regra 105 (Acesso remoto liberado escondido) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5751990+00:00 | R104 | Configuração | Info | Configuração |  | Regra 104 (Conteúdo malicioso no PowerShell) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5661987+00:00 | R103 | Configuração | Info | Configuração |  | Regra 103 (DLL trocada ao lado de programa bom) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5581987+00:00 | R102 | Configuração | Info | Configuração |  | Regra 102 (Código escondido no Registro) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5491987+00:00 | R101 | Configuração | Info | Configuração |  | Regra 101 (Serviço existente trocado) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5401984+00:00 | R94 | Configuração | Info | Configuração |  | Regra 94 (Placa de vídeo minerando) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5312025+00:00 | R93 | Configuração | Info | Configuração |  | Regra 93 (CPU constante com uma conexão fixa) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5222082+00:00 | R92 | Configuração | Info | Configuração |  | Regra 92 (Windows Update derrubado junto) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5132154+00:00 | R89 | Configuração | Info | Configuração |  | Regra 89 (Máquinas virtuais desligadas em sequência) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5032057+00:00 | R88 | Configuração | Info | Configuração |  | Regra 88 (Dados compactados com senha) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4942044+00:00 | R86 | Configuração | Info | Configuração |  | Regra 86 (Antivírus isolado ou congelado) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4852018+00:00 | R85 | Configuração | Info | Configuração |  | Regra 85 (Criptografia lenta ou sem deixar marca) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4702236+00:00 | R84 | Configuração | Info | Configuração |  | Regra 84 (Programa relendo e regravando muitos arquivos) mudou de Observar para Ativado.
+2027-01-01T01:07:11.0000000 | R0 | Ação | Info | Fez |  | Proteção instalada: Proteção automática instalada para 'Teste' (teste), a cada 5 min (sem listas de ameaças). Rede liberada: 10.99.0.0/24.
+2027-01-01T01:07:08.7610470+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T01:07:08.2444917+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T01:07:06.3717229+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao sentinela.
+2027-01-01T01:07:03.8717278+00:00 | R0 | Ação | Info | Desfez |  | Tarefa agendada desfeito: \MaisDetect\Protecao forca bruta.
+2027-01-01T01:07:02.0000000 | R0 | Ação | Info | Fez |  | Proteção ativada: Proteção automática instalada sozinha ao iniciar o Mais Detect (cliente 'Teste', rede liberada: 10.1.0.0/20, 172.31.16.0/20).
+2027-01-01T01:06:58.0677622+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao sentinela. Sentinela: monitor contínuo de força bruta e criptografia em massa
+2027-01-01T01:06:57.4997579+00:00 | R0 | Ação | Info | Fez |  | Arquivos-isca: 8 arquivos-isca. Detecção de ransomware por arquivos-isca
+2027-01-01T01:06:57.4497623+00:00 | R0 | Ação | Info | Fez |  | Correção: LinhaComandoNoEvento. Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".
+2027-01-01T01:06:57.3877530+00:00 | R0 | Ação | Info | Fez |  | Tarefa agendada: \MaisDetect\Protecao forca bruta. Modo automático de força bruta a cada 5 min
+2027-01-01T00:39:57.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+2027-01-01T00:39:57.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+2027-01-01T00:40:49.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+2027-01-01T01:06:33.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'MdColetor': C:\md\dorme.exe
+2027-01-01T01:06:33.0000000 | R0 | Verificação | Alerta | Avisou |  | Novo serviço instalado: Serviço 'MdPCSIS': C:\md\dorme.exe
+2027-01-01T01:04:53.0000000 | R0 | Verificação | Info | Só registrou |  | Adicionado a grupo: 'runnervm4wwbs\comum' adicionado ao grupo 'Users' por 'runneradmin'.
+2027-01-01T01:04:53.0000000 | R28 | Regra | Alerta | Avisou |  | Conta criada: Conta 'comum' criada por 'runneradmin'.
+== logs
+--- C:\ProgramData\MaisDetect\auto.log
+2027-01-01 01:06:41 Nome no Gerenciador de Tarefas: o MaisDetect.exe não está na pasta. O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma.
+2027-01-01 01:06:53 Instalando a proteção: módulo 0.27.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 01:06:53 Instalação: conferir a configuração.
+2027-01-01 01:06:53 Instalação: ler a configuração.
+2027-01-01 01:06:53 Instalação: retirar infecção do site.
+2027-01-01 01:06:53 Instalação: preparar o monitor.
+2027-01-01 01:06:54 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.30B57CAAB4FD6B02.dll
+2027-01-01 01:06:54 Instalação: remover tarefas antigas.
+2027-01-01 01:06:55 Instalação: conferir os IPs bloqueados.
+2027-01-01 01:06:56 Instalação: gravar a configuração.
+2027-01-01 01:06:56 Instalação: tarefa de força bruta.
+2027-01-01 01:06:57 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 01:06:57 Instalação: monitor em segundo plano.
+2027-01-01 01:06:57 Componente nativo pronto para a Sentinela.
+2027-01-01 01:06:58 Instalação: serviço de vigia.
+2027-01-01 01:06:59 Autoproteção: serviço de vigia ligado.
+2027-01-01 01:06:59 Proteção instalada para o cliente 'Teste' (lista liberada: 10.1.0.0/20, 172.31.16.0/20).
+2027-01-01 01:07:00 Vigia: Sentinela estava 'Running'/'Sem sinal' (último sinal há -1 s); 0 processo(s) antigo(s) encerrado(s) e religada.
+2027-01-01 01:07:02 Instalando a proteção: módulo 0.27.0, Windows 10.0.20348.0, PowerShell 5.1.20348.6016.
+2027-01-01 01:07:02 Instalação: conferir a configuração.
+2027-01-01 01:07:02 Instalação: ler a configuração.
+2027-01-01 01:07:02 Instalação: retirar infecção do site.
+2027-01-01 01:07:02 Instalação: preparar o monitor.
+2027-01-01 01:07:02 Instalação: remover tarefas antigas.
+2027-01-01 01:07:07 Instalação: conferir os IPs bloqueados.
+2027-01-01 01:07:07 Instalação: gravar a configuração.
+2027-01-01 01:07:07 Instalação: tarefa de força bruta.
+2027-01-01 01:07:08 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 01:07:08 Instalação: monitor em segundo plano.
+2027-01-01 01:07:08 Componente nativo pronto para a Sentinela.
+2027-01-01 01:07:09 Instalação: serviço de vigia.
+2027-01-01 01:07:09 Autoproteção: serviço de vigia ligado.
+2027-01-01 01:07:09 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2027-01-01 01:07:11 Sentinela v0.27.0 iniciada (modo nativo): 49 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\Dados, C:\ghcup, C:\Julia, C:\image, C:\tools, C:\Users, C:\vcpkg, C:\msys64, C:\shells, C:\Modules, C:\mingw64, C:\mingw32, C:\Android, C:\inetpub, C:\selenium, C:\rtools45, C:\Packages, C:\azureCli, C:\Miniconda, C:\aliyun-cli, C:\PostgreSQL, C:\Strawberry, C:\WindowsAzure, C:\azureDevOpsCli, C:\actions-runner, C:\hostedtoolcache, C:\cobertura-2.1.1, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 01:07:17 Regra 84 (Programa relendo e regravando muitos arquivos): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 85 (Criptografia lenta ou sem deixar marca): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 86 (Antivírus isolado ou congelado): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 88 (Dados compactados com senha): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 89 (Máquinas virtuais desligadas em sequência): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 92 (Windows Update derrubado junto): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 93 (CPU constante com uma conexão fixa): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 94 (Placa de vídeo minerando): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 101 (Serviço existente trocado): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 102 (Código escondido no Registro): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 103 (DLL trocada ao lado de programa bom): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 104 (Conteúdo malicioso no PowerShell): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 105 (Acesso remoto liberado escondido): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 106 (Conta criada pelo invasor): Observar -> Ativado.
+2027-01-01 01:07:17 Regra 107 (Programa nunca visto neste servidor): Observar -> Ativado.
+2027-01-01 01:07:30 ALERTA [Alerta] Regra - Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01 01:07:30 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 01:07:30 ALERTA [Critico] Regra - O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+2027-01-01 01:07:30 ALERTA [Alerta] Regra - Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01 01:07:30 ALERTA [Critico] Regra - O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+2027-01-01 01:07:30 ALERTA [Critico] Regra - Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+2027-01-01 01:07:30 ALERTA [Alerta] Regra - A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+2027-01-01 01:07:58 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01 01:08:06 Sentinela: política relida.
+2027-01-01 01:08:13 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2027-01-01 01:08:13 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2027-01-01 01:08:13 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2027-01-01 01:08:13 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 01:08:13 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2027-01-01 01:08:13 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2027-01-01 01:08:13 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2027-01-01 01:08:13 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2027-01-01 01:08:13 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 01:08:27 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01 01:08:29 Regra 113: cópia de sombra feita em C:\.
+2027-01-01 01:09:30 Regra 113: cópia de sombra feita em D:\.
+2027-01-01 01:11:30 ALERTA [Critico] Regra - O regrava.exe está lendo e regravando muitos arquivos (346 MB no último minuto, 22 pastas mudando). É o jeito de um ransomware. Programa sem assinatura: C:\md\regrava.exe. Pastas: c:\dados\p20 ; c:\dados\p13 ; c:\dados\p7 ; c:\dados\p15. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:12:31 ALERTA [Critico] Regra - Uma regra do Firewall corta a rede do antivírus (MsMpEng). Assim ele não atualiza nem avisa ninguém. Regra: TesteCorta. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+2027-01-01 01:16:30 ALERTA [Alerta] Regra - 4 serviços de atualização do Windows foram desabilitados em sequência. Serviços: BITS, DoSvc, UsoSvc, wuauserv. Minerador e ransomware fazem isso para o Windows não se corrigir. Já foi religado.
+2027-01-01 01:16:38 ALERTA [Critico] Regra - O bom.exe tem assinatura válida, mas carrega uma DLL trocada ao lado dele: C:\TesteLado\profapi.dll (usuário runnervm4wwbs\runneradmin). A DLL usa o nome de uma do Windows e não tem assinatura. Programa: C:\TesteLado\bom.exe.
+2027-01-01 01:16:43 ALERTA [Critico] Regra - Um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco (usuário runnervm4wwbs\runneradmin). Origem: C:\md\carrega.ps1. Processo 4992. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:17:31 ALERTA [Critico] Regra - Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Feito por runnervm4wwbs\runneradmin: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -Command "Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' Shadow 2; Start-Sleep 20" . Se foi a sua equipe, ignore: a configuração nova passa a ser a referência. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01 01:17:34 ALERTA [Alerta] Regra - A conta novoadm foi criada e virou administradora em menos de 10 minutos. Criada por runnervm4wwbs\runneradmin. Se foi a sua equipe, ignore.
+2027-01-01 01:17:40 Sentinela: pasta nova na vigia: C:\TesteLado
+2027-01-01 01:19:31 Sentinela v0.27.0 iniciada (modo nativo): 50 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\Dados, C:\ghcup, C:\Julia, C:\image, C:\tools, C:\Users, C:\vcpkg, C:\msys64, C:\shells, C:\Modules, C:\mingw64, C:\mingw32, C:\Android, C:\inetpub, C:\Packages, C:\rtools45, C:\selenium, C:\azureCli, C:\Miniconda, C:\TesteLado, C:\Strawberry, C:\aliyun-cli, C:\PostgreSQL, C:\WindowsAzure, C:\azureDevOpsCli, C:\actions-runner, C:\hostedtoolcache, C:\cobertura-2.1.1, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 01:19:47 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01 01:19:56 ALERTA [Critico] Regra - Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD, valor 'v'. Quem usa: inicialização 'TesteLeitor', que liga sozinho com o Windows. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 01:19:56 ALERTA [Alerta] Regra - Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD2, valor 'so'. Nada que liga com o Windows usa esta chave agora, por isso só aviso.
+2027-01-01 01:20:06 ALERTA [Alerta] Mineracao - Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+2027-01-01 01:20:37 ALERTA [Alerta] Regra - Dados sendo compactados com senha (compactador com senha) (usuário runnervm4wwbs\runneradmin). É o que o invasor faz antes de roubar os dados; se foi a equipe, ignore. Comando: "C:\md\7z.exe" a -p*** C:\md\saida.7z C:\Dados 
+2027-01-01 01:20:37 ALERTA [Alerta] Regra - O nuncavisto.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\nuncavisto.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01 01:21:52 ALERTA [Critico] Regra - 5 documentos de 163 conferidos foram embaralhados desde a última conferência. Arquivos: C:\Dados\lento4\a.txt (o começo ficou embaralhado) ; C:\Dados\lento1\a.txt (o começo ficou embaralhado) ; C:\Dados\lento2\a.txt (o começo ficou embaralhado) ; C:\Dados\lento5\a.txt (o começo ficou embaralhado) ; C:\Dados\lento3\a.txt (o começo ficou embaralhado).
+2027-01-01 01:22:47 ALERTA [Alerta] Regra - O guarda.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\guarda.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01 01:23:10 Sentinela: política relida.
+2027-01-01 01:25:51 ALERTA [Critico] Regra - Família de malware conhecida na memória do guarda.exe (8024). Reconhecido como: Multi_Ransomware_Akira_21842eb3. Programa: C:\md\guarda.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01 01:25:51 ALERTA [Alerta] Regra - Família de malware conhecida na memória do powershell.exe (3312). Reconhecido como: Multi_Trojan_SparkRat_9a21e541, Windows_Ransomware_Clop_e04959b5, Windows_Ransomware_Doppelpaymer_6660d29f, Windows_Ransomware_Egregor_f24023f3. Programa: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE. O programa é assinado: pode haver código colocado dentro dele. Rode a aba Limpeza.
+2027-01-01 01:26:17 ALERTA [Critico] Regra - Arquivo já retirado de outra máquina apareceu aqui: C:\md\vacina.exe. É igual ao que o Mais Detect retirou em SRV-OUTRO (ruim.exe). Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01 01:30:53 ALERTA [Critico] Regra - O serviço MdColetor, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01 01:30:53 ALERTA [Critico] Regra - O serviço MdPCSIS, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01 01:31:32 Teste das regras iniciado pelo painel.
+2027-01-01 01:31:36 Teste das regras: 1 = Pego; 2 = Pego; 3 = Pego; 81 = Pego; 82 = Pego; 83 = Pego; 85 = Pego; 90 = Pego; 91 = Pego; 95 = Pego; 96 = Pego; 97 = Pego; 99 = Pego; 100 = Pego; 101 = Pego; 102 = Pego; 104 = Pego; 108 = Pego; 110 = Pego; 111 = Pego; 117 = Pego; 98 = Pego; 109 = Pego; 112 = Pego; 113 = Pego; 11 = Pego; 12 = Pego; 18 = Pego; 19 = Pego; 32 = Pego; 33 = Pego; 39 = Pego; 51 = Pego.
+2027-01-01 01:31:53 ALERTA [Alerta] Regra - Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Se foi a sua equipe, ignore: a configuração nova passa a ser a referência.
+--- C:\ProgramData\MaisDetect\instalacao.log
+**********************
+Windows PowerShell transcript start
+Start time: 20270101010634
+Username: runnervm4wwbs\runneradmin
+RunAs User: runnervm4wwbs\runneradmin
+Configuration Name: 
+Machine: runnervm4wwbs (Microsoft Windows NT 10.0.20348.0)
+Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\a\Mais-Detect\Mais-Detect\mais-detect\MaisDetect.ps1 -Instalar
+Process ID: 5984
+PSVersion: 5.1.20348.6016
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.20348.6016
+BuildVersion: 10.0.20348.6016
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Instalando o Mais Detect 0.37.0. Não feche esta janela.
+Windows 10.0.20348.0, PowerShell 5.1.20348.6016, pasta D:\a\Mais-Detect\Mais-Detect\mais-detect
+Preparando a janela do painel...
+Versão 0.37.0 copiada.
+PS>TerminatingError(Stop-ScheduledTask): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: The system cannot find the file specified.
+"
+Iniciando o painel (pode levar até um minuto)...
+Mais Detect 0.37.0 instalado para o cliente 'Teste'. Painel: http://localhost:8787/ (atalho na Área de Trabalho).
+Ele roda em segundo plano sempre que o Windows inicia.
+Abrindo o painel...
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' because it does not exist."
+PS>TerminatingError(Get-Item): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: Cannot find path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe' because it does not exist."
+Painel aberto. Pode fechar esta janela.
+**********************
+Windows PowerShell transcript end
+End time: 20270101010648
+**********************
+--- C:\ProgramData\MaisDetect\maisdetect.log
+[01/01 01:06:43] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 01:06:43] Iniciando verificação rápida...
+[01/01 01:06:54] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[01/01 01:06:54] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[01/01 01:06:54] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[01/01 01:06:54] [Alerta] Conta criada: Conta 'comum' criada por 'runneradmin'.
+[01/01 01:06:54] [Alerta] Novo serviço instalado: Serviço 'MdColetor': C:\md\dorme.exe
+[01/01 01:06:54] [Alerta] Novo serviço instalado: Serviço 'MdPCSIS': C:\md\dorme.exe
+[01/01 01:06:54] Painel atualizado (23 KB).
+[01/01 01:06:54] Verificação concluída em 11s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:06:54] Iniciando verificação completa...
+[01/01 01:06:54] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 01:07:52] [Critico] Regra 75: Porta de entrada aberta no site: O pool 'PoolSistema' do IIS roda com a conta do sistema: quem invadir o site manda no servidor. Troque para ApplicationPoolIdentity.
+[01/01 01:07:52] [Critico] Regra 75: Porta de entrada aberta no site: Arquivo que executa código dentro de pasta de upload: C:\inetpub\wwwroot\app\uploads\enviado.ashx (criado em 01/01/2027 01:06).
+[01/01 01:07:52] [Alerta] Regra 75: Porta de entrada aberta no site: A pasta de upload C:\inetpub\wwwroot\app\uploads aceita executar código. No IIS, em Mapeamentos de Manipulador dessa pasta, deixe só Leitura.
+[01/01 01:07:52] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 01:07:52] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 01:07:52] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Quem entra sem senha deixa de ter acesso ao que é liberado para Todos. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 01:07:52] [Critico] Regra 76: Entrada anônima, sem senha: O Windows estava aceitando acesso sem senha. O que voltou ao normal: Conta com senha vazia só entra no próprio teclado do servidor. Voltou ao padrão seguro do Windows. Se algum equipamento antigo parar de acessar, use Desfazer na aba Correções.
+[01/01 01:07:52] Painel atualizado (30 KB).
+[01/01 01:07:52] Verificação concluída em 58s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:11:55] Iniciando verificação rápida...
+[01/01 01:11:57] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[01/01 01:11:57] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 01:11:57] [Critico] Regra 84: Programa relendo e regravando muitos arquivos: O regrava.exe está lendo e regravando muitos arquivos (346 MB no último minuto, 22 pastas mudando). É o jeito de um ransomware. Programa sem assinatura: C:\md\regrava.exe. Pastas: c:\dados\p20 ; c:\dados\p13 ; c:\dados\p7 ; c:\dados\p15. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:11:57] Painel atualizado (32 KB).
+[01/01 01:11:57] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:16:55] Iniciando verificação rápida...
+[01/01 01:16:57] [Critico] Regra 86: Antivírus isolado ou congelado: Uma regra do Firewall corta a rede do antivírus (MsMpEng). Assim ele não atualiza nem avisa ninguém. Regra: TesteCorta. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+[01/01 01:16:57] [Alerta] Regra 92: Windows Update derrubado junto: 4 serviços de atualização do Windows foram desabilitados em sequência. Serviços: BITS, DoSvc, UsoSvc, wuauserv. Minerador e ransomware fazem isso para o Windows não se corrigir. Já foi religado.
+[01/01 01:16:57] [Critico] Regra 103: DLL trocada ao lado de programa bom: O bom.exe tem assinatura válida, mas carrega uma DLL trocada ao lado dele: C:\TesteLado\profapi.dll (usuário runnervm4wwbs\runneradmin). A DLL usa o nome de uma do Windows e não tem assinatura. Programa: C:\TesteLado\bom.exe.
+[01/01 01:16:57] [Critico] Regra 104: Conteúdo malicioso no PowerShell: Um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco (usuário runnervm4wwbs\runneradmin). Origem: C:\md\carrega.ps1. Processo 4992. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:16:57] Painel atualizado (35 KB).
+[01/01 01:16:57] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:21:56] Iniciando verificação completa...
+[01/01 01:21:56] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 01:22:02] [Critico] Regra 105: Acesso remoto liberado escondido: Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Feito por runnervm4wwbs\runneradmin: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -Command "Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' Shadow 2; Start-Sleep 20" . Se foi a sua equipe, ignore: a configuração nova passa a ser a referência. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+[01/01 01:22:02] [Alerta] Conta criada: Conta 'novoadm' criada por 'runneradmin'.
+[01/01 01:22:02] [Critico] Adicionado a grupo: Novo ADMINISTRADOR: 'S-1-5-21-1415638094-3867127699-1520483032-1004' adicionado ao grupo 'Administrators' por 'runneradmin'.
+[01/01 01:22:02] [Alerta] Regra 106: Conta criada pelo invasor: A conta novoadm foi criada e virou administradora em menos de 10 minutos. Criada por runnervm4wwbs\runneradmin. Se foi a sua equipe, ignore.
+[01/01 01:22:02] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 01:22:02] [Alerta] Regra 102: Código escondido no Registro: Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD2, valor 'so'. Nada que liga com o Windows usa esta chave agora, por isso só aviso.
+[01/01 01:22:02] [Critico] Regra 102: Código escondido no Registro: Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD, valor 'v'. Quem usa: inicialização 'TesteLeitor', que liga sozinho com o Windows. Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 01:22:02] [Alerta] Proteção: mineração: Possível mineração de criptomoeda: provjobd.exe2364399392 (PID 3372) em C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 - o arquivo tem marcas de minerador (xmrig, randomx, ethash); confira. Só alerta.
+[01/01 01:22:02] [Alerta] Regra 107: Programa nunca visto neste servidor: O nuncavisto.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\nuncavisto.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+[01/01 01:22:02] [Alerta] Regra 88: Dados compactados com senha: Dados sendo compactados com senha (compactador com senha) (usuário runnervm4wwbs\runneradmin). É o que o invasor faz antes de roubar os dados; se foi a equipe, ignore. Comando: "C:\md\7z.exe" a -p*** C:\md\saida.7z C:\Dados 
+[01/01 01:22:02] [Critico] Regra 85: Criptografia lenta ou sem deixar marca: 5 documentos de 163 conferidos foram embaralhados desde a última conferência. Arquivos: C:\Dados\lento4\a.txt (o começo ficou embaralhado) ; C:\Dados\lento1\a.txt (o começo ficou embaralhado) ; C:\Dados\lento2\a.txt (o começo ficou embaralhado) ; C:\Dados\lento5\a.txt (o começo ficou embaralhado) ; C:\Dados\lento3\a.txt (o começo ficou embaralhado).
+[01/01 01:22:02] Painel atualizado (43 KB).
+[01/01 01:22:02] Verificação concluída em 7s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:26:56] Iniciando verificação rápida...
+[01/01 01:26:59] [Alerta] Regra 107: Programa nunca visto neste servidor: O guarda.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\guarda.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+[01/01 01:26:59] [Alerta] Regra 114: Exame da memória programado: Família de malware conhecida na memória do powershell.exe (3312). Reconhecido como: Multi_Trojan_SparkRat_9a21e541, Windows_Ransomware_Clop_e04959b5, Windows_Ransomware_Doppelpaymer_6660d29f, Windows_Ransomware_Egregor_f24023f3. Programa: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE. O programa é assinado: pode haver código colocado dentro dele. Rode a aba Limpeza.
+[01/01 01:26:59] [Critico] Regra 114: Exame da memória programado: Família de malware conhecida na memória do guarda.exe (8024). Reconhecido como: Multi_Ransomware_Akira_21842eb3. Programa: C:\md\guarda.exe. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+[01/01 01:26:59] [Critico] Regra 115: Vacina entre as máquinas: Arquivo já retirado de outra máquina apareceu aqui: C:\md\vacina.exe. É igual ao que o Mais Detect retirou em SRV-OUTRO (ruim.exe). Foi retirado; para devolver, use Desfazer na aba Correções.
+[01/01 01:26:59] Painel atualizado (46 KB).
+[01/01 01:26:59] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:39] Iniciando verificação rápida...
+[01/01 01:31:41] [Critico] Regra 101: Serviço existente trocado: O serviço MdPCSIS, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+[01/01 01:31:41] [Critico] Regra 101: Serviço existente trocado: O serviço MdColetor, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+[01/01 01:31:41] Painel atualizado (47 KB).
+[01/01 01:31:41] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:42] Iniciando verificação rápida...
+[01/01 01:31:44] Painel atualizado (48 KB).
+[01/01 01:31:44] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:44] Iniciando verificação rápida...
+[01/01 01:31:46] Painel atualizado (48 KB).
+[01/01 01:31:46] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:47] Iniciando verificação rápida...
+[01/01 01:31:50] Painel atualizado (49 KB).
+[01/01 01:31:50] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:50] Iniciando verificação rápida...
+[01/01 01:31:52] Painel atualizado (49 KB).
+[01/01 01:31:52] Verificação concluída em 3s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:31:52] Iniciando verificação rápida...
+[01/01 01:31:54] [Alerta] Regra 105: Acesso remoto liberado escondido: Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Se foi a sua equipe, ignore: a configuração nova passa a ser a referência.
+[01/01 01:31:54] Painel atualizado (50 KB).
+[01/01 01:31:54] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18
+[01/01 01:36:52] Iniciando verificação rápida...
+[01/01 01:36:55] Painel atualizado (50 KB).
+[01/01 01:36:55] Verificação concluída em 2s. Pontuação 64 | críticos 0 | alertas 18

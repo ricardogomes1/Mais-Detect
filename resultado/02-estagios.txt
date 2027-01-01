@@ -1,0 +1,92 @@
+defender: Normal tempo real True
+{"Ok":true,"Mensagem":"Salvo. Vale em até 30 segundos."}
+84 Ativado Programa relendo e regravando muitos arquivos | 
+85 Ativado Criptografia lenta ou sem deixar marca | 
+86 Ativado Antivírus isolado ou congelado | 
+87 Ativado Programa novo em pasta que todas as máquinas executam | 
+88 Ativado Dados compactados com senha | 
+89 Ativado Máquinas virtuais desligadas em sequência | 
+90 Ativado Minerador dentro do PowerShell | 
+91 Ativado Programa que some quando você olha | 
+92 Ativado Windows Update derrubado junto | 
+93 Ativado CPU constante com uma conexão fixa | 
+94 Ativado Placa de vídeo minerando | 
+95 Ativado Programa do Windows com nome trocado | 
+96 Ativado Processo do Windows falso | 
+97 Ativado Programa disfarçado de outro arquivo | 
+98 Ativado Tarefa agendada invisível | 
+99 Observar Outros esconderijos de inicialização | 
+100 Ativado Reconhecimento antes do ataque | 
+101 Ativado Serviço existente trocado | 
+102 Ativado Código escondido no Registro | 
+103 Ativado DLL trocada ao lado de programa bom | 
+104 Ativado Conteúdo malicioso no PowerShell | 
+105 Ativado Acesso remoto liberado escondido | 
+106 Ativado Conta criada pelo invasor | 
+107 Ativado Programa nunca visto neste servidor | Conhecendo os programas deste servidor: começa a avisar em 14 dias.
+108 Ativado Pontuação de sinais | Aprendendo esta máquina: por mais 7 dias só mostra os pontos. Mais pontos agora: provjobd.exe2364399392 com 6, hosted-compute-agent com 5, Runner.Worker.exe com 3 (limite 6).
+109 Ativado Iscas em todos os discos e compartilhamentos | 4 arquivos-isca em 2 disco(s) e pasta(s) compartilhada(s).
+110 Ativado Assinaturas YARA em todo programa novo | 
+111 Ativado Impedir programa de rodar em mais pastas | Vale em 10 pasta(s).
+112 Ativado Endereços de mineração bloqueados antes | 25 endereços de mineração bloqueados.
+113 Ativado Cópias de sombra automáticas | 1 cópia(s) do Mais Detect guardada(s).
+114 Ativado Exame da memória programado | 
+115 Ativado Vacina entre as máquinas | 
+116 Ativado Listas atualizadas sozinhas | Listas de 22/12/2026.
+117 Ativado Proteções extras do Defender | 5 proteções bloqueando e 2 só registrando no Defender.
+
+Name                         Length
+----                         ------
+2027-01-01.jsonl              14919
+acesso-remoto.json              110
+agentes.txt                      67
+amostra.json                  18818
+avisos-dados.txt                780
+base-compartilhamentos.json      12
+base-esconderijos.json         3871
+base-exclusoes.json              57
+base-inicio.json                899
+base-modulos-iis.json          1442
+base-pastas-rede.json         43132
+base-programas-vistos.json      152
+base-remoto.json                 12
+base-sinais.json                100
+base-travadas-mais.json         307
+base-travadas.json              264
+base-wmi.json                    12
+comportamento.json             1149
+contas-ultimo.json               32
+contas-vistas.json              200
+defender-extra.json             288
+familias-lista.txt              394
+familias.yarc               5463107
+familias.yarc.txt                26
+memoria.yarc                1548174
+memoria.yarc.txt                 25
+recursos.json                   367
+redirecionamentos.txt             0
+servicos.json                 50569
+sinais.json                     927
+sombras.json                     74
+
+
+== alarme falso ao instalar
+2027-01-01T01:08:03.8737620+00:00 | R108 | Regra | Info | Só registrou | Pontuação de sinais, ainda aprendendo: C:\Users\RUNNER~1\AppData\Local\Temp\provjobd.exe2364399392 somou 6 pontos. Sinais: marcas de minerador dentro do arquivo (2), em pasta de usuário ou temporária (1), conectado para fora (1), arquivo criado há menos de 24 horas (1), sem assinatura (1).
+2027-01-01T01:07:48.3658446+00:00 | R117 | Regra | Info | Ligou | 7 proteções extras do Defender ligadas. Para desligar, use a tela Regras.
+2027-01-01T01:07:39.6730515+00:00 | R112 | Regra | Info | Bloqueou | 25 endereços de pool de mineração deixaram de ser encontrados nesta máquina.
+2027-01-01T01:07:39.0404097+00:00 | R111 | Regra | Info | Só registrou | Programas não rodam mais em: C:\Users\Public\AccountPictures, C:\Users\Public\Desktop, C:\Users\Public\Documents, C:\Users\Public\Downloads, C:\Users\Public\Libraries, C:\Users\Public\Music, C:\Users\Public\Pictures, C:\Users\Public\Videos.
+2027-01-01T01:07:17.6002026+00:00 | R107 | Configuração | Info | Configuração | Regra 107 (Programa nunca visto neste servidor) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5912032+00:00 | R106 | Configuração | Info | Configuração | Regra 106 (Conta criada pelo invasor) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5832048+00:00 | R105 | Configuração | Info | Configuração | Regra 105 (Acesso remoto liberado escondido) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5751990+00:00 | R104 | Configuração | Info | Configuração | Regra 104 (Conteúdo malicioso no PowerShell) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5661987+00:00 | R103 | Configuração | Info | Configuração | Regra 103 (DLL trocada ao lado de programa bom) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5581987+00:00 | R102 | Configuração | Info | Configuração | Regra 102 (Código escondido no Registro) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5491987+00:00 | R101 | Configuração | Info | Configuração | Regra 101 (Serviço existente trocado) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5401984+00:00 | R94 | Configuração | Info | Configuração | Regra 94 (Placa de vídeo minerando) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5312025+00:00 | R93 | Configuração | Info | Configuração | Regra 93 (CPU constante com uma conexão fixa) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5222082+00:00 | R92 | Configuração | Info | Configuração | Regra 92 (Windows Update derrubado junto) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5132154+00:00 | R89 | Configuração | Info | Configuração | Regra 89 (Máquinas virtuais desligadas em sequência) mudou de Observar para Ativado.
+2027-01-01T01:07:17.5032057+00:00 | R88 | Configuração | Info | Configuração | Regra 88 (Dados compactados com senha) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4942044+00:00 | R86 | Configuração | Info | Configuração | Regra 86 (Antivírus isolado ou congelado) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4852018+00:00 | R85 | Configuração | Info | Configuração | Regra 85 (Criptografia lenta ou sem deixar marca) mudou de Observar para Ativado.
+2027-01-01T01:07:17.4702236+00:00 | R84 | Configuração | Info | Configuração | Regra 84 (Programa relendo e regravando muitos arquivos) mudou de Observar para Ativado.

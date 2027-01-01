@@ -1,0 +1,18 @@
+wuauserv antes 3
+The operation completed successfully.
+
+UsoSvc antes 2
+The operation completed successfully.
+
+BITS antes 2
+The operation completed successfully.
+
+DoSvc antes 3
+The operation completed successfully.
+
+em 56 s:
+2027-01-01T01:16:30.8621034+00:00 | R92 | Regra | Alerta | Religou | 4 serviços de atualização do Windows foram desabilitados em sequência. Serviços: BITS, DoSvc, UsoSvc, wuauserv. Minerador e ransomware fazem isso para o Windows não se corrigir. Já foi religado.
+wuauserv depois 3
+UsoSvc depois 2
+BITS depois 2
+DoSvc depois 3

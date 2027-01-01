@@ -1,0 +1,5 @@
+Baixando reversinglabs/reversinglabs-yara-rules
+Baixando elastic/protections-artifacts
+Baixando magicsword-io/loldrivers
+Baixando dannyroemhild/ransomware-fileext-list
+Pronto: 1501 regras de arquivo (681 familias), 685 de memoria, 5152 extensoes.

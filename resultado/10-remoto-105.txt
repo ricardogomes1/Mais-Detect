@@ -1,0 +1,3 @@
+em 46 s:
+2027-01-01T01:17:31.1201432+00:00 | R105 | Regra | Critico | Desfez a troca | Agora dá para ver e controlar a tela de outra pessoa sem pedir licença. Feito por runnervm4wwbs\runneradmin: "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -Command "Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' Shadow 2; Start-Sleep 20" . Se foi a sua equipe, ignore: a configuração nova passa a ser a referência. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+Shadow: 1

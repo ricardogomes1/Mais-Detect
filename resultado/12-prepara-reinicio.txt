@@ -1,0 +1,37 @@
+encerra powershell.exe 4848
+compactado mudou: True
+programas-vistos mudou: True
+liga Protecao sentinela
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2027-01-01T01:19:31.8410641+00:00
+SegundosDesdePulso : 4
+Versao             : 0.27.0
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\md, C:\npm, C:\Temp...}
+Contadores         : @{Mineradores=0; FalhasLogin=0; ArquivosCifrados=0; IpsBloqueados=0; EventosArquivo=0; RespostasRansomware=0; ArquivosVerificados=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : 
+UltimaDeteccaoEm   : 
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min True
+em 5 s:
+2027-01-01T01:20:37.6054274+00:00 | R107 | Regra | Alerta | Avisou | O nuncavisto.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\nuncavisto.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01T01:20:37.5174324+00:00 | R88 | Regra | Alerta | Avisou | Dados sendo compactados com senha (compactador com senha) (usuário runnervm4wwbs\runneradmin). É o que o invasor faz antes de roubar os dados; se foi a equipe, ignore. Comando: "C:\md\7z.exe" a -p*** C:\md\saida.7z C:\Dados 
+2027-01-01T01:21:52.0782490+00:00 | R85 | Regra | Critico | Avisou | 5 documentos de 163 conferidos foram embaralhados desde a última conferência. Arquivos: C:\Dados\lento4\a.txt (o começo ficou embaralhado) ; C:\Dados\lento1\a.txt (o começo ficou embaralhado) ; C:\Dados\lento2\a.txt (o começo ficou embaralhado) ; C:\Dados\lento5\a.txt (o começo ficou embaralhado) ; C:\Dados\lento3\a.txt (o começo ficou embaralhado).
+2027-01-01T01:20:37.6054274+00:00 | R107 | Regra | Alerta | Avisou | O nuncavisto.exe rodou neste servidor pela primeira vez e não tem assinatura (usuário runnervm4wwbs\runneradmin). Programa: C:\md\nuncavisto.exe. Aberto por: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe.
+2027-01-01T01:20:37.5174324+00:00 | R88 | Regra | Alerta | Avisou | Dados sendo compactados com senha (compactador com senha) (usuário runnervm4wwbs\runneradmin). É o que o invasor faz antes de roubar os dados; se foi a equipe, ignore. Comando: "C:\md\7z.exe" a -p*** C:\md\saida.7z C:\Dados 
+2027-01-01T01:19:56.5056671+00:00 | R102 | Regra | Alerta | Avisou | Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD2, valor 'so'. Nada que liga com o Windows usa esta chave agora, por isso só aviso.
+2027-01-01T01:19:56.4396630+00:00 | R102 | Regra | Critico | Retirou | Há um programa em Base64 guardado no registro do Windows. Onde: HKLM:\SOFTWARE\TesteMD, valor 'v'. Quem usa: inicialização 'TesteLeitor', que liga sozinho com o Windows. Foi retirado; para devolver, use Desfazer na aba Correções.
+TesteMD2: 6006
+senha vazou no aviso: False

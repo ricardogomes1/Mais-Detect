@@ -1,0 +1,6 @@
+em 5 s:
+2027-01-01T01:16:43.3496869+00:00 | R104 | Regra | Critico | Pausou o programa | Um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco (usuário runnervm4wwbs\runneradmin). Origem: C:\md\carrega.ps1. Processo 4992. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+powershell.exe 4992: PAUSADO
+eventos 4104: 
+Warning 3312 Creating Scriptblock text (1 of 1):
+{ $t = Get-Date; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\md\dorme.exe')); [IO.File]::WriteAllText('C:\md

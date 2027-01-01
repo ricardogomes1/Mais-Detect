@@ -1,0 +1,29 @@
+av C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.24020.7-0\MsMpEng.exe
+
+
+Name    : TesteCorta
+Enabled : True
+
+
+
+Data collection successful; output = C:\Users\RUNNER~1\AppData\Local\Temp\w.xml
+
+wfp 1400686
+sem texto: 0
+
+Id    Quem    Nome       
+--    ----    ----       
+83003 msmpeng Teste corta
+83004 msmpeng Teste corta
+
+
+apagou 2
+em 57 s:
+2027-01-01T01:12:31.1759217+00:00 | R86 | Regra | Critico | Desligou | Uma regra do Firewall corta a rede do antivírus (MsMpEng). Assim ele não atualiza nem avisa ninguém. Regra: TesteCorta. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+
+
+Name    : TesteCorta
+Enabled : False
+
+
+

@@ -1,0 +1,7 @@
+[SC] ChangeServiceConfig SUCCESS
+[SC] ChangeServiceConfig SUCCESS
+em 198 s:
+2027-01-01T01:30:53.2675662+00:00 | R101 | Regra | Critico | Desfez a troca | O serviço MdPCSIS, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+2027-01-01T01:30:53.2315612+00:00 | R101 | Regra | Critico | Desfez a troca | O serviço MdColetor, que já existia, foi trocado: o arquivo novo não tem assinatura válida. Antes: C:\md\dorme.exe. Agora: C:\md\outro.exe. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.
+MdColetor C:\md\dorme.exe
+MdPCSIS C:\md\dorme.exe

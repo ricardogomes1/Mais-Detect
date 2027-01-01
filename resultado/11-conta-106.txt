@@ -1,0 +1,10 @@
+The command completed successfully.
+
+The command completed successfully.
+
+em 5 s:
+2027-01-01T01:17:34.5649431+00:00 | R106 | Regra | Alerta | Avisou | A conta novoadm foi criada e virou administradora em menos de 10 minutos. Criada por runnervm4wwbs\runneradmin. Se foi a sua equipe, ignore.
+== pelo site
+ApplicationPoolIdentity
+The command completed successfully.
+

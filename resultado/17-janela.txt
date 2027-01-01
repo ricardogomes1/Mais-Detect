@@ -1,0 +1,4 @@
+janela: True
+digitou
+clicou: Entrar
+clicou: Regras

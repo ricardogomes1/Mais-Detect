@@ -1,0 +1,22 @@
+
+
+AMRunningMode             : Normal
+RealTimeProtectionEnabled : True
+
+
+
+excecoes: C:\, D:\
+[SC] CreateService SUCCESS
+[SC] CreateService SUCCESS
+
+Name         Length
+----         ------
+dorme.exe      3584
+falso.exe      3637
+guarda.exe     4096
+outro.exe      3584
+regrava.exe    4096
+terceiro.exe   3584
+vacina.exe     3584
+
+
