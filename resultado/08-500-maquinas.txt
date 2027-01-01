@@ -1,0 +1,20 @@
+Running Auto conta NT SERVICE\MaisDetectSOC pid 3256 prioridade BelowNormal mem 17 MB pico 17 MB cpu 0.11 s
+certos 2614, errados 0, tempo de resposta: metade em 6.4 ms, 99% em 166.3 ms, pior 195.7 ms
+Running Auto conta NT SERVICE\MaisDetectSOC pid 3256 prioridade BelowNormal mem 86 MB pico 86 MB cpu 2.67 s
+cpu 2.6 s em 160 s = 1.6% de um nucleo; nucleos: 4
+{"Abertos":14,"Alertas":[{"Id":116,"Quando":1798771128542,"Regra":38,"Gravidade":2,"Tipo":"Regra","Acao":"Avisou","Mensagem":"Login certo de financeiro depois de 14 senhas erradas, vindo de 203.0.113.193.","Origem":"203.0.113.193","Usuario":"financeiro","Maquina":"RECEP-39","Cliente":"Simulado","MaquinaId":365},{"Id":114,"Quando":1798771127229,"Regra":38,"Gravidade":2,"Tipo":"Regra","Acao":"Avisou","Mensagem":"Login certo de financeiro depois de 14 senhas erradas, vindo de 203.0.113.23.","Origem":"203.0.113.23","Usuario":"financeiro","Maquina":"FIN-16","Cliente":"Simulado","MaquinaId":348},{"Id":73,"Quando":1798771100458,"Regra":38,"Gravidade":2,"Tipo":"Regra","Acao":"Avisou","Mensagem":"Login certo de financeiro depois de 14 senhas erradas, vindo de 203.0.113.88.","Origem":"203.0.113.88","Usuario":"financeiro","Maquina":"PC-19","Cliente":"Simulado","MaquinaId":3},{"Id":72,"Quando":17987
+
+Name               Length
+----               ------
+certificado.pem      1180
+chave.pem            1675
+config.json           216
+soc.db            4358144
+soc.db-shm          32768
+soc.db-wal        7481952
+soc.log               238
+soc-2027-01-01.db  135168
+
+
+
+(160 s)

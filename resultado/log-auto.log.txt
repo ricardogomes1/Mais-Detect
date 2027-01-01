@@ -1,0 +1,41 @@
+﻿2027-01-01 02:30:43 Nome no Gerenciador de Tarefas: o MaisDetect.exe não está na pasta. O Mais Detect volta a rodar pelo powershell.exe. A proteção é a mesma.
+2027-01-01 02:30:49 Instalando a proteção: módulo 0.27.0, Windows 10.0.26100.0, PowerShell 5.1.26100.34029.
+2027-01-01 02:30:49 Instalação: conferir a configuração.
+2027-01-01 02:30:49 Instalação: ler a configuração.
+2027-01-01 02:30:49 Instalação: retirar infecção do site.
+2027-01-01 02:30:50 Instalação: preparar o monitor.
+2027-01-01 02:30:50 Componente nativo compilado: C:\ProgramData\MaisDetect\nativo\MaisDetect.Nativo.30B57CAAB4FD6B02.dll
+2027-01-01 02:30:50 Instalação: remover tarefas antigas.
+2027-01-01 02:30:51 Instalação: conferir os IPs bloqueados.
+2027-01-01 02:30:52 Instalação: gravar a configuração.
+2027-01-01 02:30:52 Instalação: tarefa de força bruta.
+2027-01-01 02:30:53 Instalação: arquivos-isca e auditoria de ransomware.
+2027-01-01 02:30:53 Instalação: monitor em segundo plano.
+2027-01-01 02:30:53 Componente nativo pronto para a Sentinela.
+2027-01-01 02:30:54 Instalação: serviço de vigia.
+2027-01-01 02:30:54 Autoproteção: serviço de vigia ligado.
+2027-01-01 02:30:54 Proteção instalada para o cliente 'teste' (lista liberada: 10.99.0.0/24).
+2027-01-01 02:30:56 Sentinela v0.27.0 iniciada (modo nativo): 47 fontes ativas; pastas vigiadas: D:\, C:\md, C:\npm, C:\Temp, C:\Julia, C:\ghcup, C:\image, C:\tools, C:\Users, C:\vcpkg, C:\msys64, C:\shells, C:\mingw64, C:\Modules, C:\mingw32, C:\inetpub, C:\Android, C:\azureCli, C:\Packages, C:\rtools45, C:\selenium, C:\Miniconda, C:\Strawberry, C:\PostgreSQL, C:\WindowsAzure, C:\actions-runner, C:\azureDevOpsCli, C:\cobertura-2.1.1, C:\hostedtoolcache, C:\post-generation, C:\actionarchivecache, C:\SeleniumWebDrivers, C:\PSModuleAnalysisCachePath.
+2027-01-01 02:31:13 ALERTA [Alerta] Regra - Programas não rodam mais nas pastas temporárias do site: C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+2027-01-01 02:31:13 ALERTA [Alerta] Regra - Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+2027-01-01 02:31:57 AVISO porta exposta: TCP/135 (RPC, risco Alto) processo svchost - Movimento lateral e exploits RPC
+2027-01-01 02:31:57 AVISO porta exposta: TCP/139 (NetBIOS-SSN, risco Alto) processo System - SMB legado
+2027-01-01 02:31:57 AVISO porta exposta: TCP/445 (SMB, risco Alto) processo System - Ransomware / EternalBlue / movimento lateral
+2027-01-01 02:31:57 AVISO porta exposta: TCP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 02:31:57 AVISO porta exposta: TCP/5985 (WinRM HTTP, risco Médio) processo System - Execução remota
+2027-01-01 02:31:57 AVISO porta exposta: TCP/5986 (WinRM HTTPS, risco Médio) processo System - Execução remota
+2027-01-01 02:31:57 AVISO porta exposta: UDP/137 (NetBIOS-NS, risco Médio) processo System - Vazamento de informação / spoofing
+2027-01-01 02:31:57 AVISO porta exposta: UDP/138 (NetBIOS-DGM, risco Médio) processo System - Vazamento de informação
+2027-01-01 02:31:57 AVISO porta exposta: UDP/3389 (RDP, risco Alto) processo svchost - Força bruta e ransomware
+2027-01-01 02:32:04 Sentinela: 10.1.0.49 é desta própria máquina. Não bloqueado. 2 falhas de login em 3 s via SMB (551) (usuários: não informado) - detectado em tempo real
+2027-01-01 02:32:05 ALERTA [Critico] Regra - A máquina 10.1.0.49 tentou 3 contas que não existem em 10 minutos (naoexiste1, naoexiste2, naoexiste3). É esta própria máquina: algum programa daqui está testando senhas. Confira agora.
+2027-01-01 02:32:09 ALERTA [Critico] Regra - A máquina 10.1.0.49 errou a senha de 5 contas diferentes em 10 minutos (naoexiste1, naoexiste2, naoexiste3, naoexiste4, naoexiste5). É esta própria máquina: algum programa daqui está testando senhas. Confira agora.
+2027-01-01 02:32:11 ALERTA [Critico] Regra - Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+2027-01-01 02:32:14 Regra 113: cópia de sombra feita em C:\.
+2027-01-01 02:33:14 Regra 113: cópia de sombra feita em D:\.
+2027-01-01 02:33:44 ALERTA [Alerta] Regra - A conta ricteste2 foi criada e virou administradora em menos de 10 minutos. Criada por runnervm8z2it\runneradmin. Se foi a sua equipe, ignore. Regra em Observar: nada foi bloqueado.
+2027-01-01 02:33:46 SOC: não respondeu (Unable to connect to the remote server).
+2027-01-01 02:37:05 SOC: não respondeu (Unable to connect to the remote server).
+2027-01-01 02:40:59 SOC: o SOC recusou a chave desta máquina. Ligue de novo na aba Sistema.
+2027-01-01 02:42:15 ALERTA [Critico] Regra - O serviço MaisDetectSOC, que já existia, foi trocado: o arquivo novo não tem assinatura válida. O caminho é o mesmo, mas o arquivo mudou: C:\Program Files\MaisDetectSOC\MaisDetectSOC.exe. Se foi atualização do sistema, ignore. Regra em Observar: nada foi bloqueado.
+2027-01-01 02:42:23 Proteção desinstalada (tarefas automáticas, listas, iscas, bloqueios de IP e respostas a ransomware): 3 ações desfeitas, 0 erros.

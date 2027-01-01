@@ -1,0 +1,46 @@
+vazio: [0 s] {"Ok":false,"Mensagem":"Informe o endereço do SOC."}
+senha errada: [0.1 s] {"Ok":false,"Mensagem":"SENHA:Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+porta fechada: [2.2 s] {"Ok":false,"Mensagem":"O SOC não respondeu em 10.1.0.49, porta 9555 (No connection could be made because the target machine actively refused it 10.1.0.49:9555). Confira o endereço e se essa porta está liberada no servidor do SOC."}
+porta do painel: [0 s] {"Ok":false,"Mensagem":"A porta 9444 é a do painel. Informe só o IP ou o nome do servidor, sem porta."}
+sem resposta: [8.1 s] {"Ok":false,"Mensagem":"O SOC não respondeu em 10.255.255.1, porta 9443 (sem resposta em 8 segundos). Confira o endereço e se essa porta está liberada no servidor do SOC."}
+antes: {"Ligado":false,"Aguardando":false,"RecusarAcoes":false,"Url":"","Cliente":"","Codigo":"","UltimoOk":"","Erro":"","Isolada":"","IsoladaPor":""}
+janela: True
+digitou a senha
+clicou: Sistema
+digitou a senha
+Teste | Ligada ao SOC | Esta máquina entrou no SOC, no cliente Teste. Ela aparece lá com dados em até 1 minuto. | Mais Detect SOC | 10.1.0.49:9443 | Situação | Código de conferência | LATP-V3RR (igual ao da ficha desta máquina no SOC) | Desligar do SOC | Aceitar ações pedidas pelo SOC | ricteste
+situacao: {"Ligado":true,"Aguardando":false,"RecusarAcoes":false,"Url":"https://10.1.0.49:9443","Cliente":"Teste","Codigo":"LATP-V3RR","UltimoOk":"","Erro":"","Isolada":"","IsoladaPor":""}
+apareceu em 0 s
+completa em 6 s
+{
+    "Id":  1,
+    "Cliente":  3,
+    "Nome":  "runnervm8z2it",
+    "NomeCliente":  "Teste",
+    "Versao":  "0.27.0",
+    "SO":  "Microsoft Windows Server 2025 Datacenter",
+    "Ip":  "10.1.0.49",
+    "Ultimo":  1798770712882,
+    "AoVivo":  true,
+    "Duplicada":  false,
+    "TemEstado":  true,
+    "Cpu":  32,
+    "Ram":  24.5,
+    "Disco":  85,
+    "Usuarios":  1,
+    "Sentinela":  true,
+    "Pontuacao":  50,
+    "Criticos":  1,
+    "Alertas":  20,
+    "Descartados":  0,
+    "Isolada":  0,
+    "Acoes":  1,
+    "Regras":  "AAAAAAAAOOAOAAAAOOOAAAAAAAAAAAAAOOOAAAOOAOOOAAOAOAAOOOAOOOOAOOOOAAOOOAAAAAAAAAAAAAOOOOAOOAAOOOAAAAOAOOOOOOOAAAAAAAAAA"
+}
+C:\ProgramData\MaisDetect\soc-envio.json BUILTIN\Administrators:(F)
+                                         NT AUTHORITY\SYSTEM:(F)
+
+Successfully processed 1 files; Failed processing 0 files
+Teste | Ligada ao SOC | Esta máquina entrou no SOC, no cliente Teste. Ela aparece lá com dados em até 1 minuto. | Mais Detect SOC | 10.1.0.49:9443 | Situação | Enviando. Último envio em 01/01, 02:31 | Código de conferência | LATP-V3RR (igual ao da ficha desta máquina no SOC) | Desligar do SOC | Aceitar ações pedidas pelo SOC | ricteste
+
+(58 s)

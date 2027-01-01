@@ -1,0 +1,17 @@
+codigo 0
+Instalando, leva alguns segundos...
+Mais Detect SOC 0.4.1 instalado e ligado.
+Atualizado. O painel abre em https://localhost:9444
+Perdeu a senha ou o celular? No menu Iniciar deste servidor, abra Recuperar acesso do Mais Detect SOC.
+
+Depois de entrar, informe em Sistema o IP ou o nome deste servidor. É ele que você digita no Mais Detect das máquinas.
+Para máquinas de fora da rede, libere a porta 9443 (TCP) no roteador ou no firewall da nuvem, apontando para este servidor.
+A porta 9444, do painel, NÃO deve ser aberta para a internet.
+Running Auto conta NT SERVICE\MaisDetectSOC pid 9656 prioridade BelowNormal mem 26 MB pico 26 MB cpu 0.03 s
+Mais Detect SOC - maquinas | porta 9443 | de Any
+Mais Detect SOC - painel | porta 9444 | de LocalSubnet
+certificado no Windows: 1
+entrou de novo
+maquinas: 501
+
+(17 s)

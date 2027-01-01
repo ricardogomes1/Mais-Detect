@@ -1,0 +1,4 @@
+Running Auto conta NT SERVICE\MaisDetectSOC pid 3256 prioridade BelowNormal mem 17 MB pico 17 MB cpu 0.02 s
+entrou de novo
+
+(20 s)

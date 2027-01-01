@@ -1,0 +1,28 @@
+﻿[01/01 02:30:45] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 02:30:45] Iniciando verificação rápida...
+[01/01 02:30:53] [Alerta] Novo serviço instalado: Serviço 'WPD File System driver': \SystemRoot\system32\DRIVERS\WUDFRd.sys
+[01/01 02:30:53] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter': \SystemRoot\System32\drivers\mana.sys
+[01/01 02:30:53] [Alerta] Novo serviço instalado: Serviço 'Microsoft Azure Network Adapter Virtual Bus': \SystemRoot\System32\drivers\mana_bus.sys
+[01/01 02:30:53] [Alerta] Conta criada: Conta 'ricteste' criada por 'runneradmin'.
+[01/01 02:30:53] Painel atualizado (22 KB).
+[01/01 02:30:53] Verificação concluída em 8s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:30:53] Iniciando verificação completa...
+[01/01 02:30:54] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:31:08] [Alerta] Novo problema: Atualizações pendentes. 1 pendente(s), 0 crítica(s)/importante(s). Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.58.0) - Current Channel (Broad)
+[01/01 02:31:08] Painel atualizado (24 KB).
+[01/01 02:31:08] Verificação concluída em 15s. Pontuação 50 | críticos 1 | alertas 20
+[01/01 02:35:54] Iniciando verificação rápida...
+[01/01 02:35:55] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 02:35:55] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 02:35:55] [Critico] Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm8z2it\ricteste' adicionado ao grupo 'Administrators' por 'runneradmin'.
+[01/01 02:35:55] [Critico] Regra 2: Tentativa em contas que não existem: A máquina 10.1.0.49 tentou 3 contas que não existem em 10 minutos (naoexiste1, naoexiste2, naoexiste3). É esta própria máquina: algum programa daqui está testando senhas. Confira agora.
+[01/01 02:35:55] [Critico] Regra 1: Senha errada em várias contas: A máquina 10.1.0.49 errou a senha de 5 contas diferentes em 10 minutos (naoexiste1, naoexiste2, naoexiste3, naoexiste4, naoexiste5). É esta própria máquina: algum programa daqui está testando senhas. Confira agora.
+[01/01 02:35:55] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 02:35:55] [Critico] Adicionado a grupo: Novo ADMINISTRADOR: 'runnervm8z2it\ricteste2' adicionado ao grupo 'Administrators' por 'runneradmin'.
+[01/01 02:35:55] [Alerta] Conta criada: Conta 'ricteste2' criada por 'runneradmin'.
+[01/01 02:35:55] [Alerta] Regra 106: Conta criada pelo invasor: A conta ricteste2 foi criada e virou administradora em menos de 10 minutos. Criada por runnervm8z2it\runneradmin. Se foi a sua equipe, ignore. Regra em Observar: nada foi bloqueado.
+[01/01 02:35:56] Painel atualizado (30 KB).
+[01/01 02:35:56] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:40:54] Iniciando verificação rápida...
+[01/01 02:40:56] Painel atualizado (30 KB).
+[01/01 02:40:56] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
