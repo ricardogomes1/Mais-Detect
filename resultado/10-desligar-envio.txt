@@ -1,0 +1,17 @@
+desligar: [0 s] {"Ok":true,"Mensagem":"Esta máquina não envia mais nada ao SOC."}
+envio: False {"Ligado":false,"Aguardando":false,"RecusarAcoes":false,"Url":"","Cliente":"","Codigo":"","UltimoOk":"","Erro":"","Isolada":"","IsoladaPor":""}
+aceite: {"Ok":true}
+tirar do SOC: maquina 1
+200
+ligar com aceite: [0.3 s] {"Ok":true,"Mensagem":"O pedido chegou ao SOC. Falta a equipe aceitar lá. Código para conferir: NKLX-LUJZ."}
+{"Ligado":true,"Aguardando":true,"RecusarAcoes":false,"Url":"https://10.1.0.12:9443","Cliente":"Teste","Codigo":"NKLX-LUJZ","UltimoOk":"2027-01-01T02:40:28.3337822+00:00","Erro":"","Isolada":"","IsoladaPor":""}
+{"Id":"a422bbfec1200146","Guid":"95ab50fd-0645-4744-9e10-58777440af2c","Nome":"runnervm4wwbs","Versao":"0.27.0","Sugestao":"Teste","Ip":"10.1.0.12","Codigo":"NKLX-LUJZ","Desde":1798771233725,"Visto":1798771233725}
+aceitar: {"Ok":true,"Quantas":1}
+aceita em 21 s: {"Ligado":true,"Aguardando":false,"RecusarAcoes":false,"Url":"https://10.1.0.12:9443","Cliente":"Clínica Teste","Codigo":"NKLX-LUJZ","UltimoOk":"2027-01-01T02:40:28.3337822+00:00","Erro":"","Isolada":"","IsoladaPor":""}
+Esta máquina não envia mais nada ao SOC.
+Pronto: esta máquina está ligada ao SOC, no cliente Clínica Teste. Ela aparece com dados em até 1 minuto.
+arquivo: codigo 0
+situacao: {"Ligado":true,"Aguardando":false,"RecusarAcoes":false,"Url":"https://10.1.0.12:9443","Cliente":"Clínica Teste","Codigo":"","UltimoOk":"2027-01-01T02:41:21.6405921+00:00","Erro":"","Isolada":"","IsoladaPor":""}
+maquinas do cliente: 1 de 1
+
+(110 s)

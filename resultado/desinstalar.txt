@@ -1,0 +1,3 @@
+Prote‡ao autom tica removida (4 a‡oes desfeitas).
+Mais Detect desinstalado. Os dados e o hist¢rico continuam em C:\ProgramData\MaisDetect
+Corre‡oes aplicadas e portas fechadas pelo painel continuam valendo (desfa‡a pelo painel antes, se quiser).

@@ -1,0 +1,7 @@
+2027/01/01 02:28:33 Mais Detect SOC 0.4.1 ligado: máquinas na porta 9443, painel na porta 9444
+2027/01/01 02:33:43 Mais Detect SOC desligado
+2027/01/01 02:35:04 Mais Detect SOC 0.4.1 ligado: máquinas na porta 9443, painel na porta 9444
+2027/01/01 02:37:17 Mais Detect SOC 0.4.1 ligado: máquinas na porta 9443, painel na porta 9444
+2027/01/01 02:40:08 Mais Detect SOC desligado
+2027/01/01 02:40:09 Mais Detect SOC 0.4.1 ligado: máquinas na porta 9443, painel na porta 9444
+2027/01/01 02:42:50 Mais Detect SOC desligado

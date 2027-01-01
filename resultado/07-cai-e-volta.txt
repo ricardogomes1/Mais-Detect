@@ -1,0 +1,4 @@
+Running Auto conta NT SERVICE\MaisDetectSOC pid 7328 prioridade BelowNormal mem 15 MB pico 15 MB cpu 0.02 s
+entrou de novo
+
+(20 s)

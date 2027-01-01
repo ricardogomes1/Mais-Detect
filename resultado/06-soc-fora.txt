@@ -1,0 +1,32 @@
+Running Auto conta NT SERVICE\MaisDetectSOC pid 2560 prioridade BelowNormal mem 14 MB pico 14 MB cpu 0.06 s
+entrou de novo
+o que aconteceu com o SOC parado chegou em 55 s
+
+       Quando Regra Gravidade Tipo  Acao        Mensagem                                                                                                                                                                             
+       ------ ----- --------- ----  ----        --------                                                                                                                                                                             
+1798770830094   106         2 Regra Só observou A conta ricteste2 foi criada e virou administradora em menos de 10 minutos. Criada por runnervm4wwbs\runneradmin. Se foi a sua equipe, ignore. Regra em Observar: nada foi bloqueado.
+
+
+eventos na maquina: 27; no SOC:
+{
+    "DiscoMB":  0.13671875,
+    "Endereco":  "10.1.0.12",
+    "Envios":  3,
+    "Eventos":  27,
+    "GuardarDias":  90,
+    "HoraErrada":  "",
+    "Ligado":  123,
+    "MaisAntigo":  1798770677683,
+    "MemoriaMB":  7.07421875,
+    "PedirAceite":  false,
+    "Pin":  "664B732ABFF48B7DA9340DF2FE12BE39F594B2C0311DF01C2F1345DAD6837D85",
+    "PorSegundo":  0.02429337887335586,
+    "PortaMaquinas":  9443,
+    "PortaPainel":  9444,
+    "RecebidoMB":  0.0076084136962890625,
+    "TetoDiscoMB":  5120,
+    "TetoMemoriaMB":  150,
+    "Versao":  "0.4.1"
+}
+
+(204 s)
