@@ -25,8 +25,8 @@ function passosDe(i) {
   if (i.Tipo === "Sinal") return [["ligada", "Ver se a máquina está ligada e com internet"], ["avisar", "Avisar o cliente"]];
   const l = [["isolar", "Isolar a máquina"]];
   if (ipFora(i.Origem)) l.push(["bloquear", "Bloquear a origem"]);
-  const resgate = i.Tipo === "Ransomware" || [24, 25, 26, 73, 77].includes(i.Regra);
-  if (resgate || i.Tipo === "Mineracao" || [27, 70, 71, 72, 78, 79, 80].includes(i.Regra)) l.push(["analise", "Fazer uma análise completa"]);
+  const resgate = i.Tipo === "Ransomware" || [24, 25, 26, 73, 77, 83, 84, 85, 89].includes(i.Regra);
+  if (resgate || i.Tipo === "Mineracao" || [27, 70, 71, 72, 78, 79, 80, 81, 82, 86, 90, 91, 93, 94, 95, 96, 97, 98, 99, 101, 102, 103, 104, 110, 114].includes(i.Regra)) l.push(["analise", "Fazer uma análise completa"]);
   if (resgate) l.push(["backup", "Conferir os backups"]);
   if ([70, 71, 72, 75, 80].includes(i.Regra)) l.push(["site", "Corrigir a falha do site por onde entraram"]);
   if (i.Usuario) l.push(["senha", "Trocar a senha do usuário"]);

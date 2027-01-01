@@ -1,4 +1,4 @@
-﻿MAIS DETECT SOC 0.4.0
+﻿MAIS DETECT SOC 0.4.1
 
 Recebe os dados do Mais Detect de todos os clientes, junta os alertas em incidentes e deixa a equipe agir nas máquinas à distância. A Mais Detect Central continua igual, com o uso de hoje.
 

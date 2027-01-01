@@ -56,12 +56,14 @@ async function telaRegras(_, primeira, vale) {
   const sabe = r.Maquinas.filter(m => m.Regras);
   const s = el("select", { class: "cp", "aria-label": "Cliente", onchange: () => { cliRegra = s.value; s.blur(); refaz(false); } }, el("option", { value: "" }, "Todos os clientes"), cs.map(c => el("option", { value: c.Id }, c.Nome))); s.value = cliRegra;
   // Máquina com Mais Detect mais novo que o SOC pode ter regras sem nome aqui: aparecem pelo número.
-  const quantas = sabe.reduce((n, m) => Math.max(n, m.Regras.length), Object.keys(REGRAS).length);
+  // A numeração tem buracos: número sem nome só aparece se alguma máquina informar essa regra.
+  const quantas = sabe.reduce((n, m) => Math.max(n, m.Regras.length), Math.max(...Object.keys(REGRAS)));
   const cx = el("div"), pinta = () => {
     const f = filtroRegra.trim().toLowerCase(), linhas = [];
     for (let n = 1; n <= quantas; n++) {
       if (f && String(n) !== f && !(nomeRegra(n) + " " + (FAZ[n] || "")).toLowerCase().includes(f)) continue;
       const c = { A: 0, O: 0, D: 0 }; sabe.forEach(m => { const x = m.Regras[n - 1]; if (c[x] != null) c[x]++; });
+      if (!REGRAS[n] && !(c.A + c.O + c.D)) continue;
       const t = c.A + c.O + c.D, sem = sabe.length - t;
       linhas.push({ c: [el("span", { class: "mu nw" }, n), [el("b", {}, nomeRegra(n)), FAZ[n] && el("div", { class: "mu" }, FAZ[n])], [t ? el("div", { class: "nw" }, ["A", "O", "D"].filter(k => c[k]).map(k => [selo(LETRA[k][0], c[k] === t ? LETRA[k][1] : LETRA[k][1] + " em " + num(c[k])), " "])) : el("span", { class: "mu" }, "–"), sem > 0 && el("div", { class: "mu" }, t ? plural(sem, "máquina ainda não tem", "máquinas ainda não têm") : "Precisa atualizar o Mais Detect")], num(r.Vezes[n] || 0), el("button", { class: "lk", disabled: !t, onclick: () => mudaRegra(n, sabe) }, "Mudar")] });
     }
