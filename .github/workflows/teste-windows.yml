@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        caso: [novas, novas2]
+        caso: [novas3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
