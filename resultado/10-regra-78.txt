@@ -1,0 +1,7 @@
+em 51 s:
+2027-01-01T00:07:40.7888068+00:00 | R78 | Regra | Critico | Retirou de novo | Ameaça retirada voltou (1ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Quem está recriando: powershell.exe (4988): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:08:35.0133364+00:00 | R72 | Regra | Critico | Retirou | Infecção deixada pelo site: 1 arquivo(s). Arquivos: wa2b4e.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+2027-01-01T00:07:40.7888068+00:00 | R78 | Regra | Critico | Retirou de novo | Ameaça retirada voltou (1ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe. Quem está recriando: powershell.exe (4988): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1 . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:07:34.8488703+00:00 | R72 | Regra | Critico | Retirou | Infecção deixada pelo site: 1 arquivo(s). Arquivos: wa2b4e.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+powershell.exe 4988: PAUSADO
+NAO existe C:\Users\DefaultAppPool\AppData\Local\Temp\wa2b4e.exe

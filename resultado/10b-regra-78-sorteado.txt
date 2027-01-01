@@ -1,0 +1,13 @@
+2027-01-01T00:09:39.2828597+00:00 | R78 | Regra | Critico | Retirou de novo | Ameaça retirada voltou (5ª vez). Arquivos: C:\Users\DefaultAppPool\AppData\Local\Temp\x8601.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x6069.exe ; C:\Users\DefaultAppPool\AppData\Local\Temp\x30468.exe. Quem está recriando: powershell.exe (4988): "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File C:\md\repoe.ps1  ; cmd.exe (9924): "C:\Windows\system32\cmd.exe" /c C:\md\sorteia.cmd . Gravado pela conta BUILTIN\Administrators. Foi retirado de novo, com cópia; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:09:35.2439154+00:00 | R72 | Regra | Critico | Retirou | Infecção deixada pelo site: 3 arquivo(s). Arquivos: x30468.exe (programa com textos de minerador); x6069.exe (programa com textos de minerador); x8601.exe (programa com textos de minerador). A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi fechado e apagado de vez.
+cmd.exe 9924: PAUSADO
+so confere, tem que continuar:
+cmd.exe 7600: rodando (0 de 1 paradas)
+
+Name          Length
+----          ------
+assinado.exe   65536
+relatorio.txt     20
+venda.pdf          4
+
+

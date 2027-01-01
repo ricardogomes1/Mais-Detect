@@ -1,0 +1,7 @@
+frase: 66
+em 83 s:
+2027-01-01T00:13:34.6614909+00:00 | R71 | Regra | Critico | Retirou | Arquivo suspeito no site: C:\inetpub\wwwroot\app\uploads\foto.php executa o que chega pela internet (PHP). Criado em 01/01/2027 00:12, alterado em 01/01/2027 00:12. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:13:34.6118015+00:00 | R71 | Regra | Critico | Retirou | Arquivo suspeito no site: C:\inetpub\wwwroot\app\menu.aspx executa como código o que chega pela internet. Criado em 01/01/2027 00:12, alterado em 01/01/2027 00:12. Se não for da sua aplicação, guarde uma cópia e tire do site. Se foi para a quarentena e era seu, use Desfazer. Foi retirado; para devolver, use Desfazer na aba Correções.
+NAO existe C:\inetpub\wwwroot\app\menu.aspx
+existe  C:\inetpub\wwwroot\app\lista.aspx
+NAO existe C:\inetpub\wwwroot\app\uploads\foto.php

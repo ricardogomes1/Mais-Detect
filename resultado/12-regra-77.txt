@@ -1,0 +1,3 @@
+em 5 s:
+2027-01-01T00:13:38.8722830+00:00 | R77 | Regra | Critico | Pausou o programa | 5 serviços e programas de banco, backup ou antivírus parados em 5 minutos (usuário runnervm8z2it\runneradmin). Parados: backupteste, mssqlteste, oracleserviceteste, sentinelteste, veeamteste. É o que o ransomware faz logo antes de criptografar. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+cmd.exe 10052: PAUSADO

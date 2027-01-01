@@ -1,0 +1,34 @@
+sessao: 64
+sem senha: 200 {"Ok":false,"Mensagem":"A senha não chegou ao Mais Detect. Digite de novo."}
+errada: 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+certa: 200 {"Ok":true,"Mensagem":""}
+certa com espaco: 200 {"Ok":true,"Mensagem":""}
+certa com caractere escondido: 200 {"Ok":true,"Mensagem":""}
+maiuscula: 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+== abrir sem senha (opcao desligada)
+200 {"Ok":true,"Mensagem":"Esta máquina abre o Mais Detect sem senha. O que muda ou desliga a proteção continua pedindo."}
+ler sem senha: 200
+mudar regra sem senha: 200 {"Mensagem":"SENHA:Digite a senha de desinstalação para continuar.","Ok":false}
+corrigir sem senha: 200 {"Mensagem":"SENHA:Digite a senha de desinstalação para continuar.","Ok":false}
+ligar de novo: 200 {"Ok":true,"Mensagem":"O Mais Detect pede a senha para abrir nesta máquina."}
+== cinco erradas
+1 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+2 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 2 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+3 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 3 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+4 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 4 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+5 200 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 5 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+6 200 {"Ok":false,"Espera":60,"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}
+certa travada: 200 {"Ok":false,"Espera":60,"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}
+certa depois: 200 {"Ok":true,"Mensagem":""}
+== outra conta errando de proposito
+1 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+2 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 2 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+3 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 3 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+4 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 4 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+5 {"Ok":false,"Mensagem":"Senha incorreta (tentativa 5 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha."}
+6 {"Ok":false,"Espera":60,"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}
+7 {"Ok":false,"Espera":60,"Mensagem":"Foram 5 senhas erradas seguidas. Até a espera acabar, nem a senha certa entra."}
+administrador continua entrando: 200 {"Ok":true,"Mensagem":""} em 1583 ms
+total 2
+2027-01-01T00:04:04.0000000 | R0 | Ação | Alerta | Avisou |  | Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm8z2it\comum. Se não foi a sua equipe, há um programa tentando entrar.
+2027-01-01T00:02:52.0000000 | R0 | Ação | Alerta | Avisou |  | Senha errada no painel: Cinco senhas erradas seguidas no Mais Detect, por um programa da conta runnervm8z2it\runneradmin. Se não foi a sua equipe, há um programa tentando entrar.

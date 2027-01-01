@@ -1,0 +1,11 @@
+em 965 s:
+2027-01-01T00:14:34.8378121+00:00 | R80 | Regra | Critico | Retirou | Arquivo de família de malware conhecida: C:\inetpub\wwwroot\app\dado.dat. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+NAO existe C:\inetpub\wwwroot\app\dado.dat
+existe  C:\inetpub\wwwroot\app\comum.dat
+
+Name               Length
+----               ------
+familias.yarc     5463107
+familias.yarc.txt      26
+
+

@@ -1,0 +1,3 @@
+em 5 s:
+2027-01-01T00:05:54.6471322+00:00 | R73 | Regra | Critico | Pausou o programa | O programa dorme.exe foi aberto do jeito que o ransomware LockBit é aberto (usuário runnervm8z2it\runneradmin). Comando: "C:\md\dorme.exe" -pass ***  O programa foi pausado; para liberar, use Desfazer na aba Correções.
+dorme.exe 9864: PAUSADO

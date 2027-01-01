@@ -1,0 +1,19 @@
+em 499 s:
+2027-01-01T00:06:39.2064853+00:00 | R79 | Regra | Critico | Retirou | 11 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Windows\Temp\rotina1.cmd (gravado pela conta do site) ; C:\Users\Public\ajuda.exe (gravado pela conta do site). Criados na mesma hora, só para conferir: C:\Windows\Temp\instala-teste.exe ; C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:05:36.7960994+00:00 | R79 | Regra | Alerta | Avisou | 4 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Windows\Temp\instala-teste.exe ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+2027-01-01T00:06:39.2064853+00:00 | R79 | Regra | Critico | Retirou | 11 arquivo(s) criados na mesma hora de uma infecção retirada. Ligados à infecção: C:\Windows\Temp\rotina1.cmd (gravado pela conta do site) ; C:\Users\Public\ajuda.exe (gravado pela conta do site). Criados na mesma hora, só para conferir: C:\Windows\Temp\instala-teste.exe ; C:\Users\Public\rotina-da-equipe.ps1 ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p70a.aspx ; C:\inetpub\wwwroot\app\p70b.aspx ; C:\inetpub\wwwroot\app\p70c.aspx ; C:\inetpub\wwwroot\app\p72.aspx ; C:\inetpub\wwwroot\app\p74.aspx. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T00:05:36.7960994+00:00 | R79 | Regra | Alerta | Avisou | 4 arquivo(s) criados na mesma hora de uma infecção retirada. Criados na mesma hora, só para conferir: C:\Windows\Temp\instala-teste.exe ; C:\inetpub\wwwroot\app\ola.aspx ; C:\inetpub\wwwroot\app\p74.aspx ; C:\inetpub\wwwroot\app\uploads\enviado.ashx.
+NAO existe C:\Users\Public\ajuda.exe
+existe  C:\Users\Public\rotina-da-equipe.ps1
+
+Name     
+----     
+uploads  
+ola.aspx 
+p70a.aspx
+p70b.aspx
+p70c.aspx
+p72.aspx 
+p74.aspx 
+
+

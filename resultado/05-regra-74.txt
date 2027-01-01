@@ -1,0 +1,15 @@
+{"Itens":["C:\\Users\\DefaultAppPool\\AppData\\Local\\Temp|S-1-1-0","C:\\Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\Temp|S-1-5-32-568","C:\\Windows\\ServiceProfiles\\NetworkService\\AppData\\Local\\Temp|S-1-5-32-568","C:\\Windows\\Temp|S-1-5-32-568"]}
+C:\Users\DefaultAppPool\AppData\Local\Temp Everyone:(OI)(IO)(DENY)(X)
+                                           NT AUTHORITY\SYSTEM:(I)(OI)(CI)(F)
+                                           BUILTIN\Administrators:(I)(OI)(CI)(F)
+                                           IIS APPPOOL\DefaultAppPool:(I)(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+2027-01-01T00:02:32.3285910+00:00 | R74 | Regra | Alerta | Avisou | Programas não rodam mais nas pastas temporárias do site: C:\Users\DefaultAppPool\AppData\Local\Temp, C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+site p74 -> RECUSADO: Access is denied
+nenhum processo *\normal.exe*
+== instalador em C:\Windows\Temp como administrador continua rodando
+rodou: True
+em 64 s:
+2027-01-01T00:05:34.6400689+00:00 | R72 | Regra | Critico | Retirou | Infecção deixada pelo site: 1 arquivo(s). Arquivos: normal.exe (programa sem assinatura na pasta temporária do site). Todos vão para a quarentena, com cópia para devolver. A porta de entrada (site ou web shell) continua aberta até ser corrigida. Foi retirado; para devolver, use Desfazer na aba Correções.
+NAO existe C:\Users\DefaultAppPool\AppData\Local\Temp\normal.exe

@@ -1,0 +1,13 @@
+site p70a -> feito DefaultAppPool
+site p70b -> feito DefaultAppPool
+em 5 s:
+2027-01-01T00:05:39.2165086+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:05:39.0386184+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:05:39.2165086+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:05:39.0386184+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.
+cmd.exe 2636: PAUSADO
+visor.exe 5648: PAUSADO
+== uso normal do site: programa do Windows e compilacao
+site p70c -> feito DefaultAppPool
+2027-01-01T00:05:39.2165086+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "C:\Users\Public\r\visor.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+2027-01-01T00:05:39.0386184+00:00 | R70 | Regra | Critico | Pausou o programa | O servidor do site rodou um script de pasta temporária com o cmd.exe (usuário IIS APPPOOL\DefaultAppPool). Comando: "cmd.exe" /c C:\Windows\Temp\rotina1.cmd O programa foi pausado; para liberar, use Desfazer na aba Correções.

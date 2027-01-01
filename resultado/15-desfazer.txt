@@ -1,0 +1,40 @@
+
+Id           Tipo              Alvo                                                  Motivo                                                                                                        
+--           ----              ----                                                  ------                                                                                                        
+a1c33b8da8d8 Reforco           LinhaComandoNoEvento                                  Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".                                
+e15a06bdaf88 Canario           6 arquivos-isca                                       Detecção de ransomware por arquivos-isca                                                                      
+860e9c7bcc91 ListaAmeaca       spamhaus-drop-v4                                      Bloqueio preventivo: 1766 redes de The Spamhaus Project - DROP (https://www.spamhaus.org/drop/)               
+5b6395d85fb0 ListaAmeaca       spamhaus-drop-v6                                      Bloqueio preventivo: 91 redes de The Spamhaus Project - DROPv6 (https://www.spamhaus.org/drop/)               
+74569fe41e84 ListaAmeaca       atacantes-mais-dados                                  Bloqueio preventivo: 273 redes de Mais Dados                                                                  
+0bb269757a08 TarefaAgendada    \MaisDetect\Protecao forca bruta                      Modo automático de força bruta a cada 5 min                                                                   
+da35abba61f8 TarefaAgendada    \MaisDetect\Protecao sentinela                        Sentinela: monitor contínuo de força bruta e criptografia em massa                                            
+ed92ce7896bc Reforco           AnonimoForaDeTodos                                    Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.                                        
+7cfb5069c9bb Reforco           SenhaVaziaSoLocal                                     Conta com senha vazia só entra no próprio teclado do servidor.                                                
+c58bb9b314ea Quarentena        C:\Users\DefaultAppPool\AppData\Local\Temp\normal.exe Infecção do servidor web                                                                                      
+76f0064495cf ProcessoSuspenso  cmd (2636)                                            Regra 70: o servidor do site rodou um script de pasta temporária com o cmd.exe                                
+ba0e93f069ee ProcessoSuspenso  visor (5648)                                          Regra 70: o servidor do site abriu um programa sem assinatura de pasta temporária: C:\Users\Public\r\visor.exe
+f5b5965bdf4c ProcessoSuspenso  dorme (9864)                                          Regra 73: o programa dorme.exe foi aberto do jeito que o ransomware LockBit é aberto                          
+ffa2c876daed ItemInicializacao AtualizaTeste                                         Regra 44: \AtualizaTeste, roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário                             
+905995602244 ItemInicializacao AtualizaTeste                                         Regra 43: AtualizaTeste, roda 'wa2b4e.cmd' de uma pasta temporária ou de usuário                              
+3ba008600297 Quarentena        C:\Windows\Temp\rotina1.cmd                           Chegou junto com uma infecção confirmada                                                                      
+cc9f7785e7e2 Quarentena        C:\Users\Public\ajuda.exe                             Chegou junto com uma infecção confirmada                                                                      
+7d89005fb07d Quarentena        C:\Windows\Temp\instala-teste.exe                     Chegou junto com uma infecção confirmada                                                                      
+b7eef1cf33ab ProcessoSuspenso  powershell (4988)                                     Ameaça que voltou depois de retirada                                                                          
+9400bfb7a3f9 ProcessoSuspenso  powershell (4988)                                     Ameaça que voltou depois de retirada                                                                          
+86e3072fb24a ProcessoSuspenso  powershell (4988)                                     Ameaça que voltou depois de retirada                                                                          
+7be598e8793e ProcessoSuspenso  cmd (9924)                                            Ameaça que voltou depois de retirada                                                                          
+b9c3973e196b Quarentena        C:\inetpub\wwwroot\app\menu.aspx                      Web shell no site                                                                                             
+d010a6699a06 Quarentena        C:\inetpub\wwwroot\app\uploads\foto.php               Web shell no site                                                                                             
+4b637892936d ProcessoSuspenso  cmd (10052)                                           Regra 77: 5 serviços e programas de banco, backup ou antivírus parados em 5 minutos                           
+39553b0f206d Quarentena        C:\inetpub\wwwroot\app\dado.dat                       Família conhecida: Multi_Ransomware_Akira_21842eb3                                                            
+
+
+Quarentena C:\inetpub\wwwroot\app\menu.aspx: {"Ok":true,"Mensagem":"Desfeita."}
+ProcessoSuspenso visor (5648): {"Ok":true,"Mensagem":"Desfeita."}
+Reforco SenhaVaziaSoLocal: {"Ok":true,"Mensagem":"Desfeita."}
+existe  C:\inetpub\wwwroot\app\menu.aspx
+visor.exe 5648: rodando (0 de 6 paradas)
+0
+depois de 100 s:
+existe  C:\inetpub\wwwroot\app\menu.aspx
+visor.exe 5648: rodando (0 de 5 paradas)
