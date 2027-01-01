@@ -1,0 +1,1 @@
+2027/01/01 02:28:41 Mais Detect SOC 0.4.1 ligado: máquinas na porta 9443, painel na porta 9444

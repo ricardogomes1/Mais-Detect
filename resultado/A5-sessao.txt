@@ -1,0 +1,17 @@
+[{"Tipo":"Sessao","Id":1,"Usuario":"runnervm4wwbs\\ricteste","Estado":"Ativa","Origem":"runnervm4wwbs, 127.0.0.1","Quando":"2027-01-01T02:38:12Z","Parada":""},{"Tipo":"Sessao","Id":2,"Usuario":"runnervm4wwbs\\runneradmin","Estado":"Ativa","Origem":"","Quando":"2027-01-01T02:24:17Z","Parada":""},{"Tipo":"Entrada","Id":0,"Usuario":"runnervm4wwbs\\ricteste","Estado":"Área de Trabalho Remota","Origem":"","Quando":"2027-01-01T02:38:00Z","Parada":""},{"Tipo":"Entrada","Id":0,"Usuario":"runnervm4wwbs\\runneradmin","Estado":"na própria máquina","Origem":"","Quando":"2027-01-01T02:24:16Z","Parada":""}]
+ SESSIONNAME       USERNAME                 ID  STATE   TYPE        DEVICE 
+ services                                    0  Disc                        
+ rdp-tcp#0         ricteste                  1  Active                      
+>console           runneradmin               2  Active                      
+ 31c5ce94259d4...                        65536  Listen                      
+ rdp-tcp                                 65537  Listen                      
+usuarios no pulso: 1
+[sessao] Feita em 17.5 s: Sessão de runnervm4wwbs\ricteste encerrada.
+ SESSIONNAME       USERNAME                 ID  STATE   TYPE        DEVICE 
+ services                                    0  Disc                        
+                                             1  Down                        
+>console           runneradmin               2  Active                      
+ 31c5ce94259d4...                        65536  Listen                      
+ rdp-tcp                                 65537  Listen                      
+
+(40 s)

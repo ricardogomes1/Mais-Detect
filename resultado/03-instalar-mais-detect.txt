@@ -1,0 +1,5 @@
+codigo 0
+sentinela rodando: True
+arquivos do SOC antes de ligar: 1
+
+(35 s)

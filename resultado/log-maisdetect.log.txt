@@ -1,0 +1,39 @@
+﻿[01/01 02:29:17] Motor iniciado. Verificação rápida a cada 5 min, completa a cada 15 min.
+[01/01 02:29:17] Iniciando verificação rápida...
+[01/01 02:29:28] [Alerta] Novo serviço instalado: Serviço 'Mellanox WinOF-2 Networking Driver': \SystemRoot\System32\drivers\mlx5.sys
+[01/01 02:29:28] [Alerta] Novo serviço instalado: Serviço 'KslD': system32\drivers\wd\KslD.sys
+[01/01 02:29:28] [Alerta] Conta criada: Conta 'ricteste' criada por 'runneradmin'.
+[01/01 02:29:28] Painel atualizado (23 KB).
+[01/01 02:29:28] Verificação concluída em 11s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:29:28] Iniciando verificação completa...
+[01/01 02:29:29] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:30:11] [Alerta] Regra 76: Entrada anônima, sem senha: Este Windows entra sozinho numa conta ao ligar, sem pedir senha (AutoAdminLogon).
+[01/01 02:30:11] [Alerta] Regra 74: Impedir programa de rodar na pasta temporária do site: Programas não rodam mais nas pastas temporárias do site: C:\Windows\Temp, C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp, C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp.
+[01/01 02:30:11] Painel atualizado (26 KB).
+[01/01 02:30:11] Verificação concluída em 43s. Pontuação 52 | críticos 1 | alertas 19
+[01/01 02:34:29] Iniciando verificação rápida...
+[01/01 02:34:31] [Critico] Regra 48: Exclusão nova no antivírus: Exclusão nova no antivírus Defender: pasta ou arquivo 'D:\'. O Defender deixa de olhar isso.
+[01/01 02:34:31] Painel atualizado (26 KB).
+[01/01 02:34:31] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:35:02] Iniciando verificação rápida...
+[01/01 02:35:04] [Alerta] Conta criada: Conta 'ricteste2' criada por 'runneradmin'.
+[01/01 02:35:04] Painel atualizado (27 KB).
+[01/01 02:35:04] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:35:34] Iniciando verificação rápida...
+[01/01 02:35:36] Painel atualizado (27 KB).
+[01/01 02:35:36] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:40:34] Iniciando verificação rápida...
+[01/01 02:40:40] [Alerta] Adicionado a grupo: 'runnervm4wwbs\ricteste' adicionado ao grupo 'Remote Desktop Users' por 'runneradmin'.
+[01/01 02:40:40] [Alerta] Proteção: ransomware: Renomeação em massa: 100 arquivos em 10 s (só alerta; confira se é o usuário renomeando arquivos)
+[01/01 02:40:40] [Critico] Limpeza de malware: Varredura terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. Abra a aba Limpeza para tratar.
+[01/01 02:40:40] Painel atualizado (29 KB).
+[01/01 02:40:40] Verificação concluída em 6s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:42:14] Iniciando verificação rápida...
+[01/01 02:42:16] [Alerta] Limpeza de malware: Limpeza terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. 4 itens que você desmarcou continuam na máquina.
+[01/01 02:42:16] Painel atualizado (30 KB).
+[01/01 02:42:16] Verificação concluída em 2s. Pontuação 54 | críticos 1 | alertas 18
+[01/01 02:47:14] Iniciando verificação completa...
+[01/01 02:47:15] Consultando o Windows Update (pode demorar alguns minutos)...
+[01/01 02:47:22] [Alerta] Limpeza de malware: Varredura terminada: 0 itens confirmados, 0 suspeitos e 0 arquivos criptografados. Parte da análise não terminou: não considere a máquina limpa.
+[01/01 02:47:22] Painel atualizado (31 KB).
+[01/01 02:47:22] Verificação concluída em 7s. Pontuação 54 | críticos 1 | alertas 18

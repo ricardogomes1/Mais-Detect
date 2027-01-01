@@ -1,0 +1,19 @@
+pelo SOC, nesta maquina que e o proprio SOC: [isolar] Falhou em 2.1 s: Esta é a máquina onde o SOC está instalado. Isolar cortaria o SOC de todas as outras.
+modulo em C:\Program Files\MaisDetect\protect\MaisDetect.Protect.psd1
+antes saida para a internet: True
+02:47:27 isolou ate 01/01/2027 03:47:26
+02:47:27 regras: 10
+02:47:27 publico ligado: True
+02:47:27 isolada saida para a internet: False
+02:47:27 conexao que ja existia: caiu
+02:47:39 no SOC: isolada 0 ao vivo True
+02:47:42 ordem com a maquina isolada: [listar] Feita em 2.7 s: 
+02:47:42 {"Ligado":true,"Aguardando":false,"RecusarAcoes":false,"Url":"https://172.29.48.1:9443","Cliente":"Teste","Codigo":"BNQJ-UM6T","UltimoOk":"2027-01-01T02:47:24.5403960+00:00","Erro":"","Isolada":"2027-01-01T03:47:26","IsoladaPor":"teste"}
+02:48:04 voltou sozinha em 21 s (prazo 15)
+depois saida para a internet: True
+publico ligado depois: False
+arquivo: False
+no SOC depois: 0
+arquivo no fim: False
+
+(171 s)

@@ -1,0 +1,59 @@
+[analise] Feita em 76.1 s: Varredura terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados.
+itens 13 nome 2027-01-01_023839
+
+ N Nivel      Categoria                         Pode Alvo                              
+ - -----      ---------                         ---- ----                              
+ 0 INFO       Tarefa agendada                  False \Mais Detect                      
+ 1 INFO       Tarefa agendada                  False \MaisDetect\Protecao sentinela    
+ 2 CONFIRMADO Exclusao no Defender              True C:\                               
+ 3 CONFIRMADO Exclusao no Defender              True C:\Users\Public\Downloads         
+ 4 CONFIRMADO Exclusao no Defender              True D:\                               
+ 5 SUSPEITO   Defesa desligada                  True Protecao em tempo real do Defender
+ 6 SUSPEITO   Defesa desligada                  True Recuperacao do Windows            
+ 7 INFO       Log de seguranca apagado         False 12/14/2026 02:12:30               
+ 8 INFO       Conta criada nos ultimos 30 dias False ricteste2                         
+ 9 INFO       Conta criada nos ultimos 30 dias False ricteste                          
+10 INFO       Administrador local              False runnervm4wwbs\installer           
+11 INFO       Administrador local              False runnervm4wwbs\runneradmin         
+12 INFO       Acesso remoto (RDP)              False ligado                            
+
+
+
+--- C:\ProgramData\MaisDetect\limpeza\saida-varrer-erro.txt
+--- C:\ProgramData\MaisDetect\limpeza\saida-varrer.txt
+[02:39:30] Analisando WMI
+[02:39:30] Analisando pastas de inicializacao e perfis do PowerShell
+[02:39:30] Analisando persistencias menos comuns (COM, LSA, impressao, BITS, registro sem arquivo)
+[02:39:30] Analisando defesas do Windows
+[02:39:31] CONFIRMADO Exclusao no Defender: C:\ (esconde do antivirus uma area usada por malware)
+[02:39:31] CONFIRMADO Exclusao no Defender: C:\Users\Public\Downloads (esconde do antivirus uma area usada por malware)
+[02:39:31] CONFIRMADO Exclusao no Defender: D:\ (esconde do antivirus uma area usada por malware)
+[02:39:31] SUSPEITO   Defesa desligada: Protecao em tempo real do Defender (desligada)
+[02:39:31] SUSPEITO   Defesa desligada: Recuperacao do Windows (desligada na inicializacao)
+[02:39:32] Reconstruindo o historico do ataque
+[02:39:45] Fim. 3 confirmado(s), 2 suspeito(s), 0 criptografado(s), 0 recuperado(s).
+[02:39:45] Relatorio: C:\ProgramData\MaisDetect\limpeza\2027-01-01_023839\relatorio.html
+--- C:\ProgramData\MaisDetect\limpeza\2027-01-01_023839\pastas-nao-lidas.txt
+--- C:\ProgramData\MaisDetect\limpeza\2027-01-01_023839\registro.log
+2027-01-01T02:39:30 Analisando WMI
+2027-01-01T02:39:30 Analisando pastas de inicializacao e perfis do PowerShell
+2027-01-01T02:39:30 Analisando persistencias menos comuns (COM, LSA, impressao, BITS, registro sem arquivo)
+2027-01-01T02:39:30 Analisando defesas do Windows
+2027-01-01T02:39:31 CONFIRMADO Exclusao no Defender: C:\ (esconde do antivirus uma area usada por malware)
+2027-01-01T02:39:31 CONFIRMADO Exclusao no Defender: C:\Users\Public\Downloads (esconde do antivirus uma area usada por malware)
+2027-01-01T02:39:31 CONFIRMADO Exclusao no Defender: D:\ (esconde do antivirus uma area usada por malware)
+2027-01-01T02:39:31 SUSPEITO   Defesa desligada: Protecao em tempo real do Defender (desligada)
+2027-01-01T02:39:31 SUSPEITO   Defesa desligada: Recuperacao do Windows (desligada na inicializacao)
+2027-01-01T02:39:32 Reconstruindo o historico do ataque
+2027-01-01T02:39:45 Fim. 3 confirmado(s), 2 suspeito(s), 0 criptografado(s), 0 recuperado(s).
+2027-01-01T02:39:45 Relatorio: C:\ProgramData\MaisDetect\limpeza\2027-01-01_023839\relatorio.html
+
+[limpeza] Feita em 149.6 s: Limpeza terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. 4 itens que você desmarcou continuam na máquina.
+{"N":3,"Nivel":"CONFIRMADO","Categoria":"Exclusao no Defender","Alvo":"C:\\Users\\Public\\Downloads","Motivo":"esconde do antivirus uma area usada por malware","Pode":true,"Resultado":"removida"}
+exclusoes depois: C:\, D:\
+Limpeza terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. 4 itens que você desmarcou continuam na máquina.
+[analise] Andamento em 25.5 s: Análise em andamento, 6.134 arquivos vistos. Varrendo C:\
+[pararanalise] Feita em 4.7 s: A análise está parando.
+analise parada: Feita Varredura terminada: 0 itens confirmados, 0 suspeitos e 0 arquivos criptografados. Parte da análise não terminou: não considere a máquina limpa.
+
+(311 s)

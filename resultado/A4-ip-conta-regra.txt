@@ -1,0 +1,28 @@
+[bloquearip] Feita em 3.7 s: IP 203.0.113.77 bloqueado, até 02/01 02:33.
+[bloquearip] Falhou em 2.1 s: O IP 172.29.48.1 é desta própria máquina.
+[listar] Feita em 2.1 s: 
+{"Ip":"203.0.113.77","Lista":false,"Motivo":"teste em Windows (pedido por SOC: ricardo)","Quando":"2027-01-01T02:33:32Z","Ate":"2027-01-02T02:33:32Z"}
+firewall: 1 regra(s)
+[desbloquearip] Feita em 3.1 s: IP 203.0.113.77 desbloqueado.
+firewall depois: 0
+[conta] Feita em 2.7 s: Conta ricteste2 desativada.
+ativa: False
+[conta] Feita em 2.6 s: Conta ricteste2 ativada.
+ativa: True
+[conta] Falhou em 2.1 s: Não existe a conta local 'naoexiste' nesta máquina. Conta de domínio se desativa no controlador de domínio.
+regras antes: AAAAAAAAOOAOAAAAOOOAAAAAAAAAAAAAOOOAAAOOAOOOAAOAOAAOOOAOOOOAOOOOAAOOOAAAAAAAAAAAAAOOOOAOOAAOOOAAAAOAOOOOOOOAAAAAAAAAA
+[regra] Feita em 2.1 s: Regra 47 em 'Desligado'. Vale em até 30 segundos.
+regras depois: AAAAAAAAOOAOAAAAOOOAAAAAAAAAAAAAOOOAAAOOAOOOAADAOAAOOOAOOOOAOOOOAAOOOAAAAAAAAAAAAAOOOOAOOAAOOOAAAAOAOOOOOOOAAAAAAAAAA
+[logs] Feita em 2.6 s: 
+logs: 19
+[evidencias] Feita em 10.6 s: Evidências coletadas: programas, conexões, logins, inicialização, tarefas e os últimos registros.
+Quando: 1 2027-01-01T02:37:48Z
+Maquina: 1 runnervm4wwbs
+Programas: 137 
+Conexoes: 50 
+Logins: 2 
+Inicializacao: 2 
+Tarefas: 6 
+Registros: 38 
+
+(289 s)

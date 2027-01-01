@@ -1,0 +1,38 @@
+recusar: [0.1 s] {"Ok":true,"Mensagem":"A equipe do SOC não consegue mais agir nesta máquina. As informações continuam sendo enviadas."}
+[evidencias] RECUSADO: {"Erro":"Esta máquina não aceita ações do SOC. Para liberar, ligue a opção na aba Sistema do Mais Detect dela."}
+
+aceitar: [0 s] {"Ok":true,"Mensagem":"A equipe do SOC já pode agir nesta máquina, sempre com motivo e código do celular."}
+janela: True
+clicou: Sistema
+[reiniciar] Feita em 2.2 s: A máquina avisou os usuários e reinicia em 1 minuto.
+cancelar o reinicio: 0
+MaisDetectReserva 80 MB, cpu 0.1 s
+MaisDetectSOC 77 MB, cpu 4 s
+
+Titulo                                          Estado Texto                                                                                                                                           
+------                                          ------ -----                                                                                                                                           
+Reiniciar                                       Feita  A máquina avisou os usuários e reinicia em 1 minuto.                                                                                            
+Parar análise                                   Feita  A análise está parando.                                                                                                                         
+Iniciar análise: completa                       Feita  Varredura terminada: 0 itens confirmados, 0 suspeitos e 0 arquivos criptografados. Parte da análise não terminou: não considere a máquina limpa.
+Iniciar limpeza: 1 item                         Feita  Limpeza terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados. 4 itens que você desmarcou continuam na máquina.               
+Iniciar análise: rápida                         Feita  Varredura terminada: 3 itens confirmados, 2 suspeitos e 0 arquivos criptografados.                                                              
+Derrubar sessão: runnervm4wwbs\ricteste         Feita  Sessão de runnervm4wwbs\ricteste encerrada.                                                                                                     
+Coletar evidências                              Feita  Evidências coletadas: programas, conexões, logins, inicialização, tarefas e os últimos registros.                                               
+Mudar regra: regra 47 para Desligado            Feita  Regra 47 em 'Desligado'. Vale em até 30 segundos.                                                                                               
+Desativar conta: naoexiste                      Falhou Não existe a conta local 'naoexiste' nesta máquina. Conta de domínio se desativa no controlador de domínio.                                     
+Reativar conta: ricteste2                       Feita  Conta ricteste2 ativada.                                                                                                                        
+Desativar conta: ricteste2                      Feita  Conta ricteste2 desativada.                                                                                                                     
+Desbloquear IP: 203.0.113.77                    Feita  IP 203.0.113.77 desbloqueado.                                                                                                                   
+Bloquear IP: 172.29.48.1                        Falhou O IP 172.29.48.1 é desta própria máquina.                                                                                                       
+Bloquear IP: 203.0.113.77                       Feita  IP 203.0.113.77 bloqueado, até 02/01 02:33.                                                                                                     
+Excluir aplicativo: Mozilla Firefox (x64 en-US) Feita  Mozilla Firefox (x64 en-US) foi desinstalado.                                                                                                   
+Excluir aplicativo: 7-Zip 26.06 (x64)           Feita  7-Zip 26.06 (x64) foi desinstalado.                                                                                                             
+Excluir aplicativo: Node.js                     Feita  Node.js foi desinstalado.                                                                                                                       
+Encerrar programa: PING.exe                     Feita  PING.exe já não estava rodando.                                                                                                                 
+Encerrar programa: lsass.exe                    Falhou lsass.exe é parte do Windows. Encerrar derrubaria a máquina.                                                                                    
+Encerrar programa: PING.exe                     Feita  PING.exe encerrado (processo 6224).                                                                                                             
+
+
+
+
+(150 s)

@@ -1,0 +1,6 @@
+2027-01-01T02:42:26 LimpaMaquina 2.1 em runnervm4wwbs. Modo: varredura, nada sera alterado
+2027-01-01T02:42:26 Varrendo C:\
+2027-01-01T02:42:52 A varredura foi interrompida no painel. O resultado esta incompleto.
+2027-01-01T02:43:41 Fim. 0 confirmado(s), 0 suspeito(s), 0 criptografado(s), 0 recuperado(s).
+2027-01-01T02:43:41 Relatorio: C:\ProgramData\MaisDetect\limpeza\2027-01-01_024225\relatorio.html
+2027-01-01T02:43:41 ATENCAO: parte da analise nao terminou. Nao considere a maquina limpa. Veja os avisos no relatorio.

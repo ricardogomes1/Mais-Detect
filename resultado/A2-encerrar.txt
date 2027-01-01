@@ -1,0 +1,10 @@
+[listar] Feita em 8 s: 
+{"Pid":6224,"Nome":"PING.exe","Descricao":"TCP/IP Ping Command","Fabricante":"Microsoft Corporation","Caminho":"C:\\Windows\\system32\\PING.EXE","Usuario":"runneradmin","Sessao":2,"Cpu":0,"MB":5,"Inicio":"639343674774438495","Situacao":"Conhecido","Fixo":false}
+[encerrar] Feita em 4.8 s: PING.exe encerrado (processo 6224).
+saiu: True
+[listar] Feita em 7 s: 
+lsass fixo: True
+[encerrar] Falhou em 2.7 s: lsass.exe é parte do Windows. Encerrar derrubaria a máquina.
+[encerrar] Feita em 2.7 s: PING.exe já não estava rodando.
+
+(27 s)
