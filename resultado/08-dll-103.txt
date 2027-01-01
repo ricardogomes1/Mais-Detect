@@ -1,0 +1,4 @@
+Valid
+abriu 2672
+em 5 s:
+2027-01-01T01:19:36.6605669+00:00 | R103 | Regra | Critico | Avisou | O bom.exe tem assinatura válida, mas carrega uma DLL trocada ao lado dele: C:\TesteLado\profapi.dll (usuário runnervm8z2it\runneradmin). A DLL usa o nome de uma do Windows e não tem assinatura. Programa: C:\TesteLado\bom.exe.

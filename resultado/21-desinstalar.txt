@@ -1,0 +1,53 @@
+terminou: True
+Prote‡ao autom tica removida (6 a‡oes desfeitas).
+Sobraram arquivos em C:\Program Files\MaisDetect (nada mais roda deles). Pode apagar essa pasta.
+Mais Detect desinstalado. Os dados e o hist¢rico continuam em C:\ProgramData\MaisDetect
+Corre‡oes aplicadas e portas fechadas pelo painel continuam valendo (desfa‡a pelo painel antes, se quiser).
+nomes: 0
+C:\inetpub\wwwroot\app\uploads BUILTIN\IIS_IUSRS:(I)(RX)
+                               BUILTIN\IIS_IUSRS:(I)(OI)(CI)(IO)(GR,GE)
+                               NT SERVICE\TrustedInstaller:(I)(F)
+                               NT SERVICE\TrustedInstaller:(I)(OI)(CI)(IO)(F)
+                               NT AUTHORITY\SYSTEM:(I)(F)
+                               NT AUTHORITY\SYSTEM:(I)(OI)(CI)(IO)(F)
+                               BUILTIN\Administrators:(I)(F)
+                               BUILTIN\Administrators:(I)(OI)(CI)(IO)(F)
+                               BUILTIN\Users:(I)(RX)
+                               BUILTIN\Users:(I)(OI)(CI)(IO)(GR,GE)
+                               CREATOR OWNER:(I)(OI)(CI)(IO)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\Users\Public\Documents BUILTIN\Administrators:(I)(OI)(CI)(F)
+                          NT AUTHORITY\SYSTEM:(I)(F)
+                          CREATOR OWNER:(I)(OI)(CI)(IO)(F)
+                          NT AUTHORITY\SYSTEM:(I)(OI)(CI)(IO)(F)
+                          NT AUTHORITY\INTERACTIVE:(I)(OI)(CI)(M,DC)
+                          NT AUTHORITY\SERVICE:(I)(OI)(CI)(M,DC)
+                          NT AUTHORITY\BATCH:(I)(OI)(CI)(M,DC)
+
+Successfully processed 1 files; Failed processing 0 files
+sombras: 2
+
+Name                  
+----                  
+guarda                
+nativo                
+quarentena            
+registros             
+relatorios            
+alertas-portas.json   
+arquivos-cifrados.json
+auto.log              
+config.json           
+estado.json           
+eventos.json          
+historico.json        
+instalacao.log        
+instalacao.trava      
+iscas-discos.json     
+journal.json          
+liberados.json        
+maisdetect.log        
+protect-alertas.jsonl 
+
+

@@ -1,0 +1,42 @@
+antes: 2026-12-22
+
+Name                       Length
+----                       ------
+atualizado-em.txt              10
+drivers-maliciosos.txt      20735
+drivers-vulneraveis.txt    124670
+extensoes-ransomware.txt    44548
+indicadores.json             7670
+LICENCA-loldrivers.txt      11357
+Motor.cs                    39316
+arquivos.yar              3721224
+LICENCA-elastic.txt          3860
+LICENCA-reversinglabs.txt    1056
+memoria.yar                720835
+
+
+codigo 0 em 15 s
+Baixando reversinglabs/reversinglabs-yara-rules
+Baixando elastic/protections-artifacts
+Baixando magicsword-io/loldrivers
+Baixando dannyroemhild/ransomware-fileext-list
+Pronto: 1501 regras de arquivo (681 familias), 685 de memoria, 5152 extensoes.
+depois: 2027-01-01
+
+Name                       Length
+----                       ------
+atualizado-em.txt              10
+drivers-maliciosos.txt      21054
+drivers-vulneraveis.txt    126588
+extensoes-ransomware.txt    49702
+indicadores.json             7670
+LICENCA-loldrivers.txt      11357
+Motor.cs                    39316
+arquivos.yar              3732017
+LICENCA-elastic.txt          3860
+LICENCA-reversinglabs.txt    1056
+memoria.yar                731620
+
+
+== a propria atualizacao foi acusada?
+2027-01-01T01:29:25.0209741+00:00 | R115 | Regra | Critico | Retirou | Arquivo já retirado de outra máquina apareceu aqui: C:\md\vacina.exe. É igual ao que o Mais Detect retirou em SRV-OUTRO (ruim.exe). Foi retirado; para devolver, use Desfazer na aba Correções.

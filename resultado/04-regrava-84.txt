@@ -1,0 +1,5 @@
+em 161 s:
+2027-01-01T01:14:28.7886558+00:00 | R84 | Regra | Critico | Pausou o programa | O regrava.exe está lendo e regravando muitos arquivos (345 MB no último minuto, 21 pastas mudando). É o jeito de um ransomware. Programa sem assinatura: C:\md\regrava.exe. Pastas: c:\dados\p10 ; c:\dados\p1 ; c:\dados\p20 ; c:\dados\p13. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+regrava.exe 3364: PAUSADO
+== copia grande nao conta
+2027-01-01T01:14:28.7886558+00:00 | R84 | Regra | Critico | Pausou o programa | O regrava.exe está lendo e regravando muitos arquivos (345 MB no último minuto, 21 pastas mudando). É o jeito de um ransomware. Programa sem assinatura: C:\md\regrava.exe. Pastas: c:\dados\p10 ; c:\dados\p1 ; c:\dados\p20 ; c:\dados\p13. O programa foi pausado; para liberar, use Desfazer na aba Correções.

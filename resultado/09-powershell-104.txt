@@ -1,0 +1,6 @@
+em 5 s:
+2027-01-01T01:19:41.7789610+00:00 | R104 | Regra | Critico | Pausou o programa | Um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco (usuário runnervm8z2it\runneradmin). Origem: C:\md\carrega.ps1. Processo 8032. O programa foi pausado; para liberar, use Desfazer na aba Correções.
+powershell.exe 8032: PAUSADO
+eventos 4104: 
+Warning 7056 Creating Scriptblock text (1 of 1):
+{ $t = Get-Date; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\md\dorme.exe')); [IO.File]::WriteAllText('C:\md

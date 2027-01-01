@@ -1,0 +1,39 @@
+
+Id           Tipo              Alvo                                         Motivo                                                                                                      
+--           ----              ----                                         ------                                                                                                      
+4b8cf0dc49c0 Reforco           LinhaComandoNoEvento                         Sem isso não dá para diferenciar "vssadmin list" de "vssadmin delete shadows".                              
+7a6d8fba13af Canario           6 arquivos-isca                              Detecção de ransomware por arquivos-isca                                                                    
+c76a3c4486c8 TarefaAgendada    \MaisDetect\Protecao forca bruta             Modo automático de força bruta a cada 5 min                                                                 
+28cfd978e18b TarefaAgendada    \MaisDetect\Protecao sentinela               Sentinela: monitor contínuo de força bruta e criptografia em massa                                          
+8874887b12f6 Reforco           AnonimoForaDeTodos                           Quem entra sem senha deixa de ter acesso ao que é liberado para Todos.                                      
+7927fa58985b Reforco           SenhaVaziaSoLocal                            Conta com senha vazia só entra no próprio teclado do servidor.                                              
+055b1d923987 ProcessoSuspenso  regrava (3364)                               Regra 84: o regrava.exe está lendo e regravando muitos arquivos (345 MB no último minuto, 21 pastas mudando)
+6e2e82a045bf Reforco           RegraFirewall: TesteCorta                    [auto] Regra 86: o Firewall cortava a rede do antivírus                                                     
+347afd8c05a2 ProcessoSuspenso  powershell (8032)                            Regra 104: um comando do PowerShell carrega um programa direto na memória, sem passar pelo disco            
+97c9b4d73c05 Reforco           Área de Trabalho Remota: Shadow              [auto] Regra 105: acesso remoto liberado por comando escondido                                              
+ac339860f9ee ItemInicializacao Código no registro: HKLM:\SOFTWARE\TesteMD\v Regra 102: um programa em Base64 guardado no registro                                                       
+61aa55d84488 ProcessoSuspenso  guarda (7320)                                Regra 114: família de malware conhecida na memória do guarda.exe (7320)                                     
+39aaf604d627 Quarentena        C:\md\vacina.exe                             Vacina: retirado antes em SRV-OUTRO                                                                         
+41e30809bea2 ItemInicializacao Serviço trocado: MdColetor                   Regra 101: o arquivo novo não tem assinatura válida                                                         
+1a9a5da9e7c6 ItemInicializacao Serviço trocado: MdPCSIS                     Regra 101: o arquivo novo não tem assinatura válida                                                         
+
+
+desfaz Reforco RegraFirewall: TesteCorta: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz Reforco Área de Trabalho Remota: Shadow: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao Código no registro: HKLM:\SOFTWARE\TesteMD\v: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz Quarentena C:\md\vacina.exe: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao Serviço trocado: MdColetor: {"Ok":true,"Mensagem":"Desfeita."}
+desfaz ItemInicializacao Serviço trocado: MdPCSIS: {"Ok":true,"Mensagem":"Desfeita."}
+
+
+Enabled : True
+
+
+
+servico C:\md\outro.exe
+registro 6006
+Shadow 2
+existe  C:\md\vacina.exe
+== nao volta a tirar depois do Desfazer
+existe  C:\md\vacina.exe
+servico C:\md\outro.exe

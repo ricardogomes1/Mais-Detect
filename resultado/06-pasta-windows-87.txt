@@ -1,0 +1,3 @@
+em 182 s:
+2027-01-01T01:18:29.5875301+00:00 | R87 | Regra | Info | Só registrou | Programa sem assinatura apareceu na pasta do Windows: C:\Windows\Temp\ab12.exe.
+2027-01-01T01:18:29.5745253+00:00 | R87 | Regra | Info | Só registrou | Programa sem assinatura apareceu na pasta do Windows: C:\Windows\ab13.exe.
