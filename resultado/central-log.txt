@@ -1,0 +1,47 @@
+2027-01-01 02:28:58 Mais Detect Central 0.5.0 ouvindo em http://localhost:8800/ e https://+:8443/ (0 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2027-01-01 02:29:08 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:29:10 Login de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:29:20 Mais Detect Central 0.5.0 ouvindo em http://localhost:8800/ e https://+:8443/ (0 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2027-01-01 02:29:29 Login de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:29:34 Mais Detect Central 0.5.0 ouvindo em http://localhost:8800/ e https://+:8443/ (0 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2027-01-01 02:29:42 Login de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:29:57 Mais Detect Central 0.5.0 ouvindo em http://localhost:8800/ e https://+:8443/ (0 cliente(s), 0 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2027-01-01 02:30:04 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:30:05 Login de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:30:25 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-1003
+2027-01-01 02:30:26 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-1003
+2027-01-01 02:30:27 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-1003
+2027-01-01 02:30:28 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-1003
+2027-01-01 02:30:29 Login falhou de S-1-5-21-1415638094-3867127699-1520483032-1003
+2027-01-01 02:30:30 Login de S-1-5-21-1415638094-3867127699-1520483032-500
+2027-01-01 02:30:31 Cliente criado: Padaria (padaria)
+2027-01-01 02:30:31 Coleta recusada (token inválido) de ::1
+2027-01-01 02:30:31 Cliente de análise Linux gerado para Padaria (padaria), token …-XY4
+2027-01-01 02:30:32 Troca recusada (token inválido) de ::1
+2027-01-01 02:30:32 Cliente criado: Vizinho (vizinho)
+2027-01-01 02:30:39 [Erro] POST /api/login: O envio demorou demais.
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:33 Envio de Padaria (::1) demorou demais e foi cortado
+2027-01-01 02:32:46 Cliente criado: Segundo (segundo)
+2027-01-01 02:32:49 [Erro] Lendo C:\ProgramData\MaisDetectCentral\clientes.json: Invalid object passed in, ':' or '}' expected. (7): [{"Id":
+2027-01-01 02:32:49 [Aviso] Lista de clientes recuperada da cópia (3 cliente(s)).
+2027-01-01 02:32:49 Mais Detect Central 0.5.0 ouvindo em http://localhost:8800/ e https://+:8443/ (3 cliente(s), 4 máquina(s)). Dados: C:\ProgramData\MaisDetectCentral
+2027-01-01 02:32:51 Login de S-1-5-21-1415638094-3867127699-1520483032-500

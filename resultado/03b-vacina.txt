@@ -1,0 +1,8 @@
+﻿origem: 200 {"Ok":true,"Serie":"65146643eb204ca6a2cfd0f111125f8a","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[],"Vacinas":[],"VacinaMarca":"673fa0a2c12cd3958d14ffb4a99be05dcf359297905365174b86e0b81f26108e"}
+outra maquina: 200 {"Ok":true,"Serie":"65146643eb204ca6a2cfd0f111125f8a","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[],"Vacinas":[{"Sha":"abababababababababababababababababababababababababababababababab","Tamanho":90000,"Nome":"wa2b4e.exe","Maquina":"V1"}],"VacinaMarca":"ed612d40cded39faf1c6cf15e47a6023e1f1cc4461dd0dc5706f2058317804ef"}
+sem mudanca: 200 {"Ok":true,"Serie":"65146643eb204ca6a2cfd0f111125f8a","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[]}
+outro cliente: 200 {"Ok":true,"Serie":"c0a03f72f1ee4cc89bb29c8ab34118ff","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[],"Vacinas":[],"VacinaMarca":"673fa0a2c12cd3958d14ffb4a99be05dcf359297905365174b86e0b81f26108e"}
+origem liberou: 200 {"Ok":true,"Serie":"65146643eb204ca6a2cfd0f111125f8a","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[],"Vacinas":[],"VacinaMarca":"673fa0a2c12cd3958d14ffb4a99be05dcf359297905365174b86e0b81f26108e"}
+outra maquina depois: 200 {"Ok":true,"Serie":"65146643eb204ca6a2cfd0f111125f8a","Cursor":0,"Bloquear":[],"Liberar":[],"Avisos":[],"Vacinas":[],"VacinaMarca":"673fa0a2c12cd3958d14ffb4a99be05dcf359297905365174b86e0b81f26108e"}
+
+(0 s)

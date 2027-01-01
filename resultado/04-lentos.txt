@@ -1,0 +1,7 @@
+﻿com 25 envios parados: 200 ok 0.5.0 em 16 ms
+outra maquina: 200 {"Ok":true,"Cliente":"Padaria"}
+com login parado: 200 ok 0.5.0 em 4060 ms
+depois de 2 min: 200 {"Ok":true,"Cliente":"Padaria"}
+depois de fechar: 200 ok 0.5.0
+
+(134 s)
