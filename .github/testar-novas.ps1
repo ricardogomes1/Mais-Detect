@@ -4,6 +4,7 @@ $raiz = (Get-Location).Path
 try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch {}
 $s = Join-Path $raiz 'saida'; $sv = Join-Path $s 'telas'; New-Item -ItemType Directory $sv -Force | Out-Null
 # Grava linha a linha: se um passo travar, da para ver onde
+$ProgressPreference = 'SilentlyContinue'
 function Nota($n, $b) { $f = Join-Path $s "$n.txt"; Write-Host "== $n"; [IO.File]::WriteAllText($f, ''); try { & $b 2>&1 | Out-String -Width 400 -Stream | ForEach-Object { [IO.File]::AppendAllText($f, "$_`r`n"); Write-Host $_ } } catch { [IO.File]::AppendAllText($f, "ERRO: $_"); Write-Host "ERRO: $_" } }
 function Abrir-Direto($exe, $arg = '') { $i = New-Object Diagnostics.ProcessStartInfo $exe, $arg; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; return [Diagnostics.Process]::Start($i) }
 $U = 'http://localhost:8787'
@@ -129,6 +130,7 @@ Nota '14-some' { $t = Get-Date
   Start-Process C:\md\tarefeiro.exe -WindowStyle Hidden; Start-Sleep 420
   foreach ($v in 1, 2) { "abre o gerenciador $v"; $p = Start-Process Taskmgr.exe -PassThru; Start-Sleep 20; Get-Process Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 150; Regra 91 $t }
   Espera 91 $t 60; Pausado '*tarefeiro*' }
+Nota '14b-painel-cpu-cheia' { "cpu: $((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average)"; foreach ($i in 1..6) { foreach ($r in 'api/status', 'api/logs?Quantos=500', 'api/regras') { $r0 = Get-Date; try { $null = Le $r; $x = 'ok' } catch { $x = "ERRO $_" }; "$r $([Math]::Round(((Get-Date) - $r0).TotalSeconds, 1)) s $x" } } }
 Nota '15-demorados' { Regra (90, 98) $t0Novas; Pausado '*EncodedCommand*'; Pausado '*rotina-cpu*'; schtasks /query /tn TesteInvisivel /fo list; Get-ScheduledTask Teste* | Format-Table TaskName, State; Regra 110 $t0Novas; Tem 'C:\ProgramData\TesteFam\novo.exe'; Tem 'C:\ProgramData\TesteFam\bom.exe' }
 Nota '16-desfazer' { $a = Acoes; $a | Format-Table Id, Tipo, Alvo, Motivo -AutoSize
   foreach ($q in @($a | Where-Object { $_.Tipo -eq 'ItemInicializacao' }) + @($a | Where-Object { $_.Alvo -like '*TesteFam*' })) { "desfaz $($q.Tipo) $($q.Alvo): $(Manda 'api/desfazer' @{ Id = $q.Id } 'teste' | ConvertTo-Json -Compress)" }

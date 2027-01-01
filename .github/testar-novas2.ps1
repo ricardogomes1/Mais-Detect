@@ -4,6 +4,7 @@ $raiz = (Get-Location).Path
 try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch {}
 $s = Join-Path $raiz 'saida'; $sv = Join-Path $s 'telas'; New-Item -ItemType Directory $sv -Force | Out-Null
 # Grava linha a linha: se um passo travar, da para ver onde
+$ProgressPreference = 'SilentlyContinue'
 function Nota($n, $b) { $f = Join-Path $s "$n.txt"; Write-Host "== $n"; [IO.File]::WriteAllText($f, ''); try { & $b 2>&1 | Out-String -Width 400 -Stream | ForEach-Object { [IO.File]::AppendAllText($f, "$_`r`n"); Write-Host $_ } } catch { [IO.File]::AppendAllText($f, "ERRO: $_"); Write-Host "ERRO: $_" } }
 function Abrir-Direto($exe, $arg = '') { $i = New-Object Diagnostics.ProcessStartInfo $exe, $arg; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; return [Diagnostics.Process]::Start($i) }
 $U = 'http://localhost:8787'
@@ -132,7 +133,7 @@ Nota '12-prepara-reinicio' { $t = Get-Date
   Start-Sleep 60; $t2 = Get-Date; Start-Process C:\md\7z.exe 'a -psegredo123 C:\md\saida.7z C:\Dados' -WindowStyle Hidden; Copy-Item C:\md\terceiro.exe C:\md\nuncavisto.exe; Start-Process C:\md\nuncavisto.exe -WindowStyle Hidden
   Espera (88, 107) $t2 60; Start-Sleep 120; Regra (85, 88, 102, 107) $t; Get-ItemProperty 'HKLM:\SOFTWARE\TesteMD' | Format-List v; "TesteMD2: $((Get-ItemProperty 'HKLM:\SOFTWARE\TesteMD2').so.Length)"; "senha vazou no aviso: $([bool]((Regra 88 $t) -match 'segredo123'))" }
 Nota '13-memoria-114' { $t = Get-Date; while ((Get-Date).Minute -gt 50) { Start-Sleep 20 }; $h = (Get-Date).Hour; Manda 'api/regras' @{ HoraMemoria = $h } 'errada' | ConvertTo-Json -Compress; Manda 'api/regras' @{ HoraMemoria = 33 } 'teste' | ConvertTo-Json -Compress; Start-Process C:\md\guarda.exe -WindowStyle Hidden; Copy-Item C:\md\guarda.exe C:\md\guarda2.exe
-  Manda 'api/regras' @{ HoraMemoria = $h } 'teste' | ConvertTo-Json -Compress; "hora: $((Le 'api/regras').HoraMemoria)"; Espera 114 $t 700; Pausado '*guarda.exe*'; Start-Sleep 20; Le 'api/regras' | ForEach-Object { $_.Regras } | Where-Object { $_.Id -ge 114 } | ForEach-Object { "$($_.Id) $($_.Nota)" } }
+  Manda 'api/regras' @{ HoraMemoria = $h } 'teste' | ConvertTo-Json -Compress; "hora: $((Le 'api/regras').HoraMemoria)"; Espera 114 $t 700; Start-Sleep 200; Pausado '*guarda.exe*'; "pausas da guarda: $(@(Acoes | Where-Object { $_.Alvo -like 'guarda*' }).Count)"; Le 'api/regras' | ForEach-Object { $_.Regras } | Where-Object { $_.Id -ge 114 } | ForEach-Object { "$($_.Id) $($_.Nota)" } }
 Nota '14-vacina-115' { $t = Get-Date; Copy-Item C:\md\vacina.exe C:\Users\Public\Documents\vac.bin -Force; $i = Get-Item C:\md\vacina.exe
   $o = @{ Marca = 'teste'; Itens = @(@{ Sha = (Get-FileHash C:\md\vacina.exe).Hash.ToLower(); Tamanho = $i.Length; Nome = 'ruim.exe'; Maquina = 'SRV-OUTRO' }) } | ConvertTo-Json -Depth 4 -Compress; [IO.File]::WriteAllText("$d\registros\vacinas.json", $o)
   Start-Process C:\md\vacina.exe -WindowStyle Hidden; Espera 115 $t 60; Tem C:\md\vacina.exe; Copy-Item C:\md\dorme.exe C:\ProgramData\inocente.exe; "retirados: "; & (Get-Module MaisDetect.Protect) { Get-MDOwnVaccine } | Format-Table }

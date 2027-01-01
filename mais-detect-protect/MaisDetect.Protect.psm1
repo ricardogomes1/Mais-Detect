@@ -3101,6 +3101,17 @@ function Test-MDOwnCommand([string]$Programa, [string]$Linha) {
     return ($Linha -match "(?i)^\S+\s+(-(NoProfile|NonInteractive)\s+|-WindowStyle\s+Hidden\s+|-ExecutionPolicy\s+Bypass\s+)*(-File\s+`"?$pf(MaisDetect|MaisDetect\.Janela|limpeza\\(LimpaMaquina|Atualizar))\.ps1`"?(\s|$)|-Command\s+`"?Import-Module\s+'${pd}MaisDetect\.Protect\.psd1';\s*[\w-]+(\s*\|\s*Out-Null)?\s*`"?\s*$)")
 }
 
+function Test-MDAlreadyPaused([int]$ProcessId, [object]$Processo) {
+    # O Windows conta as pausas: pausar duas vezes pediria dois Desfazer. Já pausado por nós e ainda parado = nada a fazer.
+    try {
+        $fios = @($Processo.Threads | Where-Object { $_ })
+        if ($fios.Count -eq 0 -or @($fios | Where-Object { [string]$_.ThreadState -ne 'Wait' -or [string]$_.WaitReason -ne 'Suspended' }).Count -gt 0) { return $false }
+        $t = 0; try { $t = $Processo.StartTime.Ticks } catch { }
+        foreach ($a in @(Get-MDAction -Status Ativa | Where-Object { $_.Tipo -eq 'ProcessoSuspenso' })) { if ([int]$a.Desfazer.Pid -eq $ProcessId -and [long]$a.Desfazer.InicioTicks -eq $t) { return $true } }
+    } catch { }
+    return $false
+}
+
 function Suspend-MDProcess {
     <#
     .SYNOPSIS
@@ -3114,6 +3125,7 @@ function Suspend-MDProcess {
     if (-not $proc) { Write-Warning "Processo $ProcessId não existe mais."; return }
     if (Test-MDProtectedProcess $proc) { Write-Warning "Processo $($proc.ProcessName) ($ProcessId) é protegido; não será suspenso."; return }
     if (Test-MDOwnEngine $ProcessId) { Write-MDLog "Não pausei o próprio Mais Detect ($ProcessId). Motivo que ia pausar: $Motivo"; return }
+    if (Test-MDAlreadyPaused -ProcessId $ProcessId -Processo $proc) { return }
     $caminho = ''
     try { $caminho = $proc.Path } catch { $caminho = '' }
     $inicio = 0

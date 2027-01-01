@@ -5918,7 +5918,7 @@ function Complete-Consultas {
         try { $c.PS.Dispose() } catch {}
         $json = ''
         try { $json = & $c.Montar $pre } catch { $json = ConvertTo-Json -Compress -InputObject @{ Ok = $false; Disponivel = $false; Motivo = "$($_.Exception.Message)"; Mensagem = "$($_.Exception.Message)" } }
-        foreach ($x in $c.Ctxs) { try { Send-Resposta $x 200 'application/json; charset=utf-8' $json } catch { try { $x.Response.Abort() } catch {} } }
+        foreach ($x in $c.Ctxs) { try { Send-Resposta $x 200 'application/json; charset=utf-8' $json } catch { $sync.Log.Enqueue("[Aviso] $nome não foi entregue: $($_.Exception.Message)"); try { $x.Response.Abort() } catch {} } }
     }
 }
 
@@ -6506,6 +6506,7 @@ try {
                 default { Send-Resposta $ctx 404 'text/plain' 'Não encontrado' }
             }
         } catch {
+            try { $sync.Log.Enqueue("[Erro] Pedido $($req.Url.AbsolutePath): $($_.Exception.Message)") } catch {}
             try { $ctx.Response.Abort() } catch {}
         } finally { Exit-Tarefa }
     }

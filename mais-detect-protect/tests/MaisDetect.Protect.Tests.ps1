@@ -3703,6 +3703,13 @@ Describe 'Segunda leva: vírus e invasão (101 a 107)' {
         $m = Get-Module MaisDetect.Protect; $psd = Import-PowerShellDataFile (Join-Path $PSScriptRoot '../MaisDetect.Protect.psd1')
         foreach ($n in $psd.FunctionsToExport) { $m.ExportedFunctions.ContainsKey($n) | Should -BeTrue -Because $n }
     }
+    It 'programa já pausado não é pausado de novo; se alguém religou, é' {
+        InModuleScope MaisDetect.Protect {
+            $h = [datetime]'2027-01-01'; $f = { param($r) [pscustomobject]@{ StartTime = $h; Threads = @([pscustomobject]@{ ThreadState = 'Wait'; WaitReason = 'Suspended' }, [pscustomobject]@{ ThreadState = 'Wait'; WaitReason = $r }) } }
+            Mock Get-MDAction { [pscustomobject]@{ Tipo = 'ProcessoSuspenso'; Desfazer = [pscustomobject]@{ Pid = 55; InicioTicks = $h.Ticks } } }
+            Test-MDAlreadyPaused 55 (& $f 'Suspended') | Should -BeTrue; Test-MDAlreadyPaused 55 (& $f 'UserRequest') | Should -BeFalse; Test-MDAlreadyPaused 56 (& $f 'Suspended') | Should -BeFalse
+        }
+    }
     It '46: o caminho de 32 bits é o mesmo lugar, conta uma vez só' {
         InModuleScope MaisDetect.Protect {
             Mock Get-MDRegValue { if ($Chave -match 'sethc') { @{ Debugger = 'C:\x\cmd.exe' } } else { @{} } }
