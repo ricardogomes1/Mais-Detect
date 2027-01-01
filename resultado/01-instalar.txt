@@ -1,0 +1,28 @@
+codigo 0
+12 s
+0.37.0
+{"Ok":true,"Andamento":false,"Mensagem":"Proteção instalada."}
+
+
+Instalada          : True
+Tarefa             : Running
+Rodando            : True
+Estado             : Rodando
+Pulso              : 2027-01-01T01:08:09.9906875+00:00
+SegundosDesdePulso : 4
+Versao             : 0.27.0
+Desatualizada      : False
+Erro               : 
+Fontes             : {@{Nome=Logon do Windows (4625); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=Kerberos (4771); Alvo=Security; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP (140); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; Recebidos=0}, @{Nome=RDP conexão (131); Alvo=Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational; Ok=True; Erro=; 
+                     Recebidos=0}...}
+Pastas             : {D:\, C:\md, C:\npm, C:\Temp...}
+Contadores         : @{IpsBloqueados=0; ArquivosVerificados=0; ArquivosCifrados=0; FalhasLogin=0; Mineradores=0; EventosArquivo=2; RespostasRansomware=0; Descartados=0; Estouros=0; FilaArquivos=0}
+UltimaDeteccao     : 
+UltimaDeteccaoEm   : 
+Etapa              : laço principal
+Modo               : nativo
+
+
+
+precisa atualizar: False rw True min True
+versao 0.37.0

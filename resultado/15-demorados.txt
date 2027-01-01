@@ -1,0 +1,20 @@
+2027-01-01T01:08:32.7842717+00:00 | R98 | Regra | Critico | Mostrou e desligou | Tarefa agendada escondida: '\TesteInvisivel' teve a permissão apagada para não aparecer na lista do Windows. Ela roda: cmd /c echo oi Agora ela aparece na lista e está desligada; para ligar, use Desfazer na aba Correções.
+powershell.exe 9200: rodando (0 de 8 paradas)
+powershell.exe 4984: rodando (0 de 8 paradas)
+
+Folder: \
+HostName:      runnervm8z2it
+TaskName:      \TesteInvisivel
+Next Run Time: N/A
+Status:        Disabled
+Logon Mode:    Interactive/Background
+
+TaskName          State
+--------          -----
+TesteInvisivel Disabled
+TesteNormal       Ready
+
+
+2027-01-01T01:20:28.0838697+00:00 | R110 | Regra | Critico | Retirou | Arquivo de família de malware conhecida: C:\ProgramData\TesteFam\novo.exe. Reconhecido como: Multi_Ransomware_Akira_21842eb3. Foi retirado; para devolver, use Desfazer na aba Correções.
+NAO existe C:\ProgramData\TesteFam\novo.exe
+existe  C:\ProgramData\TesteFam\bom.exe

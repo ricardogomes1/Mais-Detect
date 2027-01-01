@@ -1,0 +1,41 @@
+em 5 s:
+2027-01-01T01:09:21.4915891+00:00 | R111 | Regra | Alerta | Pausou o programa | Programa rodando de dentro da Lixeira: C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe (usuário runnervm8z2it\runneradmin). Comando: "C:\$Recycle.Bin\S-1-5-21-1-2-3-500\R1.exe" O programa foi pausado; para liberar, use Desfazer na aba Correções.
+R1.exe 3920: PAUSADO
+== notas
+108 Ativado Aprendendo esta máquina: por mais 7 dias só mostra os pontos. Mais pontos agora: provjobd.exe3739733042 com 6, Runner.Listener.exe com 3, svchost.exe com 3 (limite 6).
+109 Ativado 4 arquivos-isca em 2 disco(s) e pasta(s) compartilhada(s).
+110 Ativado 
+111 Ativado Vale em 10 pasta(s).
+112 Ativado 25 endereços de mineração bloqueados.
+113 Ativado 0 cópia(s) do Mais Detect guardada(s).
+114 Ativado 
+115 Ativado 
+116 Ativado Listas de 22/12/2026.
+117 Ativado Sem efeito agora: a proteção em tempo real do Defender está desligada.
+== permissoes
+{"Itens":["C:\\inetpub\\wwwroot\\app\\uploads","C:\\PerfLogs","C:\\Users\\Public\\AccountPictures","C:\\Users\\Public\\Desktop","C:\\Users\\Public\\Documents","C:\\Users\\Public\\Downloads","C:\\Users\\Public\\Libraries","C:\\Users\\Public\\Music","C:\\Users\\Public\\Pictures","C:\\Users\\Public\\Videos"]}
+C:\inetpub\wwwroot\app\uploads Everyone:(OI)(IO)(DENY)(X)
+                               BUILTIN\IIS_IUSRS:(I)(RX)
+                               BUILTIN\IIS_IUSRS:(I)(OI)(CI)(IO)(GR,GE)
+                               NT SERVICE\TrustedInstaller:(I)(F)
+                               NT SERVICE\TrustedInstaller:(I)(OI)(CI)(IO)(F)
+                               NT AUTHORITY\SYSTEM:(I)(F)
+                               NT AUTHORITY\SYSTEM:(I)(OI)(CI)(IO)(F)
+                               BUILTIN\Administrators:(I)(F)
+                               BUILTIN\Administrators:(I)(OI)(CI)(IO)(F)
+                               BUILTIN\Users:(I)(RX)
+                               BUILTIN\Users:(I)(OI)(CI)(IO)(GR,GE)
+                               CREATOR OWNER:(I)(OI)(CI)(IO)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\PerfLogs Everyone:(OI)(IO)(DENY)(X)
+            NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+            BUILTIN\Administrators:(OI)(CI)(F)
+            BUILTIN\Performance Log Users:(OI)(RX,WD,AD)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\inetpub\wwwroot\app\uploads barrado: Exception calling "Start" with "1" argument(s): "Access is denied"
+C:\Users\Public\Documents barrado: Exception calling "Start" with "1" argument(s): "Access is denied"
+leitura: 3584 3584
+== atalho da area de trabalho publica continua abrindo
+nenhum processo *peloatalho*

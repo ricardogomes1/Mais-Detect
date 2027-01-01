@@ -1,0 +1,34 @@
+
+Pego | 1. Senha errada em várias contas | 0 | Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+Pego | 2. Tentativa em contas que não existem | 0 | Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+Pego | 3. Insistência em conta nunca usada neste servidor | 0 | Simulação: a regra disparou na hora certa. Ninguém foi bloqueado.
+Pego | 81. Driver perigoso carregado | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 82. Programa feito para derrubar o antivírus | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 83. Banco ou backup mexido por programa estranho | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 85. Criptografia lenta ou sem deixar marca | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 90. Minerador dentro do PowerShell | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 91. Programa que some quando você olha | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 95. Programa do Windows com nome trocado | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 96. Processo do Windows falso | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 97. Programa disfarçado de outro arquivo | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 99. Outros esconderijos de inicialização | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 100. Reconhecimento antes do ataque | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 101. Serviço existente trocado | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 102. Código escondido no Registro | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 104. Conteúdo malicioso no PowerShell | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 108. Pontuação de sinais | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 110. Assinaturas YARA em todo programa novo | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 111. Impedir programa de rodar em mais pastas | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 117. Proteções extras do Defender | 0 | Simulação: a regra reconheceu o ataque inventado. Nada foi aberto nem apagado.
+Pego | 98. Tarefa agendada invisível | 0 | Lidas 241 tarefas direto do registro do Windows.
+Pego | 109. Iscas em todos os discos e compartilhamentos | 0 | 2 de 2 arquivos-isca intactos no lugar.
+Pego | 112. Endereços de mineração bloqueados antes | 0 | 25 endereços de mineração bloqueados agora.
+Pego | 113. Cópias de sombra automáticas | 0 | 2 cópia(s) de sombra feita(s) pelo Mais Detect.
+Pego | 11. Redirecionamento de porta do Windows | 1 | A Sentinela viu o comando de teste.
+Pego | 12. Túneis (chisel, plink, ngrok) | 1 | A Sentinela viu o comando de teste.
+Pego | 18. Firewall desligado por comando | 1 | A Sentinela viu o comando de teste.
+Pego | 19. Auditoria desligada por comando | 1 | A Sentinela viu o comando de teste.
+Pego | 32. Programa estranho lendo as credenciais da máquina | 1 | A Sentinela viu o comando de teste.
+Pego | 33. Leitura de chaves de cloud e SSH | 1 | A Sentinela viu o comando de teste.
+Pego | 39. Envio grande de dados para fora | 1 | A Sentinela viu o comando de teste.
+Pego | 51. Registro de eventos do Windows parado | 1 | A Sentinela viu o comando de teste.

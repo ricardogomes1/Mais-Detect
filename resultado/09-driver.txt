@@ -1,0 +1,6 @@
+[SC] CreateService SUCCESS
+em 5 s:
+2027-01-01T01:14:32.1172727+00:00 | R81 | Regra | Critico | Desligou | Driver malicioso instalado agora nesta máquina: 'mdteste'. Arquivo: C:\md\mau.sys. Está na lista pública de drivers usados para derrubar antivírus. Foi desligado; para ligar de novo, use Desfazer na aba Correções.
+start: 4
+== alarme falso nos drivers desta maquina?
+2027-01-01T01:14:32.1172727+00:00 | R81 | Regra | Critico | Desligou | Driver malicioso instalado agora nesta máquina: 'mdteste'. Arquivo: C:\md\mau.sys. Está na lista pública de drivers usados para derrubar antivírus. Foi desligado; para ligar de novo, use Desfazer na aba Correções.

@@ -1,0 +1,12 @@
+C:\md\boleto.pdf.exe 6472
+C:\ProgramData\svchost.exe 4564
+C:\md\gmer.exe 6840
+C:\md\visor-da-equipe.exe 7860
+foto.jpg 1620
+boleto.pdf.exe 6472: rodando (0 de 5 paradas)
+svchost.exe 4564: rodando (0 de 5 paradas)
+gmer.exe 6840: rodando (0 de 5 paradas)
+wf77.exe 7844: rodando (0 de 17 paradas)
+foto.jpg 1620: rodando (0 de 5 paradas)
+visor-da-equipe.exe 7860: rodando (0 de 5 paradas)
+svchost.exe 4564: rodando (0 de 5 paradas)

@@ -1,0 +1,18 @@
+25
+
+
+Namespace   : .f2pool.com
+NameServers : 192.0.2.1
+
+Namespace   : .txtcdn.net
+NameServers : 192.0.2.1
+
+
+
+pool.nanopool.org -> No such host is known
+  12 s
+github.com -> 140.82.114.4
+  0 s
+em 58 s:
+2027-01-01T01:14:28.6258286+00:00 | R112 | Regra | Alerta | Avisou | Algum programa desta máquina procurou um endereço de mineração: pool.nanopool.org. O endereço está bloqueado. O Windows não diz qual programa foi; a vigia de mineração examina todos a cada minuto.
+1014 Name resolution for the name pool.nanopool.org timed out after none of the configured DNS servers responded. Client PID 8464. | pool.nanopool.org ; 128 ; 2 ; 0 ; 0 ; 0 ; 168 ; 63 ; 129 ; 16 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 8464

@@ -1,0 +1,20 @@
+
+   Ok Mensagem                                                                                          
+   -- --------                                                                                          
+False SENHA:Senha incorreta (tentativa 1 de 5). Confira Caps Lock e Num Lock, ou marque Mostrar a senha.
+ True Modo reforçado ligado por 24 horas: as regras em Observar passam a agir.                          
+{"Ligado":true,"Desde":"2027-01-01T01:14:32.0882686+00:00","Ate":"2027-01-02T01:14:39.2873130+00:00","Motivo":"","Quem":"Pelo painel","Sozinho":false}
+
+
+
+
+Estagio : Observar
+Nota    : Modo reforçado ligado: por enquanto age como Ativada.
+
+
+
+em 295 s:
+2027-01-01T01:19:30.1219898+00:00 | R99 | Regra | Critico | Retirou | Esconderijo de inicialização novo (depurador): carrega um arquivo sem assinatura: C:\md\dorme.exe. Valor: C:\md\dorme.exe. Onde: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mdalvo.exe. Afeta: mdalvo.exe. Foi retirado; para devolver, use Desfazer na aba Correções.
+99 ficou: 
+2027-01-01T01:19:30.1219898+00:00 | R99 | Regra | Critico | Retirou | Esconderijo de inicialização novo (depurador): carrega um arquivo sem assinatura: C:\md\dorme.exe. Valor: C:\md\dorme.exe. Onde: HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mdalvo.exe. Afeta: mdalvo.exe. Foi retirado; para devolver, use Desfazer na aba Correções.
+2027-01-01T01:15:26.4789708+00:00 | R46 | Regra | Critico | Desfez a troca | A tela de login foi adulterada: o sethc.exe abre 'C:\Windows\System32\cmd.exe'. Assim alguém abre um programa como SYSTEM sem digitar senha. A troca foi desfeita; se foi a sua equipe, use Desfazer na aba Correções.

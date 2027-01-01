@@ -1,0 +1,3 @@
+em 20 s:
+2027-01-01T01:09:00.9622929+00:00 | R100 | Regra | Alerta | Avisou | A mesma conta rodou 5 comandos de reconhecimento em 10 minutos (usuário runnervm8z2it\runneradmin). Comandos: net view, nltest, quser, systeminfo, whoami. É o que o invasor faz para conhecer a rede antes de atacar; se foi a equipe, ignore.
+== uso normal

@@ -1,0 +1,6 @@
+abre o gerenciador 1
+abre o gerenciador 2
+2027-01-01T01:31:32.3080453+00:00 | R91 | Regra | Alerta | Avisou | O tarefeiro.exe para de usar a CPU quando alguém abre o Gerenciador de Tarefas e volta depois: C:\md\tarefeiro.exe. O exame do arquivo não achou marca de minerador. Confira o programa; se for seu, libere em Recomendações.
+em 766 s:
+2027-01-01T01:31:32.3080453+00:00 | R91 | Regra | Alerta | Avisou | O tarefeiro.exe para de usar a CPU quando alguém abre o Gerenciador de Tarefas e volta depois: C:\md\tarefeiro.exe. O exame do arquivo não achou marca de minerador. Confira o programa; se for seu, libere em Recomendações.
+tarefeiro.exe 3280: rodando (0 de 5 paradas)
